@@ -403,8 +403,8 @@ set(BUF  OFF   CACHE BOOL   "extra MPI buffer fields (MPIBUFFERS)")
 set(V2P  OFF   CACHE BOOL   "virtual->physical address resolution (VIRT2PHYS)")
 set(HWC  "off" CACHE STRING "hardware counters tag: off|RDPMC")
 
-# (the former TRANSPORT switch is gone: transport records are always supported by the core, the wrappers are the
-# transport shims, TRACTOR_TARGET=transport_layers; TARGET=mvapich2's MPI layer has its verbs/smpi/psm2 layers)
+# Transport records are always supported by the core; the wrappers are the transport shims,
+# TRACTOR_TARGET=transport_layers, and TARGET=mvapich2's MPI layer has its verbs/smpi/psm2 layers.
 
 # OpenMP (OMPT) is the shim libtractor.ompt.so of TRACTOR_TARGET=class_layers only, never built into the core
 if(OMPT)
@@ -955,8 +955,9 @@ else() # gnu, clang and amd
   set(TRACTOR_CXX_MISC -Wno-write-strings -fno-omit-frame-pointer)
 endif()
 
-if(TRACTOR_TARGET STREQUAL "openmpi")
-  list(APPEND TRACTOR_CXX_MISC -fms-extensions -Wno-int-to-pointer-cast) # as the Makefile (openmpi5)
+if(TRACTOR_TARGET STREQUAL "openmpi" AND NOT (TRACTOR_COMPILER STREQUAL "nvidia" OR TRACTOR_COMPILER STREQUAL "pgi"))
+  # as the Makefile (openmpi5): GCC options, which nvc++ rejects and does not need
+  list(APPEND TRACTOR_CXX_MISC -fms-extensions -Wno-int-to-pointer-cast)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -1302,7 +1303,7 @@ else()
   target_include_directories(tractor PRIVATE . ${_common_dir} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
     ${VERBSPATH}/include ${TRACTOR_PSM2_INCLUDE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../contrib/psm3/include ${TRACTOR_UCX_INCLUDE_DIR} ${TRACTOR_OFI_INCLUDE_DIR})
-  target_link_options(tractor PRIVATE -Wl,--no-as-needed -L${_core_stub_dir} -l:${_core_soname} "-Wl,-rpath,\$ORIGIN")
+  target_link_options(tractor PRIVATE -Wl,--no-as-needed -L${_core_stub_dir} -Wl,-l:${_core_soname} "-Wl,-rpath,\$ORIGIN")
   target_link_libraries(tractor PRIVATE ZLIB::ZLIB)
 
   if(PTPD_BUILD)

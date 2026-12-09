@@ -16,8 +16,8 @@
 # along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
 #
 # llama.cpp / ggml pipeline stage wrapper (CLASS_LLAMA, see make_class_llama in mpi_layer.pl).
-# Same nesting/timing as gpu_general.code.inc, but no parameters are recorded (plain record) and its time is not counted
-# as GPU time. Also used for the ggml CPU kernels (CLASS_GGML_CPU) and the cuBLAS calls (CLASS_CUBLAS). No run-time
+# Same nesting/timing as gpu_general.code.inc, with the argument values of the mpi_func.inc entry ($record_in before the
+# call, $record_out after it; none for the ggml CPU kernels and cuBLAS calls), and its time is not counted as GPU time. Also used for the ggml CPU kernels (CLASS_GGML_CPU) and the cuBLAS calls (CLASS_CUBLAS). No run-time
 # switch: the shim records when it is loaded; $skip_flag is the inert flag of its copy of the class (t_llama_inert,
 # t_ggml_inert, t_cuda_inert: another copy of the shim is the registered one).
 # Calls after the tractor has written its files (llama_free/llama_model_free from static destructors)
@@ -40,7 +40,7 @@ $prototype {
     msl_event *t_event=NULL;
     const bool l_record=!T_NO_CORE && !$skip_flag && (counting_permission[fidc]>0) && !tractor_finished; /* no core or inert: first */
 
-T_COUNTERS_DECL
+T_COUNTERS_DECL();
 
     if(__builtin_expect(l_record,1)) {
         tsc_entry = peat_get_time_tid(&tid_in);
@@ -49,10 +49,13 @@ T_COUNTERS_DECL
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
         __msl_allocate_event(tid,level,0,&t_event,&counters);
-        t_event->gpu.num_arguments=0; /* the cuBLAS records are written in the GPU layout (CUDA group), with no arguments */
-        t_event->gpu.num_out_arguments=0;
+        /* the GPU layout: the llama.cpp records with their argument values, the cuBLAS ones (CUDA group) with none;
+           the ggml CPU kernel records are plain (the writer does not read these) */
+        t_event->gpu.num_arguments=$num_in;
+        t_event->gpu.num_out_arguments=$num_out;
         t_event->gpu.num_extra_arguments=0;
-T_COUNTERS_ENTRY
+        $record_in
+T_COUNTERS_ENTRY();
         tsc_mpi_entry=peat_get_time();
     }
 #endif
@@ -64,9 +67,10 @@ T_COUNTERS_ENTRY
         stack_unwind(gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
         t_event->func_id = fidc;
         t_event->num_children += (short)(__msl_child_base(tid,level) - children_base);
+        $record_out
         t_event->tscs[0] = tsc_entry;
         t_event->tscs[1] = tsc_mpi_entry;
-T_COUNTERS_EXIT(counters)
+T_COUNTERS_EXIT(counters);
         tsc_exit = peat_get_time();
         t_event->tscs[2] = tsc_mpi_exit;
         t_event->tscs[3] = tsc_exit;

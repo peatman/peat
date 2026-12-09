@@ -596,7 +596,7 @@ int t_global_comms::bind_local_comm(int is_internal, int start_index)
                 if (comm_it->kind == T_MPI_INTRA_COMM) {
                     std::list<r_comm> r_list;
                     for (int i = 0; i < comm_it->l_comm2world_ranks.size(); i++) {
-                        debug_printf("(intra local) iteration %d, comm %x...",i,comm_it->comm);
+                        debug_printf("(intra local) iteration %d, comm %llx...", i, (unsigned long long)(intptr_t)comm_it->comm);
                         debug_printf("(intra local) getting rank %d...",comm_it->l_comm2world_ranks.at(i));
                         if (comm_it->l_comm2world_ranks.at(i) != rank_it) {
                             std::list<t_comm> &t_tmp_list = g_comm_store.at(comm_it->l_comm2world_ranks.at(i));

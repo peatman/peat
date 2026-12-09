@@ -122,7 +122,7 @@ PEAT_Bool Requests::parse_comm_completion_phase(const PEAT_Rank rank, const PEAT
         return false;
     }
     if(request > 0) {
-        MAT_STORE_GUARD; // the collective/comm/osc stores are shared by all threads
+        MAT_STORE_GUARD(); // the collective/comm/osc stores are shared by all threads
         comm_func_store->update_request(rank, request, phase, is_remote);
         return true;
     }
@@ -138,7 +138,7 @@ PEAT_Bool Requests::parse_osc_completion_phase(const PEAT_Rank rank, const PEAT_
         return false;
     }
     if(request > 0) {
-        MAT_STORE_GUARD; // the collective/comm/osc stores are shared by all threads
+        MAT_STORE_GUARD(); // the collective/comm/osc stores are shared by all threads
         osc_func_store->update_request(rank, request, phase, is_remote);
         return true;
     }
@@ -157,7 +157,7 @@ PEAT_Bool Requests::parse_collective_completion_phase(const PEAT_Rank rank, cons
             print_req_bind(rank, request, ret_it.record->get_ph(), phase, is_remote);
         } else {
             MAT_Collectives_Record* coll = static_cast<MAT_Collectives_Record*>(ret_it.record);
-            MAT_STORE_GUARD; // the collective/comm/osc stores are shared by all threads
+            MAT_STORE_GUARD(); // the collective/comm/osc stores are shared by all threads
             coll_func_store->update_request(rank, request, phase, coll->coll_event,is_remote);
         }
         return true;
@@ -597,7 +597,7 @@ void Requests::parse_collective_start_phase(const PEAT_Rank rank, const Phase& p
     srec.record = record;
     srec.request_type = REQUEST_TYPE_USER_COLLECTIVE;
     req_store->add_request(rank, request, &srec);*/
-    MAT_STORE_GUARD; // the collective/comm/osc stores are shared by all threads
+    MAT_STORE_GUARD(); // the collective/comm/osc stores are shared by all threads
     coll_func_store->add_pers_req_start(rank, record);
 }
 

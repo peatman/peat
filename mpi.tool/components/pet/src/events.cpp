@@ -489,7 +489,8 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         }
     } else if (func_id >= MPI_START_GENERAL_COLLECTIVE_GROUP && func_id < MPI_END_GENERAL_COLLECTIVE_GROUP) {
         event = new PET_Collective_Event(this);
-    } else if ((func_id >= CL_START_GROUP && func_id < CL_END_GROUP) || (func_id >= ZE_START_GROUP && func_id < ZE_END_GROUP) || (func_id >= ACC_START_GROUP && func_id < ACC_END_GROUP) || peat_is_cuda_func_id(func_id)) {
+    } else if ((func_id >= CL_START_GROUP && func_id < CL_END_GROUP) || (func_id >= ZE_START_GROUP && func_id < ZE_END_GROUP) || (func_id >= ACC_START_GROUP && func_id < ACC_END_GROUP) || peat_is_cuda_func_id(func_id) ||
+               peat_is_llama_func_id(func_id)) { // llama.cpp records: the GPU layout (argument values), kept when written
         event = new PET_GPU_Event(this);
     } else if (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) {
         event = new PET_OMPT_Event(this);
@@ -522,7 +523,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
             }
         }
     }
-    event->pet_rank->register_event_by_ids(event); // O(1) lookup by id path, any nesting depth: replaces the old child-walk search
+    event->pet_rank->register_event_by_ids(event); // O(1) lookup by id path, any nesting depth
     /*if (event->rank == 23 && event->ids[0] == 59) {
         event->rank = 23;
     }*/

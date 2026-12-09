@@ -775,7 +775,7 @@ bool Elements::parse_trace_info_file(
         model_id = NULL;
     }
     if (mpi_file_names.empty() && !ranks_to_load.empty()) {
-        // Either mat was run with --matching-only (no processed .mpi files exist in the
+        // Either mat was run without -f/--full (its default: no processed .mpi files exist in the
         // output directory, only .bind), or TV_IGNORE_PROCESSED_OUTPUT is defined (default) so
         // processed .mpi files are never read even when present. Either way, fall back to the
         // original raw trace files and do our own PTP real-time correction (mat always writes .bind

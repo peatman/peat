@@ -726,12 +726,19 @@ void tractor::parse_env_vars(void)
         calls_limit = 0;
     }
 
-    /* No run-time switches of the event classes (the former PEAT_TRACTOR_PARSE_OPENMP, _OPENACC, _LLAMA, _GGML_CPU,
-       _CUDA have no effect): a class records when its shim is loaded. Two of them need more threads and nesting levels
-       than the defaults, which would abort the run; the shims mark themselves (t_shim_ggml_cpu, t_shim_cuda) and the
-       preloaded ones are all loaded by now. Raise the defaults, not explicit settings. */
+    /* An event class records when its shim is loaded: there are no run-time switches of the classes. Three of them need
+       more threads or nesting levels than the defaults, which would abort the run; the shims mark themselves
+       (t_shim_llama, t_shim_ggml_cpu, t_shim_cuda) and the preloaded ones are all loaded by now. Raise the defaults,
+       not explicit settings. */
     const bool ggml_cpu_shim = dlsym(RTLD_DEFAULT, "t_shim_ggml_cpu") != NULL;
     const bool cuda_shim = dlsym(RTLD_DEFAULT, "t_shim_cuda") != NULL;
+    const bool llama_shim = dlsym(RTLD_DEFAULT, "t_shim_llama") != NULL;
+    if (llama_shim) {
+        /* the llama.cpp stages nest five levels deep on their own (llama_opt_epoch > ggml_backend_sched_graph_compute >
+           ggml_backend_sched_graph_compute_async > ggml_backend_tensor_get_async > ggml_backend_tensor_get) */
+        if (__msl_getenv("PEAT_TRACTOR_MAX_NESTING_LEVELS") == NULL)
+            t_max_nesting_levels = t_max(t_max_nesting_levels, 8);
+    }
     if (ggml_cpu_shim) {
         /* the CPU kernels are called by every worker thread of the ggml CPU backend (one per core by default) and nest
            five levels deep on the main thread (llama_process > ggml_backend_sched_graph_compute_async > ggml_graph_compute
@@ -2226,8 +2233,10 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
             if (func_base >= CL_START_GROUP && func_base < CL_END_GROUP ||
                 func_base >= ZE_START_GROUP && func_base < ZE_END_GROUP ||
                 func_base >= ACC_START_GROUP && func_base < ACC_END_GROUP ||
-                peat_is_cuda_func_id(func_base)) {
-                gpu_records_written = 1;
+                peat_is_cuda_func_id(func_base) ||
+                func_base > LLAMA_START_GROUP && func_base < LLAMA_END_GROUP) { /* llama.cpp: argument values, GPU layout */
+                if (!(func_base > LLAMA_START_GROUP && func_base < LLAMA_END_GROUP))
+                    gpu_records_written = 1; /* the GPU statistics: not for the llama.cpp records */
                 t_gzprintf(fps_mpi, ":%d:%d:%d",
                            rec.gpu.num_arguments,      //
                            rec.gpu.num_out_arguments,  //
@@ -2784,7 +2793,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
         int level = 0;
         for (int k = 0; k < id_columns; k++)
             ids[k] = -1;
-        ids[0] = ++uniq_index; /* top-level records are numbered from 1, as before */
+        ids[0] = ++uniq_index; /* top-level records are numbered from 1 */
         bool walking = true;
         while (walking) {
             if (!has_record(tid, level)) {
@@ -3642,12 +3651,12 @@ struct t_shim_state t_shared = {
     NULL,
     NULL,
     NULL,
-    1, /* parse_openmp: no effect, kept for the layout (PEAT_TRACTOR_PARSE_OPENMP is gone) */
+    1, /* parse_openmp: no effect, kept for the layout */
     t_shim_current_level,
     t_shim_allocate_event,
     t_shim_register_class,
     t_shim_write_records,
-    1, /* parse_openacc: no effect, kept for the layout (PEAT_TRACTOR_PARSE_OPENACC is gone) */
+    1, /* parse_openacc: no effect, kept for the layout */
     t_shim_enter_call,
     t_shim_leave_call,
     t_shim_child_base,

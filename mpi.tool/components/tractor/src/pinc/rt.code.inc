@@ -36,7 +36,7 @@ $prototype {
     msl_mpi_event *event=NULL;
     bool l_skip_parse=mpi_skip_parse;
 
-T_COUNTERS_DECL
+T_COUNTERS_DECL();
 
     $declare_ignore_status
     if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
@@ -50,7 +50,7 @@ T_COUNTERS_DECL
         $pre_event_message
         $pre_handle
         counting_permit+=2*counting_permission_pcontrol[$funcid_through];
-T_COUNTERS_ENTRY
+T_COUNTERS_ENTRY();
         tsc_mpi_entry=peat_get_time();
     } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))
 #else
@@ -90,7 +90,7 @@ T_COUNTERS_ENTRY
             event->tscs[0] = tsc_entry;
             event->tscs[1] = tsc_mpi_entry;
         }
-T_COUNTERS_EXIT(counters)
+T_COUNTERS_EXIT(counters);
         // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
         tsc_exit = peat_get_time();
         event->tscs[2] = tsc_mpi_exit;

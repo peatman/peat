@@ -271,7 +271,7 @@ class PET_Rank
     PEAT_Bool mark_inactive_slot(Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event)
     {
         if (completion_chains.count(entry) == 0)
-            return false; // no live request in this call: nothing chained, as before
+            return false; // no live request in this call: nothing chained
         Completion_Chain &chain = completion_chains.at(entry);
         if (chain.is_locked() || index >= chain.entry.size())
             return false;
@@ -286,9 +286,9 @@ class PET_Rank
         }
         return true;
     }
-    /* lookups only: operator[] here used to leave an empty chain behind for a call that has nothing chained (e.g. a
-       MPI_Waitany whose only remaining request was already completed when posted), and the next loop over the same
-       array then indexed its empty slot vector */
+    /* lookups only (find, not operator[]): an empty chain left behind for a call that has nothing chained (e.g. an
+       MPI_Waitany whose only remaining request was already completed when posted) would make the next loop over the
+       same array index its empty slot vector */
     Completion_Chain *get_chain(Completion_Entry &entry)
     {
         std::map<Completion_Entry, Completion_Chain>::iterator it = completion_chains.find(entry);

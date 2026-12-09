@@ -194,7 +194,7 @@ class Collectives : public Outputs
     typedef std::list<MAT_Collective> collective_list;
 #ifdef MAT_INDEXED_COLLECTIVES
     typedef std::deque<collective_list::iterator> collective_fifo;
-    /* Instances of one (comm, function), in creation order. Two indexes replace walking the list (std::list iterators
+    /* Instances of one (comm, function), in creation order. Two indexes, so that the list is not walked (std::list iterators
        stay valid until their own element is erased):
        - waiting[r]: the instances whose expected_ranks still hold r, in creation order. Its front is the first such
          instance in the list, i.e. the one r's next call joins. r leaves expected_ranks only by joining (popping the

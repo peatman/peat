@@ -78,15 +78,7 @@ PEAT_Bool Mat::parse_single_event(const int rank)
                 occ_inc = 1;
             }
             if(t_event.func_id != MPI_INIT_ID && t_event.func_id != MPI_INIT_THREAD_ID && t_event.func_id != MPI_FINALIZE_ID && t_event.thread_id == 0) {
-                if(is_omp(t_event.func_class)) { // temporal clutch until fixed in tractor
-                    if(t_event.func_id == OMPT_SYNC_REGION_ID || t_event.func_id == OMPT_SYNC_REGION_WAIT_ID) {
-                        t_time = t_event.tsc_time.mpi.in + t_event.tsc_time.func.out - t_event.tsc_time.mpi.out;
-                    } else {
-                        t_time = t_event.tsc_time.mpi.in;
-                    }
-                } else {
-                    t_time = t_event.tsc_time.mpi.in + t_event.tsc_time.func.out - t_event.tsc_time.mpi.out;
-                }
+                t_time = t_event.tsc_time.mpi.in + t_event.tsc_time.func.out - t_event.tsc_time.mpi.out; // prolog + epilog
             } else {
                 t_time = 0;
             }
@@ -138,7 +130,7 @@ PEAT_Bool Mat::parse_single_event(const int rank)
 #ifdef PEAT_MPI
         coll_func_store->send_collective(rank, t_event);
 #else
-        MAT_STORE_GUARD;
+        MAT_STORE_GUARD();
         coll_func_store->parse_collective(rank, t_event, false);
 #endif
     }
@@ -188,7 +180,7 @@ PEAT_Bool Mat::parse_single_event(const int rank)
 #ifdef PEAT_MPI
         coll_func_store->send_collective(rank, t_event);
 #else
-        MAT_STORE_GUARD;
+        MAT_STORE_GUARD();
         coll_func_store->parse_collective(rank, t_event, false);
 #endif
     }
@@ -201,21 +193,21 @@ PEAT_Bool Mat::parse_single_event(const int rank)
 #ifdef PEAT_MPI
             coll_func_store->send_collective(rank, t_event);
 #else
-            MAT_STORE_GUARD;
+            MAT_STORE_GUARD();
             coll_func_store->parse_collective(rank, t_event, false);
 #endif
         } else {
-            MAT_STORE_GUARD;
+            MAT_STORE_GUARD();
             comm_func_store->parse_comm(rank, t_event);
         }
     }
     if (t_event.func_class == PEAT_PROP_CLASS_OSC) {
-        MAT_STORE_GUARD;
+        MAT_STORE_GUARD();
         osc_func_store->parse_osc(rank, t_event);
     }
 
     if (t_event.func_class == PEAT_PROP_CLASS_GPU) {
-        MAT_STORE_GUARD;
+        MAT_STORE_GUARD();
         gpu_func_store->parse_GPU(rank, t_event);
     }
     if (t_event.func_class == PEAT_PROP_CLASS_LOCAL || t_event.func_class == PEAT_PROP_CLASS_OMPT) {
@@ -582,7 +574,7 @@ void Mat::process_omp_ranks()
                     prev_event_num = done;
                     printf("%d:%d%% Speed is %.2lf (%.2lf) events per second. Step Time %.2lf. Total Time %.2lf\n", globals.comm_rank, cur_percent, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
                     if (globals.verbose) {
-                        MAT_STORE_GUARD; // the P2P store locks its ranks itself
+                        MAT_STORE_GUARD(); // the P2P store locks its ranks itself
                         p2p_func_store->print_sizes();
                         coll_func_store->print_sizes();
                     }

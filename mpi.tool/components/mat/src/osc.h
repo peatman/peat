@@ -28,7 +28,7 @@
 #include "request_store.h"
 #include "requests.h"
 
-// now implemenmtation is very simple: no put/get to fence/unlock binding
+// now implementation is very simple: no put/get to fence/unlock binding
 class OSC : public Outputs
 {
   public:

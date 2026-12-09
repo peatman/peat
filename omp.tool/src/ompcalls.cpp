@@ -17,25 +17,21 @@
  */
 
 /*
- * ompcalls.c
+ * ompcalls.cpp
  *
  * OMPT tool that reproduces the statistics collected by the hand written
  * "#ifdef KMP_MICRO_TIMING ... __osl_record_event(...)" instrumentation
- * scattered through kmp_runtime.c, kmp_csupport.c, kmp_tasking.c and
- * kmp_stat.c.
+ * of the OpenMP runtime (kmp_runtime.c, kmp_csupport.c, kmp_tasking.c,
+ * kmp_stat.c).
  *
- * Deliberately targets the current OpenMP 5.x OMPT interface
- * (<omp-tools.h>: ompt_data_t, ompt_callback_sync_region with a "kind"
- * argument, ompt_callback_mutex_acquire/acquired/released, ompt_start_tool(),
- * ...) rather than the older "Technical Report" API that ships in this
- * tree today (ompt-general.c / ompt-specific.c / ompt-internal.h, event
- * set gated by ompt-event-specific.h). That older API can't express every
- * legacy event (no barrier kind, no team-relative thread index, no
- * critical-section acquire/wait callbacks are wired up); OMPT 5.x can.
- * To actually run this file, either pair it with a modern OMPT-capable
- * OpenMP runtime, or upgrade ompt-general.c/ompt-specific.c in this tree
- * to a real OMPT 5.x implementation and load this file as its
- * OMP_TOOL_LIBRARIES tool (or link it directly and export ompt_start_tool).
+ * It uses the OpenMP 5.x OMPT interface (<omp-tools.h>: ompt_data_t,
+ * ompt_callback_sync_region with a "kind" argument,
+ * ompt_callback_mutex_acquire/acquired/released, ompt_start_tool(), ...),
+ * so it needs a runtime that implements it; it is loaded as an
+ * OMP_TOOL_LIBRARIES tool, or linked in (it exports ompt_start_tool).
+ * The OMPT "Technical Report" API cannot express every one of the
+ * instrumented events (no barrier kind, no team-relative thread index, no
+ * critical-section acquire/wait callbacks).
  *
  * Legacy event                            -> OMPT 5.x callback used here
  * -------------------------------------------------------------------

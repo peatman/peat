@@ -164,6 +164,21 @@ check_calls() {
                 [ $c -eq $n ] || fail "$build $1: rank $r: $c $f records, $n calls"
             fi
         done
+        # the arguments of llama_process (type:tokens:outputs, then the return value; hex): all decoder passes, and the
+        # tokens and outputs of the batches the program passed (the shim counts them in llama_batch_ext_add_token & co.)
+        local name ni no ne type tok out rv t=0 o=0
+        c=0
+        while IFS=: read name ni no ne type tok out rv ; do
+            [ "$ni:$no:$ne" == "3:1:0" ] || { c=$((c + 1)) ; continue ; }
+            t=$((t + 16#$tok)) ; o=$((o + 16#$out))
+            [ "$type" == 1 ] && [ "$rv" == 0 ] || c=$((c + 1))
+        done < <(zcat $trace/$tp.mpi.$r.gz | grep -E "^llama_process:")
+        n=$(grep "^batches $r:" $trace/out.txt | sed 's/.*tokens=\([0-9]*\) outputs=\([0-9]*\)/\1 \2/')
+        [ "$t $o" == "$n" ] || fail "$build $1: rank $r: llama_process arguments: tokens and outputs $t $o, the program's $n"
+        [ "$c" == 0 ] || fail "$build $1: rank $r: $c llama_process records not a decoder pass or failed"
+        [ $(count $r llama_process_encode) -eq 0 ] || fail "$build $1: rank $r: llama_process_encode records, the program only decodes"
+        # llama_memory_seq_rm(mem, 0, -1, -1): seq_id, p0, p1 in, the result (true) out
+        [ $(count $r "llama_memory_seq_rm:3:1:0:0:ffffffffffffffff:ffffffffffffffff:1") -eq 1 ] || fail "$build $1: rank $r: llama_memory_seq_rm arguments"
         # the chunked prefill: more graph runs than llama_process calls
         n=$(count $r llama_process)
         c=$(count $r ggml_backend_sched_graph_compute_async)

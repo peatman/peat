@@ -48,7 +48,7 @@ jobs:
           for c in ctt pet; do make -C mpi.tool/components/$c/src -j"$(nproc)"; done
           for c in mat urpu; do make -C mpi.tool/components/$c/src -j"$(nproc)" TARGET=serial; done
       - name: Build mat without MAT_INDEXED_COLLECTIVES (CMake + GNU make, serial)
-        # the old collective matching must still build with both; the smoke tests compare its output with the default
+        # the queue-walk collective matching must build with both; the smoke tests compare its output with the default
         run: |
           cmake -S mpi.tool/components/mat/src -B build/mat-walk -G Ninja -DCMAKE_BUILD_TYPE=Release -DMAT_TARGET=serial \
             -DMAT_INDEXED_COLLECTIVES=OFF
@@ -228,7 +228,7 @@ jobs:
           cmake -S mpi.tool/components/mat/src -B build/mat -G Ninja -DCMAKE_BUILD_TYPE=Release -DMAT_TARGET=serial \
             -DCMAKE_CXX_COMPILER=g++
           cmake --build build/mat && cmake --install build/mat
-          # the same without MAT_INDEXED_COLLECTIVES (old collective matching), not installed: the smoke test runs it
+          # the same without MAT_INDEXED_COLLECTIVES (queue-walk collective matching), not installed: the smoke test runs it
           # next to the default mat and requires identical output (SMOKE_MAT_ALT)
           cmake -S mpi.tool/components/mat/src -B build/mat-walk -G Ninja -DCMAKE_BUILD_TYPE=Release -DMAT_TARGET=serial \
             -DCMAKE_CXX_COMPILER=g++ -DMAT_INDEXED_COLLECTIVES=OFF

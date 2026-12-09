@@ -220,25 +220,6 @@ void Communicators::process_def_comm(const String_Split &line)
     extract(CMPI_REQUEST_NULL, line.at(9), 16);
 }
 
-// Estimator global comm ID expected in parameters
-PEAT_Rank Communicators::get_rank_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank destinationRank) const
-{
-    // now this function is remained just for sanity check
-    if (0 == comm) { // medians MPI_COMM_NULL
-        return 0;
-    }
-    if (1 == comm) { // medians MPI_COMM_SELF
-        return destinationRank;
-    }
-    if (2 == comm) { // medians MPI_COMM_WORLD
-        return destinationRank;
-    }
-    if (get_MPI_ANY_SOURCE() == destinationRank) {
-        return destinationRank;
-    }
-    return (destinationRank);
-}
-
 std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT_MPI_Comm comm) const
 {
     std::map<PEAT_Rank, PEAT_Rank> resultRanks;

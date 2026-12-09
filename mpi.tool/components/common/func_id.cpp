@@ -33,6 +33,7 @@
 #define _OPENMPI_ 5
 #define _PARSE_MPI_INTERNAL_
 #define _PARSE_LLAMA_DEPRECATED_ // names of the deprecated llama.cpp entry points, for traces taken with LLAMA_DEPRECATED=on
+#define _T_LLAMA_PROCESS_ENCODE_ID_ // the name llama_process_encode, for traces of a llama.cpp shim built with it
 
 #include "func_id_def.h"
 

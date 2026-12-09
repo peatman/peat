@@ -141,7 +141,7 @@ int main(int argc, char **argv)
         case 'w':
             glob_param.input_path = optarg;
             break;
-        case 'm': // the default now, kept for old command lines
+        case 'm': // the default anyway; accepted so that existing command lines keep working
             glob_param.matching_only = 1;
             break;
         case 'f':

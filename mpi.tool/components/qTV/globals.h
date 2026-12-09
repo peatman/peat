@@ -230,8 +230,8 @@ QColor tv_canvas_line_color();
 #endif
 #if defined(USE_MS_CONCURRENCY) && defined(USE_JE_MALLOC)
 #error "USE_MS_CONCURRENCY and USE_JE_MALLOC cannot be defined together"
-#eilf defined(USE_MS_CONCURRENCY)
-#define ALT_ALLOCATOR                      \
+#elif defined(USE_MS_CONCURRENCY)
+#define ALT_ALLOCATOR()                    \
     static void *operator new(size_t size) \
     {                                      \
         return concurrency::Alloc(size);   \
@@ -241,7 +241,7 @@ QColor tv_canvas_line_color();
         concurrency::Free(p);              \
     }
 #elif defined(USE_JE_MALLOC)
-#define ALT_ALLOCATOR                      \
+#define ALT_ALLOCATOR()                    \
     static void *operator new(size_t size) \
     {                                      \
         return je_malloc(size);            \
@@ -251,7 +251,7 @@ QColor tv_canvas_line_color();
         je_free(p);                        \
     }
 #else
-#define ALT_ALLOCATOR
+#define ALT_ALLOCATOR()
 #endif
 
 #endif // __GLOBALS_H__

@@ -47,8 +47,8 @@ extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a cor
 #undef T_COUNTERS_ENTRY_TO
 #undef T_COUNTERS_EXIT_TO
 #undef T_COUNTERS_COPY
-#define T_COUNTERS_DECL
-#define T_COUNTERS_ENTRY
+#define T_COUNTERS_DECL()
+#define T_COUNTERS_ENTRY()
 #define T_COUNTERS_EXIT(c)
 #define T_COUNTERS_ENTRY_TO(c)
 #define T_COUNTERS_EXIT_TO(c)

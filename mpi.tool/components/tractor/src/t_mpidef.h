@@ -248,7 +248,7 @@ void T_MPID_Request_release(MPID_Request *request)
         __msl_allocate_event(tid, level, 1, &event, &counters);
         mpi_req = __msl_record_drequest(tid, level, (const MPID_Request *)request);
         if (mpi_req != 0) PMPI_Request_get_status(mpi_req, &flag, &status);
-T_COUNTERS_ENTRY_TO(counters)
+T_COUNTERS_ENTRY_TO(counters);
         tsc_mpi_entry = peat_get_time();
     } // if(__builtin_expect((counting_permission[MPID_REQUEST_RELEASE_ID_THROUGH]>0 && !l_skip_parse),1))
 #else
@@ -271,7 +271,7 @@ T_COUNTERS_ENTRY_TO(counters)
 
         event->tscs[0] = tsc_entry;
         event->tscs[1] = tsc_mpi_entry;
-T_COUNTERS_EXIT_TO(counters)
+T_COUNTERS_EXIT_TO(counters);
 
         event->requests.flag = flag;
         if (event->requests.flag) { 

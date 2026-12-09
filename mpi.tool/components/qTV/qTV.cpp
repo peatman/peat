@@ -1432,7 +1432,7 @@ void TV::handle_info_item_clicked(QTreeWidgetItem *item, int column)
     if (!item || !elements)
         return;
     const QVariant comm_data = item->data(column, Qt::UserRole + 1);
-    if (!comm_data.isValid()) { // not the communicator column: open the source file as before
+    if (!comm_data.isValid()) { // not the communicator column: open the source file
         handle_tree_item_clicked(item);
         return;
     }

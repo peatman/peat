@@ -226,7 +226,7 @@ struct TV_Event {
             return t_events[f];
         return NULL;
     }
-    ALT_ALLOCATOR;
+    ALT_ALLOCATOR()
     virtual bool is_mpi() const { return true; }
     virtual bool is_omp() const { return false; }
     virtual bool is_gpu() const { return false; }

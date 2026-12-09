@@ -22,7 +22,7 @@ ZLIBLIB=-lz
 
 DEFINES=-DMAT_PROCESS_MPI_OUTPUT
 
-# off returns collective matching to the old queue walk (see collectives.h); output must be identical either way.
+# off: collective matching walks the (comm, function) queues instead (see collectives.h); output must be identical either way.
 # No header dependencies here: run make clean when switching it.
 MAT_INDEXED_COLLECTIVES=on
 ifeq "$(MAT_INDEXED_COLLECTIVES)" "on"

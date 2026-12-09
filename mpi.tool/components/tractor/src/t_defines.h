@@ -298,22 +298,32 @@ struct msl_extras_counters {
 /* counter samples around a call (t_shim_state.h counters_*): DECL a sample buffer, ENTRY before the call, EXIT(c) into
    the record after it; ENTRY_TO(c) / EXIT_TO(c) when the record exists before the call already; COPY(d, s) for the
    second record of a pair. The event-class shims take no counters (t_class_shim.h). */
-#define T_COUNTERS_DECL long long t_csample[t_shared.counters_size > 0 ? (t_shared.counters_size + 7) / 8 : 1];
-#define T_COUNTERS_ENTRY \
-    if (t_shared.counters_size) \
-        t_shared.counters_read(t_csample);
+#define T_COUNTERS_DECL() long long t_csample[t_shared.counters_size > 0 ? (t_shared.counters_size + 7) / 8 : 1]
+#define T_COUNTERS_ENTRY() \
+    do { \
+        if (t_shared.counters_size) \
+            t_shared.counters_read(t_csample); \
+    } while (0)
 #define T_COUNTERS_EXIT(c) \
-    if (t_shared.counters_size) \
-        t_shared.counters_store(&(c), t_csample);
+    do { \
+        if (t_shared.counters_size) \
+            t_shared.counters_store(&(c), t_csample); \
+    } while (0)
 #define T_COUNTERS_ENTRY_TO(c) \
-    if (t_shared.counters_size) \
-        t_shared.counters_entry(&(c));
+    do { \
+        if (t_shared.counters_size) \
+            t_shared.counters_entry(&(c)); \
+    } while (0)
 #define T_COUNTERS_EXIT_TO(c) \
-    if (t_shared.counters_size) \
-        t_shared.counters_store(&(c), NULL);
+    do { \
+        if (t_shared.counters_size) \
+            t_shared.counters_store(&(c), NULL); \
+    } while (0)
 #define T_COUNTERS_COPY(d, s) \
-    if (t_shared.counters_size) \
-        t_shared.counters_copy(&(d), &(s));
+    do { \
+        if (t_shared.counters_size) \
+            t_shared.counters_copy(&(d), &(s)); \
+    } while (0)
 
 #include "addr_entry.h"
 /* A record: the header, the same for every kind of record, then the parameters of the call. The core knows the

@@ -12,7 +12,7 @@ reports its own counts, so the checks in `run.sh` do not depend on the model.
 **★** marks a function that tractor records: it appears in the trace as its own record. Unmarked calls run in the
 program but have no tractor wrapper and never appear in the trace. Counts are per process.
 
-## 1. Setup ([llama_test.c:121-130](llama_test.c#L121-L130))
+## 1. Setup ([llama_test.c:127-136](llama_test.c#L127-L136))
 | Call | What it does |
 |---|---|
 | `llama_log_set(quiet_log, NULL)` | Sends llama.cpp's log messages to our callback, which prints only errors. |
@@ -21,22 +21,22 @@ program but have no tractor wrapper and never appear in the trace. Counts are pe
 | ★ `llama_model_load_from_file` (×1) | Reads the GGUF file: the metadata, the vocabulary and the weights (memory-mapped). Some quantized weight types (Q4_0, as in the default model, also Q4_K and IQ4_NL) are "repacked" into a CPU-friendly layout; their matrix multiplications later appear as `ggml_cpu_extra_compute_forward`. |
 | `llama_model_get_vocab`, `llama_vocab_n_tokens` | The vocabulary object and its size (32000 for the default model), which we need to scan the logits. |
 
-## 2. Tokenizing the prompt ([:134-138](llama_test.c#L134-L138))
+## 2. Tokenizing the prompt ([:139-144](llama_test.c#L139-L144))
 ★ `llama_tokenize` (×2) turns text into token ids, in two calls:
 1. With no buffer it returns −(number of tokens): here −5, for `<s>` plus "Once", "upon", "a" and "time".
 2. With a buffer of that size it fills in the ids.
 
 `add_special=true` adds the BOS token `<s>`. `parse_special=true` recognizes special-token text in the prompt.
 
-## 3. First context, sampler, batch ([:140-151](llama_test.c#L140-L151))
+## 3. First context, sampler, batch ([:146-157](llama_test.c#L146-L157))
 | Call | What it does |
 |---|---|
 | `llama_context_default_params()` | The context settings, which we then change: `n_ctx = n_prompt + n_predict` (KV cache size), `n_batch = n_prompt` (largest batch per call), `n_threads` / `n_threads_batch`. `n_ubatch` keeps its default of 512, so the whole prompt is one micro-batch. |
-| ★ `llama_init_from_model` (#1) | Creates the inference state on top of the read-only model: KV cache, output buffers, the ggml backend scheduler and the CPU thread pool. |
+| ★ `llama_init_from_model` (#1) | Creates the inference state on top of the read-only model: KV cache, output buffers, the ggml backend scheduler and the CPU thread pool. The scheduler reserves its graph memory: ★ `ggml_backend_sched_reserve` records under it. |
 | `llama_sampler_chain_init` + `llama_sampler_chain_add(llama_sampler_init_greedy())` | A sampler chain with a single greedy step, which always takes the most probable token. The output is deterministic. |
 | `llama_batch_ext_init(ctx)` | The input container for `llama_process`: tokens, positions, sequence ids, and which tokens produce logits. |
 
-`batch_set()` ([:51-60](llama_test.c#L51-L60)) fills the batch:
+`batch_set()` ([:57-66](llama_test.c#L57-L66)) fills the batch:
 - `llama_batch_ext_clear` empties it.
 - `llama_batch_ext_add_token(batch, seq 0, token)` adds a token.
 - `llama_batch_ext_set_pos` sets the token's position.
@@ -44,7 +44,7 @@ program but have no tractor wrapper and never appear in the trace. Counts are pe
 
 The prompt is printed back with ★ `llama_token_to_piece` (×5): token id → text piece, "▁Once" → " Once".
 
-## 4. Generation loop ([:157-171](llama_test.c#L157-L171))
+## 4. Generation loop ([:163-177](llama_test.c#L163-L177))
 ```
 batch = prompt (5 tokens, pos 0..4)  → llama_process   (1 micro-batch → 1 graph run)
 loop: sample → print piece → batch = new token (pos 5, 6, …) → llama_process   (1 graph run each)
@@ -56,12 +56,16 @@ loop: sample → print piece → batch = new token (pos 5, 6, …) → llama_pro
     2. ★ `ggml_backend_sched_alloc_graph` assigns its memory, only when the graph's shape changes.
     3. ★ `ggml_backend_sched_graph_compute_async` runs it.
     4. ★ `ggml_backend_sched_synchronize` waits for it to finish.
+    5. The inputs (token ids, positions, KV cache indices, masks) are copied into the graph with ★ `ggml_backend_tensor_set`,
+       the logits out of it with ★ `ggml_backend_tensor_get_async`; the CPU backend has no asynchronous copies, so each
+       of those has a ★ `ggml_backend_tensor_get` record under it.
   - With the ggml shim (`libtractor.ggml.so`) preloaded as well, the CPU backend underneath is recorded too: ★ `ggml_graph_compute` for each
     graph, and on every thread ★ `ggml_cpu_extra_compute_forward` (repacked matrix multiplications) or
     ★ `ggml_compute_forward_<op>` (`rms_norm_mul_fused`, `rope`, `set_rows`, …).
 - ★ **`llama_sampler_sample(smpl, ctx, -1)`** runs the sampler chain on the last output's logits and returns a token.
   It calls ★ `llama_get_logits_ith` internally, which is why the trace has twice as many of those records as the
-  program's own calls.
+  program's own calls. The chain runs its samplers with ★ `llama_sampler_apply` and ★ `llama_sampler_accept`: one record for
+  the chain and one for each sampler in it (here only greedy), so two of each per sample.
 - ★ **`llama_get_logits_ith(ctx, -1)`** returns the raw scores, one per vocabulary token. The test finds the highest
   score itself and checks that the greedy sampler picked the same token.
 - `llama_vocab_is_eog(id)` checks for end of generation (`</s>`).
@@ -69,11 +73,24 @@ loop: sample → print piece → batch = new token (pos 5, 6, …) → llama_pro
 
 The loop stops after the 8th token without decoding it, so this phase makes 8 `llama_process` calls and 8 graph runs.
 
-## 5. Free the first context ([:172-175](llama_test.c#L172-L175))
+## 5. KV cache, state and detokenization ([:179-209](llama_test.c#L179-L209))
+The KV cache of sequence 0 after the generation (positions 0..11: the last token is not decoded) goes through a save / remove / restore / clear cycle,
+checked with `llama_memory_seq_pos_max` (not recorded) after every step:
+| Call | What it does |
+|---|---|
+| ★ `llama_synchronize` | Waits for the last computation, so that the cache holds its keys and values. |
+| ★ `llama_state_seq_get_size` | The size of the sequence's state. It has a ★ `llama_state_seq_get_size_ext` record under it: the plain function calls the `_ext` one through the PLT. |
+| ★ `llama_state_seq_get_data` | Copies the sequence's KV cache into a buffer (with an `_ext` record under it). |
+| ★ `llama_memory_seq_rm(mem, 0, -1, -1)` | Removes the whole sequence: `pos_max` becomes −1. |
+| ★ `llama_state_seq_set_data` | Restores the sequence from the buffer (with an `_ext` record under it): `pos_max` is the same as before. |
+| ★ `llama_memory_clear(mem, true)` | Empties the cache, data buffers included. |
+| ★ `llama_detokenize` | The prompt tokens back into text, BOS removed: the result must contain the prompt. |
+
+## 6. Free the first context ([:211-213](llama_test.c#L211-L213))
 `llama_batch_ext_free(batch)`, then ★ `llama_free(ctx)` (#1) frees the KV cache, the scheduler and the thread pool.
 The model stays loaded.
 
-## 6. Chunked prefill in a second context ([:177-191](llama_test.c#L177-L191))
+## 7. Chunked prefill in a second context ([:215-229](llama_test.c#L215-L229))
 ```
 new context with n_ubatch = 2
 batch = prompt (5 tokens, pos 0..4) → llama_process → micro-batches [0,1] [2,3] [4] → 3 graph runs
@@ -88,7 +105,7 @@ batch = prompt (5 tokens, pos 0..4) → llama_process → micro-batches [0,1] [2
 | ★ `llama_sampler_sample` + ★ `llama_get_logits_ith` | The first token after the prompt. It must equal the first token of phase 4, which shows that the chunked prefill computed the same result. |
 | `llama_batch_ext_free`, ★ `llama_free` (#2) | Frees the second context. |
 
-## 7. Cleanup ([:193-196](llama_test.c#L193-L196))
+## 8. Cleanup ([:231-234](llama_test.c#L231-L234))
 `llama_sampler_free`, ★ `llama_model_free` (the weights), `llama_backend_free` (global ggml teardown).
 
 ## Counts per process for 8 tokens
@@ -102,7 +119,26 @@ batch = prompt (5 tokens, pos 0..4) → llama_process → micro-batches [0,1] [2
 | `llama_sampler_sample` | 9 | 8 generated + 1 after the chunked prefill |
 | `llama_get_logits_ith` | 9 (trace: 18) | the test's own calls + 9 from inside the sampler |
 | `llama_token_to_piece` | 13 | 5 prompt + 8 generated |
+| `llama_sampler_apply` / `llama_sampler_accept` | 18 / 18 (trace only) | chain + greedy, per `llama_sampler_sample` |
+| `llama_synchronize`, `llama_state_seq_get_size`, `llama_state_seq_get_data`, `llama_state_seq_set_data`, `llama_memory_seq_rm`, `llama_memory_clear`, `llama_detokenize` | 1 each | phase 5 (the three `_ext` functions: 1 each in the trace) |
+| `ggml_backend_sched_reserve` | 6 (trace only) | at the creation of the two contexts |
+| `ggml_backend_tensor_set` / `_get_async` / `_get` | 220 / 9 / 53 (trace only, rank 0 of the default run) | graph inputs and logits, and the copies made while the model loads and the contexts are created; not checked: they depend on llama.cpp |
 
 `run.sh` checks every count on the `calls` line exactly, except `llama_get_logits_ith`, which must be at least the
 program's count. It also requires more graph runs than `llama_process` calls, which shows the chunking happened.
 The `ggml_backend_sched_alloc_graph` count isn't checked: it depends on llama.cpp's graph reuse.
+
+## Arguments
+The llama.cpp records carry argument values (the fields 4 and 5 of their `mpi_func.inc` entries), written in hex after the
+function name as `<in>:<out>:0:<in values>:<out values>`. Examples from rank 0:
+```
+llama_process:3:1:0:1:5:1:0                                     type DECODE, 5 tokens, 1 output; returned 0
+llama_memory_seq_rm:3:1:0:0:ffffffffffffffff:ffffffffffffffff:1  seq 0, p0 -1, p1 -1; returned true
+ggml_backend_sched_graph_compute_async:1:1:0:2b3:0               a graph of 691 nodes; GGML_STATUS_SUCCESS
+ggml_backend_tensor_get_async:2:0:0:0:1f400                      offset 0, 128000 bytes (the logits)
+llama_sampler_apply:1:2:0:7d00:7d00:74c4                         32000 candidates in, 32000 out, selected index
+```
+The program also prints `batches <rank>: tokens=<n> outputs=<n>`, the sums over its `llama_process` batches (17 tokens:
+5 + 7 + 5, and 9 outputs for 8 tokens). `run.sh` checks that the `llama_process` records of each rank have these sums
+(the shim counts the tokens in `llama_batch_ext_add_token` & co.), that all of them are decoder passes that returned 0,
+that there is no `llama_process_encode` record (a shim built with `_T_LLAMA_PROCESS_ENCODE_ID_` would have one per encoder pass), and the arguments of the `llama_memory_seq_rm` record.

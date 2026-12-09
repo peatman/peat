@@ -35,7 +35,6 @@ typedef enum TMPIfunc_id {
     MPI_IMRECV_ID,
     MPI_SENDRECV_ID,
     MPI_SENDRECV_REPLACE_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_ISENDRECV_ID,
     MPI_ISENDRECV_REPLACE_ID,
     MPI_BSEND_C_ID,
@@ -69,7 +68,6 @@ typedef enum TMPIfunc_id {
     MPI_RSEND_INIT_ID,
     MPI_BSEND_INIT_ID,
     MPI_RECV_INIT_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_PRECV_INIT_ID,
     MPI_PSEND_INIT_ID,
     MPI_BSEND_INIT_C_ID,
@@ -92,14 +90,12 @@ typedef enum TMPIfunc_id {
     MPI_TESTANY_ID,
     MPI_TESTALL_ID,
     MPI_TESTSOME_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_PARRIVED_ID,
     MPI_TEST_END,
 
     MPI_PERSISTENT_START,
     MPI_START_ID,
     MPI_STARTALL_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_PREADY_ID,
     MPI_PREADY_LIST_ID,
     MPI_PREADY_RANGE_ID,
@@ -202,7 +198,6 @@ typedef enum TMPIfunc_id {
     MPI_INEIGHBOR_ALLTOALL_ID,
     MPI_INEIGHBOR_ALLTOALLV_ID,
     MPI_INEIGHBOR_ALLTOALLW_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_ALLGATHER_INIT_ID,
     MPI_ALLGATHERV_INIT_ID,
     MPI_ALLREDUCE_INIT_ID,
@@ -362,7 +357,6 @@ typedef enum TMPIfunc_id {
     MPI_WIN_UNLOCK_ALL_ID,
     MPI_WIN_UNLOCK_ID,
     MPI_WIN_WAIT_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_WIN_TOINT_ID,
     MPI_ACCUMULATE_C_ID,
     MPI_GET_C_ID,
@@ -438,7 +432,6 @@ typedef enum TMPIfunc_id {
     MPI_FILE_SET_ATOMICITY_ID,
     MPI_FILE_GET_ATOMICITY_ID,
     MPI_FILE_SYNC_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_FILE_TOINT_ID,
     MPI_FILE_GET_TYPE_EXTENT_C_ID,
     MPI_FILE_IREAD_C_ID,
@@ -542,7 +535,6 @@ typedef enum TMPIfunc_id {
     MPI_TYPE_VECTOR_ID,
     MPI_WTICK_ID,
     MPI_WTIME_ID,
-    // new 16-May-2015
     MPI_ADD_ERROR_CLASS_ID,
     MPI_ADD_ERROR_CODE_ID,
     MPI_ADD_ERROR_STRING_ID,
@@ -665,7 +657,6 @@ typedef enum TMPIfunc_id {
     MPIX_COMM_GROUP_FAILED_ID,
     MPIX_COMM_REENABLE_ANYSOURCE_ID,
     MPIX_COMM_REMOTE_GROUP_FAILED_ID,
-    // added 2026-09-29 (MPI-2.0 .. MPI-5.0 coverage)
     MPI_ABI_GET_FORTRAN_BOOLEANS_ID,
     MPI_ABI_GET_FORTRAN_INFO_ID,
     MPI_ABI_GET_INFO_ID,
@@ -1332,6 +1323,53 @@ typedef enum TMPIfunc_id {
     GGML_BACKEND_SCHED_SYNCHRONIZE_ID,
     LLAMA_DECODE_ID, // deprecated in llama.cpp: superseded by llama_process
     LLAMA_ENCODE_ID, // deprecated in llama.cpp: superseded by llama_process
+    LLAMA_PROCESS_ENCODE_ID, // llama_process(LLAMA_PROCESS_TYPE_ENCODE) when the shim is built with _T_LLAMA_PROCESS_ENCODE_ID_ (t_llama_batch.h); kept here always: mpi_func_ids.pl numbers every line
+    LLAMA_MEMORY_CLEAR_ID,   // memory (KV cache)
+    LLAMA_MEMORY_SEQ_RM_ID,
+    LLAMA_MEMORY_SEQ_CP_ID,
+    LLAMA_MEMORY_SEQ_KEEP_ID,
+    LLAMA_MEMORY_SEQ_ADD_ID,
+    LLAMA_MEMORY_SEQ_DIV_ID,
+    LLAMA_STATE_GET_SIZE_ID, // state / sessions
+    LLAMA_STATE_GET_DATA_ID,
+    LLAMA_STATE_SET_DATA_ID,
+    LLAMA_STATE_LOAD_FILE_ID,
+    LLAMA_STATE_SAVE_FILE_ID,
+    LLAMA_STATE_SEQ_GET_SIZE_ID,
+    LLAMA_STATE_SEQ_GET_DATA_ID,
+    LLAMA_STATE_SEQ_SET_DATA_ID,
+    LLAMA_STATE_SEQ_SAVE_FILE_ID,
+    LLAMA_STATE_SEQ_LOAD_FILE_ID,
+    LLAMA_STATE_SEQ_GET_SIZE_EXT_ID,
+    LLAMA_STATE_SEQ_GET_DATA_EXT_ID,
+    LLAMA_STATE_SEQ_SET_DATA_EXT_ID,
+    LLAMA_SYNCHRONIZE_ID, // outputs: all of them wait for the computation
+    LLAMA_GET_LOGITS_ID,
+    LLAMA_GET_EMBEDDINGS_ID,
+    LLAMA_GET_EMBEDDINGS_ITH_ID,
+    LLAMA_GET_EMBEDDINGS_SEQ_ID,
+    LLAMA_SAMPLER_APPLY_ID, // sampling
+    LLAMA_SAMPLER_ACCEPT_ID,
+    LLAMA_SAMPLER_INIT_GRAMMAR_ID,
+    LLAMA_SAMPLER_INIT_GRAMMAR_LAZY_PATTERNS_ID,
+    LLAMA_SAMPLER_INIT_DRY_ID,
+    LLAMA_MODEL_LOAD_FROM_SPLITS_ID, // model loading, quantization, adapters
+    LLAMA_MODEL_LOAD_FROM_FILE_PTR_ID,
+    LLAMA_MODEL_SAVE_TO_FILE_ID,
+    LLAMA_MODEL_QUANTIZE_ID,
+    LLAMA_ADAPTER_LORA_INIT_ID,
+    LLAMA_SET_ADAPTERS_LORA_ID,
+    LLAMA_SET_ADAPTER_CVEC_ID,
+    LLAMA_DETOKENIZE_ID, // text
+    LLAMA_CHAT_APPLY_TEMPLATE_ID,
+    LLAMA_OPT_INIT_ID, // training
+    LLAMA_OPT_EPOCH_ID,
+    GGML_BACKEND_SCHED_RESERVE_ID, // ggml-backend: graph reservation, synchronous compute, host <-> backend copies
+    GGML_BACKEND_SCHED_GRAPH_COMPUTE_ID,
+    GGML_BACKEND_TENSOR_SET_ID,
+    GGML_BACKEND_TENSOR_GET_ID,
+    GGML_BACKEND_TENSOR_SET_ASYNC_ID,
+    GGML_BACKEND_TENSOR_GET_ASYNC_ID,
     LLAMA_END_GROUP,
 
     // ggml CPU backend kernels (CLASS_GGML_CPU, recorded when the ggml shim libtractor.ggml.so is loaded):
@@ -1521,6 +1559,14 @@ typedef enum TMPIfunc_id {
 static inline int peat_is_cuda_func_id(long long id)
 {
     return (id > CUDA_START_GROUP && id < CUDA_END_GROUP) || id > TMPIfunc_id_Size;
+}
+
+// True for the llama.cpp records (CLASS_LLAMA), which also are in the GPU layout (num_arguments:num_out_arguments:0 and
+// their argument values, see the llama.cpp section of mpi_func.inc) but are not GPU events: the readers take the values
+// and keep treating them as local events.
+static inline int peat_is_llama_func_id(long long id)
+{
+    return id > LLAMA_START_GROUP && id < LLAMA_END_GROUP;
 }
 
 #endif /*__MPI_FUNC_IDS_H__*/

@@ -178,8 +178,7 @@ endif
 endif # IS_CORE: no MPI checks for the core
 
 # transport records: always supported by the core (collected with PEAT_TRACTOR_COLLECT_TRANSPORT=1, the wrappers are
-# the transport shims), and in the MPI layer of TARGET=mvapich2 (its verbs/smpi/psm2 layers, see below); the former
-# TRANSPORT switch is not used any more
+# the transport shims), and in the MPI layer of TARGET=mvapich2 (its verbs/smpi/psm2 layers, see below)
 ifneq "$(IS_CORE)$(IS_MPI)" ""
 CONTROLS+=-D_TRANSPORT_PROFILE_
 endif
@@ -316,13 +315,17 @@ endif
 #LIBS+= -L../../../misc -lmpiif 
 
 ifeq "$(TARGET)" "openmpi5"
-CONTROLS+=-D_MPI_MESSAGE_DEFINED_ -D_NO_C_VR -D_OPENMPI_=5  -fms-extensions -Wno-int-to-pointer-cast #-D_TRACTOR_EXTRA_FIELDS_ 
+CONTROLS+=-D_MPI_MESSAGE_DEFINED_ -D_NO_C_VR -D_OPENMPI_=5 #-D_TRACTOR_EXTRA_FIELDS_ 
+ifneq "$(COMPILER)" "nvidia"
+# GCC options: nvc++ rejects them, and builds the Open MPI layer without them
+CONTROLS+=-fms-extensions -Wno-int-to-pointer-cast
+endif
 cpp_input=-D_OPENMPI_=5
 MAXMPI=3
 endif
 
-# engineering build (patched MPI): after the TARGET blocks, which assign cpp_input with '=' - placed before them,
-# the mvapich4/openmpi5 blocks dropped -D_PARSE_MPI_INTERNAL_, and mpi_func.inc's MPI-internal entries with it
+# engineering build (patched MPI): has to come after the TARGET blocks, which assign cpp_input with '=' (mvapich4,
+# openmpi5) and would drop -D_PARSE_MPI_INTERNAL_, and mpi_func.inc's MPI-internal entries with it
 ifeq "$(PARSE_MPI_INTERNAL)" "on"
 CONTROLS+=-D_PARSE_MPI_INTERNAL_ #-D_TRACTOR_PASSTHROUGH_ #-D_TRACTOR_STORE_UNIQ_INDEX_
 PCT=on
@@ -598,7 +601,7 @@ core_stub/$(CORE_SONAME):
 
 $(MPILAYER_LIB): $(MPI_OBJECTS) core_stub/$(CORE_SONAME)
 	$(MPICXX) -o $@ $(DEBUG) $(OPT) $(LDOPTMT) $(SHARED) -Wl,-soname,lib$(MPILAYER_LIBNAME).so.$(MAJOR) $(MPI_OBJECTS) \
-	    -Wl,--no-as-needed -Lcore_stub -l:$(CORE_SONAME) -Wl,-rpath,'$$ORIGIN' -lz
+	    -Wl,--no-as-needed -Lcore_stub -Wl,-l:$(CORE_SONAME) -Wl,-rpath,'$$ORIGIN' -lz
 endif
 
 # transport shims dlsym() their real symbols at runtime and never call real MPI, so they're

@@ -59,7 +59,6 @@ my @gpu_shim_out;      # -C cl=<file> / -C ze=<file>: the sources of the OpenCL 
 my $skip_core=0;
 sub make_dup;
 my @transport_layers; 
-my $is_shim_layer=0; # set by parse_file_transport: standalone shim file being generated, vs. legacy core-embedded append
 my $transport_reentrant_declared=0; # set once the t_transport_reentrant guard has been printed into the current output file
 
 #my $prolog="
@@ -775,22 +774,6 @@ my $funcretcode=$line[1];
 my $funcname=$line[2];
 my $funcpars=$line[3];
 my $c_prototype="$funcretcode $funcname($funcpars)";
-# all layers are compiled into one library now; only the layer matching the
-# runtime transport_layer (T_TRANSPORT_LAYER env var) actually records transport events
-my %transport_layer_enum_of = (
-    "psm2"  => "T_TRANSPORT_LAYER_PSM2",
-    "psm3"  => "T_TRANSPORT_LAYER_PSM3",
-    "verbs" => "T_TRANSPORT_LAYER_VERBS",
-    "smpi"  => "T_TRANSPORT_LAYER_VERBS",
-    "ucx"   => "T_TRANSPORT_LAYER_UCX",
-    "ofi"   => "T_TRANSPORT_LAYER_OFI",
-);
-my $transport_layer_enum = $transport_layer_enum_of{$transport_layer};
-# only meaningful for the legacy core-embedded path (verbs/smpi mixed in with everything
-# else in one binary); a standalone shim only ever contains one layer's functions and is
-# only dlopen()'d once transport_layer already matches it, so the check would always be true
-# there anyway - and it needlessly requires T_TRANSPORT_LAYER_*/transport_layer to be visible/defined.
-# my $transport_layer_check = ($transport_layer_enum && !$is_shim_layer) ? " || (gt_info(transport_layer)!=$transport_layer_enum)" : "";
 #my $t_prototype;
 my $properties=$line[6];
 
@@ -870,8 +853,10 @@ $retcode=t_comm_func::remove_retcode_extern($retcode);
 my $c_prototype="$retcode $funcname($funcpars)";
 my $funcretcode=t_comm_func::remove_typenames_retcode($retcode);
 # static: two loaded copies of the shim must not share the pointer (each finds the next one of its own)
-my $t_func_pointer="static $retcode (*t_$funcname)($funcpars) = 0;";
-my $rtdl="if(!t_$funcname) { t_$funcname = reinterpret_cast<$retcode (*)($funcpars)>(dlsym(RTLD_NEXT, \"$funcname\")); }\n" ;
+# the export attribute (ZE_APIEXPORT) belongs on the wrapper definition only: GCC warns that it is ignored on a function pointer type
+(my $ptr_retcode=$retcode) =~ s/\bZE_APIEXPORT\s+//g;
+my $t_func_pointer="static $ptr_retcode (*t_$funcname)($funcpars) = 0;";
+my $rtdl="if(!t_$funcname) { t_$funcname = reinterpret_cast<$ptr_retcode (*)($funcpars)>(dlsym(RTLD_NEXT, \"$funcname\")); }\n" ;
 my $gpu_inert=($properties =~ /CLASS_CL/) ? "t_cl_inert" : "t_ze_inert"; # gpu_general.code.inc
 #print STDERR "Include written\n";
 
@@ -967,8 +952,11 @@ print STDERR "Function $prototype:$@ generated\n";
 }
 
 # llama.cpp / ggml pipeline stages (CLASS_LLAMA): the real function is found with dlsym(RTLD_NEXT) like the GPU
-# layer, the record is nested (stages called from inside a stage become its children) but carries no parameters,
-# so it is written as a plain record and every consumer reads it as a local event.
+# layer, the record is nested (stages called from inside a stage become its children). The CLASS_LLAMA records carry
+# argument values in the GPU layout (num_arguments:num_out_arguments:0:values): field 4 of the mpi_func.inc entry lists
+# the C expressions recorded before the call (the input values), field 5 those recorded after it (may use rv), both
+# separated by ';' (no '/', '{', '}' or '"' in them: the parser removes those). The ggml CPU kernels and cuBLAS calls
+# (same template) have none: their records stay plain (ggml) or have no arguments (cuBLAS, GPU layout of the CUDA group).
 sub make_class_llama {
 my $line=shift;
 my $skip_flag=shift; # the inert flag of this copy of the class: t_llama_inert, t_ggml_inert or t_cuda_inert
@@ -990,17 +978,46 @@ foreach my $par (split(',',$funcpars)) {
 }
 my $args=join(', ',@args);
 my $funcid_through="$line[0]_THROUGH";
+# llama_process does the encoder and the decoder passes, told apart by its first argument (type). Its id comes from
+# T_LLAMA_PROCESS_ID (t_llama_batch.h): LLAMA_PROCESS_ID, or with _T_LLAMA_PROCESS_ENCODE_ID_ defined an id of its own for
+# the encoder pass (LLAMA_PROCESS_ENCODE_ID, an entry without a wrapper)
+$funcid_through="T_LLAMA_PROCESS_ID(type)" if $funcname eq "llama_process";
 my ($declare,$call,$return)=("","","");
 if ($retcode ne "void") {
   $declare="$retcode rv;";
   $call="rv = ";
   $return="return rv;";
 }
+# the argument values (CLASS_LLAMA only: the writer reads them for the llama.cpp group, see make_llama_values)
+my @in_values=llama_values($line[4]);
+my @out_values=llama_values($line[5]);
+die "make_class_llama: argument values for $funcname, which is not CLASS_LLAMA" if (@in_values || @out_values) && $line[6] !~ /CLASS_LLAMA/;
+die "make_class_llama: $funcname records rv but returns void" if $retcode eq "void" && grep { /\brv\b/ } @out_values;
+my ($num_in,$num_out)=(scalar(@in_values),scalar(@out_values));
+my $record_in=make_llama_values(\@in_values);
+my $record_out=make_llama_values(\@out_values);
 my $print_code=`cat pinc/llama.code.inc`;
 eval $print_code;
 print STDERR "Function $prototype:$@ generated\n";
 }
 
+
+# the ';'-separated C expressions of an argument field of a CLASS_LLAMA entry
+sub llama_values {
+  my $field=shift;
+  $field="" unless defined $field;
+  return grep { $_ ne "" } map { s/^\s+|\s+$//gr } split(';',$field);
+}
+# the code that writes the values into the extras of the current record
+sub make_llama_values {
+  my $values=shift;
+  my $n=@$values;
+  return "" if $n==0;
+  return "__msl_write_record(tid,level,(long long)($$values[0]));" if $n==1;
+  my $code="{ long long values[$n];";
+  for (my $i=0;$i<$n;$i++) { $code.=" values[$i]=(long long)($$values[$i]);"; }
+  return "$code __msl_write_records(tid,level,values,$n); }";
+}
 
 sub make_internal_call {
 my $line=shift;
@@ -1194,7 +1211,8 @@ sub gpu_section {
     last if (/cl_layer_starts_here/);
   }
   print "#ifdef GPUPARSE\n";
-  print "#include \"CL/cl.h\"\n" if $parse_gpu_cl;
+  # the OpenCL headers' own default (3.0), set so that they do not report it with a #pragma message
+  print "#ifndef CL_TARGET_OPENCL_VERSION\n#define CL_TARGET_OPENCL_VERSION 300\n#endif\n#include \"CL/cl.h\"\n" if $parse_gpu_cl;
   print "#include \"level_zero/ze_api.h\"\n" if $parse_gpu_ze;
   # clCreateCommandQueueWithProperties takes a zero-terminated list of name/value pairs; record the queue properties bit field
   print "static long long t_cl_queue_properties(const cl_queue_properties *p) { if (p) for (; p[0]; p += 2) if (p[0] == CL_QUEUE_PROPERTIES) return (long long)p[1]; return 0; }\n" if $parse_gpu_cl;
@@ -1288,6 +1306,13 @@ EOC
 __attribute__((visibility("default"))) extern const int t_shim_ggml_cpu;
 const int t_shim_ggml_cpu = 1;
 EOC
+  print "#include \"t_llama_batch.h\" /* batch token counts and other helpers of the argument values */\n" if $which eq "llama";
+  print <<'EOC' if $which eq "llama";
+/* the core looks for it (dlsym) to raise its nesting default: the stages nest deeper than the default 4 levels
+   (llama_opt_epoch > ggml_backend_sched_graph_compute > ..._graph_compute_async > ggml_backend_tensor_get_async > ..._get) */
+__attribute__((visibility("default"))) extern const int t_shim_llama;
+const int t_shim_llama = 1;
+EOC
   while( <IN> ) {
     chomp($_);
     my $line=$_;
@@ -1368,8 +1393,6 @@ my $cur_percentage=0;
 
 open(IN,$file) or die "Can't open input file: $file !" ;
 print STDERR "Parsing file $file for layer $transport_layer\n";
-
-$is_shim_layer=$is_shim;
 
 while( <IN> ) {
   chomp($_);
@@ -1480,10 +1503,9 @@ if ($skip_core) {
 }
 select(OUT);
 foreach my $transport_layer_spec(@transport_layers) {
-   # "-l layer" appends into the main $mpilayer (legacy single-layer build);
-   # "-l layer=outfile" writes a standalone shim source for that one layer,
-   # so it can be built into its own libtractor.transport.<layer>.so and dlopen'd
-   # at runtime depending on T_TRANSPORT_LAYER, instead of being baked into the core lib.
+   # "-l layer" appends the layer into the MPI layer source $mpilayer (TARGET=mvapich2: verbs, smpi, psm2);
+   # "-l layer=outfile" writes a standalone shim source for that one layer, built into its own
+   # libtractor.transport.<layer>.so and preloaded next to the core.
    my ($transport_layer,$transport_outfile) = split('=',$transport_layer_spec,2);
    if (defined $transport_outfile) {
       open(TRANSPORTOUT,">$transport_outfile") or die ("Cannot open $transport_outfile for writing");

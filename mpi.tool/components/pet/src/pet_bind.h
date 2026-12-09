@@ -62,8 +62,8 @@ class PET_Bind_Store
 
   public:
     PET_Bind_Store() : loaded(false), peer_count(0), completion_count(0), collective_count(0), parse_errors(0) {}
-    /* Reads <input_path>/<trace_files>.bind.<rank>.out.gz for every rank in ranks (mat's default location
-       for a matching-only run; see mat's -m/--matching-only option). Missing files are not an error: is_loaded()
+    /* Reads the <trace_files>.bind.<rank> files in <input_path> for every rank in ranks (mat writes them next to the
+       trace unless it runs with -f/--full). Missing files are not an error: is_loaded()
        is only true once at least one bind file was found, so callers can fall back or report clearly.
        user_region_file supplies each rank's id_columns (see Address_File_Storage::get_id_columns). */
     void load(const Global_Parameters &globals, const Address_File_Storage &user_region_file, const std::vector<PEAT_Rank> &ranks, int verbose);

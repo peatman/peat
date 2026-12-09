@@ -6,11 +6,16 @@
  * (llama_process with LLAMA_PROCESS_TYPE_DECODE), then decodes the prompt again in a second context with n_ubatch = 2:
  * llama_process splits it into micro-batches of 2 tokens (chunked prefill, one graph run each), and the first
  * generated token must come out once more. Each sampled token is checked against the argmax of llama_get_logits_ith.
+ * Between the two, the KV cache of sequence 0 is saved (llama_state_seq_get_size/_get_data), removed (llama_memory_seq_rm),
+ * restored (llama_state_seq_set_data) and cleared (llama_memory_clear), and the prompt tokens are turned back into text
+ * (llama_detokenize).
  * The ranks compare their texts (greedy sampling on the same model: all must be equal), rank 0 prints the text.
  * Each rank prints the number of calls it made itself of every wrapped llama.cpp function, and the number of graph
  * runs (ggml_backend_sched_graph_compute_async) its llama_process calls must make, one per micro-batch:
  *   calls <rank>: <function>=<count> ...
- * run.sh compares them with the records of the rank's trace. Exits non-zero on any failure. */
+ * and the sums of the tokens and outputs of its llama_process batches:
+ *   batches <rank>: tokens=<n> outputs=<n>
+ * run.sh compares them with the records of the rank's trace and their arguments. Exits non-zero on any failure. */
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
@@ -24,11 +29,16 @@
 static const char *prompt = "Once upon a time";
 
 /* the calls of the wrapped functions this program makes */
-enum { C_LOAD, C_INIT, C_TOKENIZE, C_PROCESS, C_LOGITS, C_SAMPLE, C_PIECE, C_FREE, C_MODEL_FREE, C_GRAPHS, C_NUM };
+enum { C_LOAD, C_INIT, C_TOKENIZE, C_PROCESS, C_LOGITS, C_SAMPLE, C_PIECE, C_FREE, C_MODEL_FREE, C_GRAPHS,
+       C_SYNC, C_SEQ_SIZE, C_SEQ_GET, C_SEQ_SET, C_SEQ_RM, C_MEM_CLEAR, C_DETOKENIZE, C_NUM };
 static const char *call_names[C_NUM] = { "llama_model_load_from_file", "llama_init_from_model", "llama_tokenize",
     "llama_process", "llama_get_logits_ith", "llama_sampler_sample", "llama_token_to_piece", "llama_free", "llama_model_free",
-    "ggml_backend_sched_graph_compute_async" /* not called here: the graph runs inside llama_process */ };
+    "ggml_backend_sched_graph_compute_async" /* not called here: the graph runs inside llama_process */,
+    "llama_synchronize", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
+    "llama_memory_seq_rm", "llama_memory_clear", "llama_detokenize" };
 static int calls[C_NUM];
+/* the tokens and outputs of the batches this program passes to llama_process: the trace has them as arguments */
+static int batch_tokens, batch_outputs;
 
 static int rank;
 
@@ -65,6 +75,8 @@ static void decode(struct llama_context *ctx, struct llama_batch_ext *batch, int
     int ub = llama_n_ubatch(ctx);
     calls[C_PROCESS]++;
     calls[C_GRAPHS] += (n + ub - 1) / ub;
+    batch_tokens += n;
+    batch_outputs++; /* batch_set: logits of the last token only */
     if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) fail("llama_process failed");
 }
 
@@ -170,6 +182,38 @@ int main(int argc, char **argv)
         decode(ctx, batch, 1);
     }
 
+    /* the KV cache of sequence 0: save, remove, restore (the same positions again), clear */
+    llama_memory_t mem = llama_get_memory(ctx);
+    calls[C_SYNC]++;
+    llama_synchronize(ctx);
+    llama_pos pos_max = llama_memory_seq_pos_max(mem, 0);
+    if (pos_max < 0) fail("empty KV cache after the generation");
+    calls[C_SEQ_SIZE]++;
+    size_t state_size = llama_state_seq_get_size(ctx, 0);
+    uint8_t *state = malloc(state_size);
+    calls[C_SEQ_GET]++;
+    if (!state || llama_state_seq_get_data(ctx, state, state_size, 0) != state_size) fail("llama_state_seq_get_data");
+    calls[C_SEQ_RM]++;
+    if (!llama_memory_seq_rm(mem, 0, -1, -1) || llama_memory_seq_pos_max(mem, 0) != -1) fail("llama_memory_seq_rm");
+    calls[C_SEQ_SET]++;
+    if (llama_state_seq_set_data(ctx, state, state_size, 0) == 0) fail("llama_state_seq_set_data");
+    if (llama_memory_seq_pos_max(mem, 0) != pos_max) fail("restored KV cache: other positions");
+    free(state);
+    calls[C_MEM_CLEAR]++;
+    llama_memory_clear(mem, true);
+    if (llama_memory_seq_pos_max(mem, 0) != -1) fail("llama_memory_clear");
+
+    /* the prompt tokens back into text: the prompt, apart from the BOS and a leading space */
+    char detok[MAX_TEXT];
+    calls[C_DETOKENIZE]++;
+    int n_detok = llama_detokenize(vocab, tokens, n_prompt, detok, sizeof(detok) - 1, true, false);
+    if (n_detok < 0) fail("llama_detokenize");
+    detok[n_detok] = 0;
+    if (!strstr(detok, prompt)) {
+        fprintf(stderr, "[%d] detokenized prompt: '%s'\n", rank, detok);
+        fail("llama_detokenize does not give the prompt back");
+    }
+
     llama_batch_ext_free(batch);
     calls[C_FREE]++;
     llama_free(ctx);
@@ -218,7 +262,7 @@ int main(int argc, char **argv)
         if (r == rank) {
             printf("calls %d:", rank);
             for (int c = 0; c < C_NUM; c++) printf(" %s=%d", call_names[c], calls[c]);
-            printf("\n");
+            printf("\nbatches %d: tokens=%d outputs=%d\n", rank, batch_tokens, batch_outputs);
             fflush(stdout);
         }
         MPI_Barrier(MPI_COMM_WORLD);
@@ -228,7 +272,7 @@ int main(int argc, char **argv)
     printf("text: %s\n", text);
     printf("calls 0:");
     for (int c = 0; c < C_NUM; c++) printf(" %s=%d", call_names[c], calls[c]);
-    printf("\n");
+    printf("\nbatches 0: tokens=%d outputs=%d\n", batch_tokens, batch_outputs);
     int status = 0;
 #endif
     return status;

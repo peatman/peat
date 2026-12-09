@@ -163,24 +163,30 @@ class String_Split
 
 void splt_slow(std::string const &inputString, std::vector<std::string> &outputVector, const char delim);
 
-#define CHECKERRNO                                                                                                                                                          \
-    if (errno == ERANGE || errno != 0) {                                                                                                                                    \
-        std::ostringstream tmp;                                                                                                                                             \
-        tmp << "Failed to extract numeric value from the string {" << str << "} Result " << val << ". Errno " << errno << ". File " << __FILE__ << ":" << __LINE__ << "\n"; \
-        throw std::invalid_argument(tmp.str());                                                                                                                             \
-    }
-#define CHECKENDPTR                                                                                                 \
-    if (endptr == str && check) {                                                                                   \
-        std::ostringstream tmp;                                                                                     \
-        tmp << "No digits were found in the string \"" << str << "\" File " << __FILE__ << ":" << __LINE__ << "\n"; \
-        throw std::invalid_argument(tmp.str());                                                                     \
-    }
-#define CHECKENDPTR2                                                                                                \
-    if (endptr && endptr[0] != 0 && endptr[0] != ' ' && endptr[0] != ',' && endptr[0] != '.' && check) {            \
-        std::ostringstream tmp;                                                                                     \
-        tmp << "No digits were found in the string \"" << str << "\" File " << __FILE__ << ":" << __LINE__ << "\n"; \
-        throw std::invalid_argument(tmp.str());                                                                     \
-    }
+#define CHECKERRNO()                                                                                                                                                            \
+    do {                                                                                                                                                                        \
+        if (errno == ERANGE || errno != 0) {                                                                                                                                    \
+            std::ostringstream tmp;                                                                                                                                             \
+            tmp << "Failed to extract numeric value from the string {" << str << "} Result " << val << ". Errno " << errno << ". File " << __FILE__ << ":" << __LINE__ << "\n"; \
+            throw std::invalid_argument(tmp.str());                                                                                                                             \
+        }                                                                                                                                                                       \
+    } while (0)
+#define CHECKENDPTR()                                                                                                   \
+    do {                                                                                                                \
+        if (endptr == str && check) {                                                                                   \
+            std::ostringstream tmp;                                                                                     \
+            tmp << "No digits were found in the string \"" << str << "\" File " << __FILE__ << ":" << __LINE__ << "\n"; \
+            throw std::invalid_argument(tmp.str());                                                                     \
+        }                                                                                                               \
+    } while (0)
+#define CHECKENDPTR2()                                                                                                  \
+    do {                                                                                                                \
+        if (endptr && endptr[0] != 0 && endptr[0] != ' ' && endptr[0] != ',' && endptr[0] != '.' && check) {            \
+            std::ostringstream tmp;                                                                                     \
+            tmp << "No digits were found in the string \"" << str << "\" File " << __FILE__ << ":" << __LINE__ << "\n"; \
+            throw std::invalid_argument(tmp.str());                                                                     \
+        }                                                                                                               \
+    } while (0)
 /*
 inline void extract(long long &x, const char *p)//fast extract
 {
@@ -224,9 +230,9 @@ inline void extract(unsigned long long &val, const char *str, const int base = 1
     errno = 0;
     char *endptr = 0;
     val = strtoull(str, &endptr, base);
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 
 inline void extract(void *&val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -234,9 +240,9 @@ inline void extract(void *&val, const char *str, const int base = 10, const PEAT
     errno = 0;
     char *endptr = 0;
     val = reinterpret_cast<void *>(strtoull(str, &endptr, base));
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 
 inline void extract(long long &val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -244,15 +250,15 @@ inline void extract(long long &val, const char *str, const int base = 10, const 
     errno = 0;
     char *endptr = 0;
     val = strtoll(str, &endptr, base);
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 inline void extract(long long &val, const char *str, char **endptr, const int base = 10)
 {
     errno = 0;
     val = strtoll(str, endptr, base);
-    CHECKERRNO;
+    CHECKERRNO();
 }
 
 inline void extract(unsigned int &val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -260,9 +266,9 @@ inline void extract(unsigned int &val, const char *str, const int base = 10, con
     errno = 0;
     char *endptr = 0;
     val = static_cast<unsigned int>(strtoul(str, &endptr, base));
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 
 inline void extract(int &val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -274,9 +280,9 @@ inline void extract(int &val, const char *str, const int base = 10, const PEAT_B
     } else {
         val = static_cast<int>(strtol(str, &endptr, base));
     }
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 inline void extract(int &val, const char *str, char **endptr, const int base = 10)
 {
@@ -286,7 +292,7 @@ inline void extract(int &val, const char *str, char **endptr, const int base = 1
     } else {
         val = static_cast<int>(strtol(str, endptr, base));
     }
-    CHECKERRNO;
+    CHECKERRNO();
 }
 
 inline void extract(PEAT_MPI_Func_ID &val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -298,9 +304,9 @@ inline void extract(PEAT_MPI_Func_ID &val, const char *str, const int base = 10,
     } else {
         val = static_cast<PEAT_MPI_Func_ID>(strtol(str, &endptr, base));
     }
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 
 inline void extract(PEAT_Record_Type &val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -312,9 +318,9 @@ inline void extract(PEAT_Record_Type &val, const char *str, const int base = 10,
     } else {
         val = static_cast<PEAT_Record_Type>(strtol(str, &endptr, base));
     }
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 
 inline void extract(long &val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -322,9 +328,9 @@ inline void extract(long &val, const char *str, const int base = 10, const PEAT_
     errno = 0;
     char *endptr = 0;
     val = strtol(str, &endptr, base);
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 
 inline void extract(unsigned long &val, const char *str, const int base = 10, const PEAT_Bool check = true)
@@ -332,9 +338,9 @@ inline void extract(unsigned long &val, const char *str, const int base = 10, co
     errno = 0;
     char *endptr = 0;
     val = strtoul(str, &endptr, base);
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 
 inline void extract(double &val, const char *str, const PEAT_Bool check = true)
@@ -342,15 +348,15 @@ inline void extract(double &val, const char *str, const PEAT_Bool check = true)
     errno = 0;
     char *endptr = 0;
     val = strtod(str, &endptr);
-    CHECKERRNO;
-    CHECKENDPTR;
-    CHECKENDPTR2;
+    CHECKERRNO();
+    CHECKENDPTR();
+    CHECKENDPTR2();
 }
 inline void extract(double &val, const char *str, char **endptr)
 {
     errno = 0;
     val = strtod(str, endptr);
-    CHECKERRNO;
+    CHECKERRNO();
 }
 
 // Don't delete for some time
@@ -380,8 +386,8 @@ template <typename T> inline void extract(T &val, const char *str, const int bas
     } else {
         std::strcerr << "Undefined type " << typeid(T).name() << " to extract from the string {" << str << "}. File " << __FILE__ << ":" << __LINE__ << "\n";
     }
-    CHECKERRNO
-    CHECKENDPTR
+    CHECKERRNO();
+    CHECKENDPTR();
 }
 #endif
 

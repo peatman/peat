@@ -28,7 +28,7 @@ memcpy(counters.addrs, p_entrys, sizeof(void *) * gt_info(num_addrs));
 //    } // if (__builtin_expect((counting_permission[fidc]>0 && !l_skip_parse),1))
 t_local_comms_p->comm_end(lcomm, tsc_mpi_exit,is_internal);
 
-T_COUNTERS_EXIT(counters)
+T_COUNTERS_EXIT(counters);
 event->tscs[0] = tsc_entry;
 event->tscs[1] = tsc_mpi_entry;
 event->tscs[2] = tsc_mpi_exit;

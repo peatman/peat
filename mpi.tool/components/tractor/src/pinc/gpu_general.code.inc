@@ -33,7 +33,7 @@ $prototype {
     msl_event *t_event;
     bool l_skip_parse=T_NO_CORE || $gpu_inert; /* no core, or this copy of the class is not the registered one: first, before the core's globals */
 
-T_COUNTERS_DECL
+T_COUNTERS_DECL();
 
     $rtdl // if necessary initialize pointer
     if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
@@ -43,7 +43,7 @@ T_COUNTERS_DECL
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
         __msl_allocate_event(tid,level,0,&t_event,&counters);
-T_COUNTERS_ENTRY
+T_COUNTERS_ENTRY();
         t_event->gpu.num_arguments=$num_params;
         t_event->gpu.num_out_arguments=$num_out_params;
         t_event->gpu.num_extra_arguments=$num_extra_params;
@@ -67,7 +67,7 @@ T_COUNTERS_ENTRY
         $record_extra_params
         t_event->tscs[0] = tsc_entry;
         t_event->tscs[1] = tsc_mpi_entry;
-T_COUNTERS_EXIT(counters)
+T_COUNTERS_EXIT(counters);
         // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
         tsc_exit = peat_get_time();
         t_event->tscs[2] = tsc_mpi_exit;

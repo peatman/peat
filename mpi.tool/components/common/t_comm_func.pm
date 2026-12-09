@@ -77,7 +77,7 @@ $funcpars=~s/\*/ /g;
 
 $funcpars=~s/MPI_Datarep_conversion_function\** //g;
 $funcpars=~s/MPI_Datarep_extent_function\** //g;
-# MPI-3/4/5 types (added 2026-09-29)
+# MPI-3/4/5 types
 $funcpars=~s/MPI_Comm_copy_attr_function\** //g;
 $funcpars=~s/MPI_Comm_delete_attr_function\** //g;
 $funcpars=~s/MPI_Count\** //g;

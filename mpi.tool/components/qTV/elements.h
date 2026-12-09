@@ -295,7 +295,7 @@ class Elements
     Address_File_Storage *user_regions;
 
     friend QDebug operator<<(QDebug, Elements const &);
-    ALT_ALLOCATOR;
+    ALT_ALLOCATOR()
 
   private:
     std::vector<PEAT_Rank> ranks_to_load_v;
@@ -388,7 +388,7 @@ class Elements
         PEAT_Bool completion; // events are the completions (Wait/Test/...) of a nonblocking/persistent collective, not its starts
         Collective() : func_id(TMPI_FUNC_ID_NONE), completion(false) {}
         std::map<PEAT_Rank, TV_Event *> events;
-        ALT_ALLOCATOR;
+        ALT_ALLOCATOR()
     };
     std::vector<std::vector<Collective>> coll; // techically outer vector is not required. It's only to get rid of lock/unlock while doing push_back to coll
     std::vector<std::vector<TV_Event *>> eventsV;

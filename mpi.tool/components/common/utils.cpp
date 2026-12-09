@@ -478,6 +478,7 @@ std::map<PEAT_Rank, std::string> get_file_names(const std::string &dir, const st
 PEAT_Bool just_drive(std::string &dir)
 {
 #if !defined(_WIN32) || defined(__MINGW32__)
+    (void)dir; // used on Windows only
     return false;
 #else
     size_t len = dir.length();

@@ -29,7 +29,7 @@
 # pmat is experimental: its failures are reported ("PMAT FAIL", a ::warning:: annotation on GitHub Actions) but do not
 # change the exit status, unless SMOKE_PMAT_STRICT=1.
 # SMOKE_MAT_ALT=<serial mat binary> also runs a second serial mat build (CI: mat built with MAT_INDEXED_COLLECTIVES
-# off, i.e. the old collective matching) the same way in <test>.<names|ids>/mat_alt. Its output must be identical to
+# off, i.e. collective matching by walking the queues) the same way in <test>.<names|ids>/mat_alt. Its output must be identical to
 # serial mat's - the same files, every one identical after unpacking (.bind files too, record order included) - and
 # its report on stdout the same apart from timing lines. Differences are printed and kept in mat_alt/compare/; they
 # fail the run.

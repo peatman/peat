@@ -91,9 +91,9 @@ class Mat_Recursive_Spin_Lock
 };
 
 extern Mat_Recursive_Spin_Lock mat_store_lock; // collectives, comm, osc, gpu stores
-#define MAT_STORE_GUARD std::lock_guard<Mat_Recursive_Spin_Lock> mat_store_guard(mat_store_lock)
+#define MAT_STORE_GUARD() std::lock_guard<Mat_Recursive_Spin_Lock> mat_store_guard(mat_store_lock)
 #else
-#define MAT_STORE_GUARD
+#define MAT_STORE_GUARD()
 #endif
 
 #endif // __MAT_LOCKS_H__
