@@ -144,13 +144,6 @@ struct tractor : t_base_event {
     t_memory_profiler mprof;
 #endif
 
-#ifdef _T_OMPT_
-    int parse_openmp;
-#endif
-#ifdef _T_ACC_
-    int parse_openacc;
-#endif
-
 #ifdef _T_GPU_STAT_
     std::map<void *, T_LOC> addr_location;
     std::map<short, std::map<T_LOC, std::map<T_LOC, std::map<PEAT_Message_Size, T_Stat_Record>>>> gpu_transfers; // func,from,to,size,time

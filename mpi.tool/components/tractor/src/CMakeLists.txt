@@ -368,7 +368,7 @@ set(ACC_PARSE "AUTO" CACHE STRING "OpenACC interception: AUTO|ON|OFF (needs acc_
 set_property(CACHE OCL_PARSE PROPERTY STRINGS AUTO ON OFF)
 set_property(CACHE LZE_PARSE PROPERTY STRINGS AUTO ON OFF)
 set_property(CACHE ACC_PARSE PROPERTY STRINGS AUTO ON OFF)
-set(LLAMA "" CACHE STRING "llama.cpp/ggml pipeline stage and CPU kernel interception (LLAMA_PARSE): AUTO|ON|OFF, part of the base build when it can be built (default AUTO)")
+set(LLAMA "" CACHE STRING "llama.cpp/ggml pipeline stage and CPU kernel interception (LLAMA_PARSE): AUTO|ON|OFF, the llama.cpp shim of TRACTOR_TARGET=class_layers when it can be built (default AUTO)")
 set_property(CACHE LLAMA PROPERTY STRINGS AUTO ON OFF)
 set(LLAMA_ROOT "" CACHE PATH "llama.cpp source tree or install prefix the traced llama.cpp was built from (default: contrib/llama.cpp if checked out, else the installed headers)")
 set(LLAMA_DEPRECATED OFF CACHE BOOL "also intercept the deprecated llama.cpp entry points (llama_decode, llama_encode)")
@@ -406,7 +406,11 @@ set(HWC  "off" CACHE STRING "hardware counters tag: off|RDPMC")
 # (the former TRANSPORT switch is gone: transport records are always supported by the core, the wrappers are the
 # transport shims, TRACTOR_TARGET=transport_layers; TARGET=mvapich2's MPI layer has its verbs/smpi/psm2 layers)
 
-set(OMPT       ON  CACHE BOOL "OpenMP interception")
+# OpenMP (OMPT) is the shim libtractor.ompt.so of TRACTOR_TARGET=class_layers only, never built into the core
+if(OMPT)
+  message(WARNING "tractor: OMPT=${OMPT} is ignored: OpenMP (OMPT) is the shim libtractor.ompt.so of TRACTOR_TARGET=class_layers")
+  unset(OMPT CACHE)
+endif()
 set(PTPD_BUILD ON  CACHE BOOL "build the ptpd PTP-daemon binary")
 
 set(PEAT_TIMER "nano" CACHE STRING
@@ -493,7 +497,6 @@ set(TRACTOR_CONTROLS
   _TRACTOR_COLLECT_STAT_ _T_PER_INTERVAL_STAT_WRITE_ _USE_COMM_DISAMBIGUATION_ _TRACTOR_PCALL_
   _TRACTOR_MAJOR_VERSION_=${TRACTOR_MAJOR} _TRACTOR_MINOR_VERSION_=${TRACTOR_MINOR}
   _TRACTOR_BUILD_DATE_="${TRACTOR_BUILD_DATE}"
-  _USE_SIGNALS_
   _MPI_MESSAGE_DEFINED_ _NO_C_VR
 )
 # TRACTOR_TARGET=core: the core library (no MPI); an MPI target: its MPI layer (reaches the core through t_shared only)
@@ -509,13 +512,12 @@ elseif(NOT TRACTOR_TARGET MATCHES "^(transport_layers|class_layers)$")
   set(_is_mpi ON)
 endif()
 if(_is_core OR _is_mpi)
-  # the event classes other than OMPT come from TRACTOR_TARGET=class_layers; the core may have OMPT built in
+  # the event classes (OMPT included) come from TRACTOR_TARGET=class_layers only, never built into the core
   set(LLAMA OFF)
   set(CUPTI OFF)
   list(APPEND TRACTOR_CONTROLS _TRANSPORT_PROFILE_)
 endif()
 if(_is_mpi)
-  set(OMPT OFF)
   list(APPEND TRACTOR_CONTROLS _T_MPI_LAYER_)
   if(NOT _hwc_lower STREQUAL "off" OR NOT _mem_lower STREQUAL "off")
     message(STATUS "tractor: HWC/MEM are switches of TRACTOR_TARGET=core, ignored for TRACTOR_TARGET=${TRACTOR_TARGET}")
@@ -530,8 +532,8 @@ set(TRACTOR_EXTRANAME "")
 set(_print_extended_stuff off)
 
 # TRACTOR_TARGET=class_layers: the event-class shims (see the Makefile's TARGET=class_layers): libtractor.ompt.so always,
-# libtractor.acc.so (acc_prof.h: not with the Intel compilers), libtractor.cuda.so (CUPTI found), libtractor.llama.so
-# (llama.cpp headers usable), libtractor.opencl.so / libtractor.levelzero.so (headers found). They reach the core only
+# libtractor.acc.so (acc_prof.h: not with the Intel compilers), libtractor.cuda.so (CUPTI found), libtractor.llama.so and
+# libtractor.ggml.so (llama.cpp headers usable), libtractor.opencl.so / libtractor.levelzero.so (headers found). They reach the core only
 # through t_shared (t_shim_state.h), so one build fits every core variant - except the timer (PEAT_TIMER), which the
 # core and the shims have to share (the shims check it; the CUDA shim needs nano). No HWC/MEM/DIAG: core switches.
 set(_class_layers OFF)
@@ -736,7 +738,8 @@ else()
 endif()
 
 # llama.cpp / ggml pipeline stages and CPU kernels (CLASS_LLAMA, CLASS_GGML_CPU in mpi_func.inc), see the Makefile's
-# LLAMA_PARSE: part of the base build when it can be built. LLAMA: AUTO (default), ON (else an error) or OFF. Headers:
+# LLAMA_PARSE: the shims libtractor.llama.so (stages) and libtractor.ggml.so (CPU kernels) of TRACTOR_TARGET=class_layers only (LLAMA is forced OFF for the
+# core and the MPI layers, which never have the wrappers). LLAMA: AUTO (default), ON (else an error) or OFF. Headers:
 # LLAMA_ROOT (source tree: include/ and ggml/include/, or install prefix: include/; default: the contrib/llama.cpp
 # submodule if checked out), else the installed ones; the probe
 # t_llama_probe.cpp checks that their API is the one of the wrappers.
@@ -925,11 +928,6 @@ if(NOT _mem_lower STREQUAL "off")
   endif()
 endif()
 
-if(OMPT)
-  list(APPEND TRACTOR_SOURCES t_ompt.cpp)
-  list(APPEND TRACTOR_CONTROLS _T_OMPT_)
-endif()
-
 if(_timer_lower STREQUAL "nano")
   list(APPEND TRACTOR_CONTROLS USE_NANO_TIMER)
 endif()
@@ -947,25 +945,18 @@ endif()
 if(TRACTOR_COMPILER STREQUAL "intel")
   list(APPEND TRACTOR_CONTROLS _INTELCOMPILER_)
   set(TRACTOR_CXX_MISC -std=c++11 -fno-omit-frame-pointer -w)
-  set(TRACTOR_OMP_FLAG -qopenmp)
 elseif(TRACTOR_COMPILER STREQUAL "nvidia" OR TRACTOR_COMPILER STREQUAL "pgi")
-  # nvc takes the GCC options (it has no OMPT, the OpenMP tools interface is simply unused)
+  # nvc takes the GCC options
   list(APPEND TRACTOR_CONTROLS _PGICOMPILER_ _GNUCOMPILER_)
   set(TRACTOR_CXX_MISC -Wno-write-strings -fno-omit-frame-pointer)
-  set(TRACTOR_OMP_FLAG -mp)
 else() # gnu, clang and amd
   list(APPEND TRACTOR_CONTROLS _GNUCOMPILER_)
   # the stack unwinder walks frame pointers: without this flag -O3 code crashes at start
   set(TRACTOR_CXX_MISC -Wno-write-strings -fno-omit-frame-pointer)
-  set(TRACTOR_OMP_FLAG -fopenmp)
 endif()
 
 if(TRACTOR_TARGET STREQUAL "openmpi")
   list(APPEND TRACTOR_CXX_MISC -fms-extensions -Wno-int-to-pointer-cast) # as the Makefile (openmpi5)
-endif()
-
-if(NOT OMPT)
-  set(TRACTOR_OMP_FLAG "")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -1036,14 +1027,9 @@ if(_class_layers)
     list(APPEND _class_shim_outputs ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_cuda.cpp)
   endif()
   if(_parse_llama_flag STREQUAL "on")
-    list(APPEND _class_shim_args -G mpi_layer_llama.cpp)
-    list(APPEND _class_shim_outputs ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_llama.cpp)
+    list(APPEND _class_shim_args -G mpi_layer_llama.cpp -K mpi_layer_ggml.cpp)
+    list(APPEND _class_shim_outputs ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_llama.cpp ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_ggml.cpp)
   endif()
-  set(_core_llama_flag off)
-  set(_core_cuda_flag off)
-else()
-  set(_core_llama_flag ${_parse_llama_flag})
-  set(_core_cuda_flag ${_parse_cuda_flag})
 endif()
 
 add_custom_command(
@@ -1089,7 +1075,7 @@ add_custom_command(
 
 add_custom_command(
   OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer.cpp ${_transport_shim_outputs} ${_class_shim_outputs}
-  COMMAND ${PERL_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/mpi_layer.pl -p on -e ${_print_extended_stuff} -m ${_maxmpi} -t ${_pct} -g ${_core_llama_flag} -u ${_core_cuda_flag}
+  COMMAND ${PERL_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/mpi_layer.pl -p on -e ${_print_extended_stuff} -m ${_maxmpi} -t ${_pct}
           -s ${_mpi_layer_skip_core} -i mpi_func.inc -o mpi_layer.cpp ${_transport_func_layers} ${_class_shim_args}
   DEPENDS mpi_layer.cpp.in mpi_layer.cpp.in.end mpi_layer.pl
           ${CMAKE_CURRENT_BINARY_DIR}/mpi_func_ids_through.h
@@ -1161,9 +1147,8 @@ function(tractor_class_shim _name)
 endfunction()
 
 if(_class_layers)
-  # Standalone: only the event-class shims, no core lib/ptpd. Each class is the code of the core build (t_ompt.cpp,
-  # t_acc.cpp, t_cupti.cpp, the generated wrappers), the shims link no runtime they wrap (dlsym RTLD_NEXT), except
-  # libcupti for the CUDA one.
+  # Standalone: only the event-class shims, no core lib/ptpd (t_ompt.cpp, t_acc.cpp, t_cupti.cpp, the generated
+  # wrappers); the shims link no runtime they wrap (dlsym RTLD_NEXT), except libcupti for the CUDA one.
   set(_class_shim_libs)
   set(_class_shim_bases)
   if(TRACTOR_COMPILER STREQUAL "intel")
@@ -1199,6 +1184,7 @@ if(_class_layers)
   endif()
   if(_parse_llama_flag STREQUAL "on")
     tractor_class_shim(llama SOURCES ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_llama.cpp DEFS -D_T_LLAMA_ FLAGS ${_llama_cuda_inc_flags})
+    tractor_class_shim(ggml SOURCES ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_ggml.cpp DEFS -D_T_LLAMA_ FLAGS ${_llama_cuda_inc_flags})
   endif()
   message(STATUS "tractor: class_layers: ${_class_shim_bases} (timer ${_timer_lower}: the cores they are preloaded with need the same PEAT_TIMER)")
 
@@ -1283,8 +1269,8 @@ elseif(_is_core)
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM)
   target_compile_definitions(tractor_core PRIVATE ${TRACTOR_CONTROLS})
-  target_compile_options(tractor_core PRIVATE ${TRACTOR_OPT} ${TRACTOR_CXX_MISC} ${TRACTOR_OMP_FLAG})
-  target_link_options(tractor_core PRIVATE ${TRACTOR_OMP_FLAG} -Wl,-soname,libtractor.core.so.${TRACTOR_MAJOR})
+  target_compile_options(tractor_core PRIVATE ${TRACTOR_OPT} ${TRACTOR_CXX_MISC})
+  target_link_options(tractor_core PRIVATE -Wl,-soname,libtractor.core.so.${TRACTOR_MAJOR})
   target_include_directories(tractor_core PRIVATE . ${_common_dir} ${hwloc_INCLUDE_DIRS} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(tractor_core PRIVATE ${TRACTOR_LIBS} hwloc::hwloc)
   set(_core_install_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../../lib/${TRACTOR_COMPILER})

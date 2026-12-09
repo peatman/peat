@@ -46,13 +46,15 @@ my $mpifuncs;
 my $mpilayer;
 my $mpilevel=1;
 my $funccount=0;
-my $parse_gpu=0;
-my $parse_gpu_cl=0; # OpenCL wrappers (-c on|cl|cl,ze)
-my $parse_gpu_ze=0; # Level Zero wrappers (-c on|ze|cl,ze)
-my $parse_llama=0;  # llama.cpp/ggml pipeline wrappers (-g on)
-my $parse_cuda=0;   # cuBLAS wrappers of the CUDA (CUPTI) build (-u on)
+# the event-class wrappers below are set by the *_shim_file subs only: they go to the shim sources, never to the core
+my $parse_gpu_cl=0; # OpenCL wrappers (-C cl=<file>, gpu_shim_file)
+my $parse_gpu_ze=0; # Level Zero wrappers (-C ze=<file>, gpu_shim_file)
+my $parse_llama=0;  # llama.cpp pipeline stage wrappers (-G <file>, llama_shim_file)
+my $parse_ggml=0;   # ggml CPU kernel wrappers (-K <file>, llama_shim_file)
+my $parse_cuda=0;   # cuBLAS wrappers of the CUDA shim (-U <file>, cuda_shim_file)
 my $cuda_shim_out=""; # -U <file>: the source of the CUDA shim (cuBLAS wrappers only)
-my $llama_shim_out=""; # -G <file>: the source of the llama.cpp shim (llama.cpp/ggml wrappers only)
+my $llama_shim_out=""; # -G <file>: the source of the llama.cpp shim (CLASS_LLAMA wrappers only)
+my $ggml_shim_out="";  # -K <file>: the source of the ggml CPU kernel shim (CLASS_GGML_CPU wrappers only)
 my @gpu_shim_out;      # -C cl=<file> / -C ze=<file>: the sources of the OpenCL / Level Zero shims
 my $skip_core=0;
 sub make_dup;
@@ -867,7 +869,7 @@ $retcode=t_comm_func::remove_retcode_extern($retcode);
 #print STDERR "Generating $funcname\n";
 my $c_prototype="$retcode $funcname($funcpars)";
 my $funcretcode=t_comm_func::remove_typenames_retcode($retcode);
-# static: a core with the API built in and its shim must not share the pointer (each finds the next one of its own)
+# static: two loaded copies of the shim must not share the pointer (each finds the next one of its own)
 my $t_func_pointer="static $retcode (*t_$funcname)($funcpars) = 0;";
 my $rtdl="if(!t_$funcname) { t_$funcname = reinterpret_cast<$retcode (*)($funcpars)>(dlsym(RTLD_NEXT, \"$funcname\")); }\n" ;
 my $gpu_inert=($properties =~ /CLASS_CL/) ? "t_cl_inert" : "t_ze_inert"; # gpu_general.code.inc
@@ -969,7 +971,7 @@ print STDERR "Function $prototype:$@ generated\n";
 # so it is written as a plain record and every consumer reads it as a local event.
 sub make_class_llama {
 my $line=shift;
-my $skip_flag=shift; # run-time switch of the class: llama_skip_parse (CLASS_LLAMA) or ggml_cpu_skip_parse (CLASS_GGML_CPU)
+my $skip_flag=shift; # the inert flag of this copy of the class: t_llama_inert, t_ggml_inert or t_cuda_inert
 my @line=@$line;
 my $retcode=t_comm_func::purify_val($line[1]);
 my $funcname=$line[2];
@@ -1009,11 +1011,14 @@ return if $properties=~/IGNORE/;
 my $c_call=make_dup_call($line[2],$line[3]);
 my $funcid_through="$line[0]_THROUGH";
 my $funcid="$line[0]";
+# the MPI-internal hooks (mpi_internal_comm_create/free) are called inside the MPI library, built without frame pointers:
+# no walk of the frame chain, as for the other MPI_INTERNAL wrappers (mpi_internal_stack_unwind)
+my $unwind=($properties =~/MPI_INTERNAL/) ? "mpi_internal_stack_unwind" : "stack_unwind";
 print <<EOF;
 $c_prototype {
     void *return_addr[gt_info(num_addrs)];
     const int fidc=$funcid_through;
-    stack_unwind(gt_info(max_ret_level),return_addr,gt_info(ret_levels));
+    $unwind(gt_info(max_ret_level),return_addr,gt_info(ret_levels));
     return ($c_call);
 }
 EOF
@@ -1079,9 +1084,9 @@ if ($properties =~/CLASS_OSC/) { make_class_osc($lineref);return;}
 if ($properties =~/CLASS_FIO/) { make_class_fio($lineref);return;} 
 if ($properties =~/CLASS_CL/) { make_class_gpu($lineref) if $parse_gpu_cl;return;} 
 if ($properties =~/CLASS_ZE/) { make_class_gpu($lineref) if $parse_gpu_ze;return;}
-if ($properties =~/CLASS_LLAMA/) { make_class_llama($lineref,"(llama_skip_parse || t_llama_inert)") if $parse_llama;return;}
-if ($properties =~/CLASS_GGML_CPU/) { make_class_llama($lineref,"(ggml_cpu_skip_parse || t_llama_inert)") if $parse_llama;return;}
-if ($properties =~/CLASS_CUBLAS/) { make_class_llama($lineref,"(cuda_skip_parse || t_cuda_inert)") if $parse_cuda;return;}
+if ($properties =~/CLASS_LLAMA/) { make_class_llama($lineref,"t_llama_inert") if $parse_llama;return;}
+if ($properties =~/CLASS_GGML_CPU/) { make_class_llama($lineref,"t_ggml_inert") if $parse_ggml;return;}
+if ($properties =~/CLASS_CUBLAS/) { make_class_llama($lineref,"t_cuda_inert") if $parse_cuda;return;}
 if ($properties =~/CLASS_PSM2/) { make_class_transport($lineref,$transport_layer);return;} 
 if ($properties =~/CLASS_PSM3/) { make_class_transport($lineref,$transport_layer);return;} 
 if ($properties =~/CLASS_VERBS/) { make_class_transport($lineref,$transport_layer);return;} 
@@ -1133,28 +1138,15 @@ while( <IN> ) {
   make_c_func(\@line);
 }
 
-if ($parse_gpu == 1) {
-  $linecount+=gpu_section();
-}
-
-# llama.cpp / ggml section: after the GPU one, so the input is either just past the core section (no GPU parsing)
-# or past the GPU section; in both cases the next llama_layer_starts_here is the start of it
-if ($parse_llama == 1) {
-  $linecount+=llama_section();
-}
-
-# CUDA section (cuBLAS wrappers; the CUPTI entries there are SKIP): after the llama.cpp one, same reading as above
-if ($parse_cuda == 1) {
-  $linecount+=cuda_section();
-}
+# no OpenCL / Level Zero, llama.cpp, ggml or CUDA section here: those wrappers go to their shims only (-C, -G, -K, -U)
 
 close (IN);
 
 return $linecount;
 }
 
-# The cuBLAS wrappers, from the input (IN) at any place before cuda_layer_starts_here up to its exit_parsing_here:
-# into the core's mpi_layer.cpp (-u on) or into the source of the CUDA shim (-U <file>, cuda_shim_file).
+# The cuBLAS wrappers, from the input (IN) at any place before cuda_layer_starts_here up to its exit_parsing_here,
+# into the source of the CUDA shim (-U <file>, cuda_shim_file); the core never has them.
 sub cuda_section {
   my $count=0;
   my @line;
@@ -1192,9 +1184,9 @@ sub cuda_section {
 }
 
 # The OpenCL / Level Zero wrappers ($parse_gpu_cl, $parse_gpu_ze), from the input (IN) at any place before
-# cl_layer_starts_here up to its exit_parsing_here: into the core's mpi_layer.cpp (-c) or into the source of a shim
-# (-C cl=<file>, -C ze=<file>). The section registers its classes itself (OpenCL, LevelZero; t_shim_state.h): a second
-# copy of a class stays inert.
+# cl_layer_starts_here up to its exit_parsing_here, into the source of a shim (-C cl=<file>, -C ze=<file>); the core
+# never has them. The section registers its classes itself (OpenCL, LevelZero; t_shim_state.h): a second copy of a
+# class stays inert.
 sub gpu_section {
   my $count=0;
   my @line;
@@ -1254,7 +1246,7 @@ sub gpu_shim_file {
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  print "extern int counting_permit;\nextern int gpu_skip_parse;\nextern PEAT_Clock global_gpu_time;\nextern PEAT_Clock global_tool_overhead;\n";
+  print "extern int counting_permit;\nextern PEAT_Clock global_gpu_time;\nextern PEAT_Clock global_tool_overhead;\n";
   my $count=gpu_section();
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   select($old);
@@ -1263,37 +1255,38 @@ sub gpu_shim_file {
   return $count;
 }
 
-# The llama.cpp / ggml wrappers, from the input (IN) at any place before llama_layer_starts_here up to its
-# exit_parsing_here: into the core's mpi_layer.cpp (-g on) or into the source of the llama shim (-G <file>). The section
-# registers the class itself (built into the core or the shim, see t_shim_state.h): a second copy stays inert.
+# The llama.cpp stage (CLASS_LLAMA, $which "llama") or ggml CPU kernel (CLASS_GGML_CPU, $which "ggml") wrappers, from the
+# input (IN) at any place before llama_layer_starts_here up to its exit_parsing_here, into the source of that shim
+# (-G <file> / -K <file>, TARGET=class_layers); the core never has them. The section registers its class itself
+# (t_shim_state.h): a second copy of the shim stays inert. Both shims record when they are loaded, no run-time switch.
 sub llama_section {
+  my $which=shift;
   my $count=0;
   my @line;
   while( <IN> ) {
     last if (/llama_layer_starts_here/);
   }
+  my ($inert,$class,$check)=$which eq "ggml" ? ("t_ggml_inert","ggml CPU","ggml CPU kernels") : ("t_llama_inert","llama.cpp","llama.cpp");
   print "#ifdef _T_LLAMA_\n";
   print "#include <dlfcn.h>\n";
   print "#include \"llama.h\" /* by-value parameters (llama_model_params, llama_context_params) need the real layouts */\n";
   print "struct ggml_compute_params; /* ggml-cpu internals: the CLASS_GGML_CPU wrappers only pass the pointers on */\n";
   print "struct ggml_threadpool;\n";
-  print <<'EOC';
-/* this copy of the llama.cpp class is not the registered one (another library has it set up): its wrappers pass the
+  print <<"EOC";
+/* this copy of the $class class is not the registered one (another library has it set up): its wrappers pass the
    calls through. Hidden: each copy has its own. */
-__attribute__((visibility("hidden"))) bool t_llama_inert = false;
-/* the build information of the trace: the switches read by the core (PEAT_TRACTOR_PARSE_LLAMA, _GGML_CPU) */
-static const char *t_llama_info(void)
+__attribute__((visibility("hidden"))) bool $inert = false;
+__attribute__((constructor)) static void ${inert}_register(void)
 {
-    static char info[96];
-    snprintf(info, sizeof(info), "llama.cpp(stages %s, ggml CPU kernels %s)", llama_skip_parse ? "off" : "on", ggml_cpu_skip_parse ? "off" : "on");
-    return info;
+    static const struct t_shim_class t_class = {"$class", NULL, NULL, NULL};
+    if (!t_shim_state_check(&t_shared, T_SHIM_STATE_NEED(register_class), "$check") || !t_shared.register_class(&t_class))
+        $inert = true; /* no core, or another copy records */
 }
-__attribute__((constructor)) static void t_llama_register(void)
-{
-    static const struct t_shim_class t_llama_class = {"llama.cpp", NULL, NULL, t_llama_info};
-    if (!t_shim_state_check(&t_shared, T_SHIM_STATE_NEED(register_class), "llama.cpp") || !t_shared.register_class(&t_llama_class))
-        t_llama_inert = true; /* no core, or another copy records */
-}
+EOC
+  print <<'EOC' if $which eq "ggml";
+/* the core looks for it (dlsym) to raise its thread and nesting defaults for the kernel records */
+__attribute__((visibility("default"))) extern const int t_shim_ggml_cpu;
+const int t_shim_ggml_cpu = 1;
 EOC
   while( <IN> ) {
     chomp($_);
@@ -1316,21 +1309,24 @@ EOC
   return $count;
 }
 
-# the source of the llama.cpp shim (TARGET=class_layers): the llama.cpp / ggml wrappers alone, through t_shared
+# the source of the llama.cpp shim ($which "llama") or of the ggml CPU kernel shim ($which "ggml") (TARGET=class_layers):
+# the wrappers of that class alone, through t_shared
 sub llama_shim_file {
   my $file=shift;
   my $outfile=shift;
+  my $which=shift;
   open(IN,$file) or die "Can't open input file: $file !" ;
   open(LLAMAOUT,">$outfile") or die ("Cannot open $outfile for writing");
   my $old=select(LLAMAOUT);
-  $parse_llama=1;
+  ($parse_llama,$parse_ggml)=($which eq "ggml" ? (0,1) : (1,0));
   print "#include \"mpi.h\"\n#include \"mpi_func_ids.h\"\n#include \"tractor.h\"\n";
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  print "extern int counting_permit;\nextern int llama_skip_parse;\nextern int ggml_cpu_skip_parse;\nextern PEAT_Clock global_llama_time;\nextern PEAT_Clock global_tool_overhead;\n";
-  my $count=llama_section();
+  print "extern int counting_permit;\nextern PEAT_Clock global_llama_time;\nextern PEAT_Clock global_tool_overhead;\n";
+  my $count=llama_section($which);
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
+  ($parse_llama,$parse_ggml)=(0,0);
   select($old);
   close(LLAMAOUT);
   close(IN);
@@ -1349,7 +1345,7 @@ sub cuda_shim_file {
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  print "extern int counting_permit;\nextern int cuda_skip_parse;\nextern PEAT_Clock global_llama_time;\nextern PEAT_Clock global_tool_overhead;\n";
+  print "extern int counting_permit;\nextern PEAT_Clock global_llama_time;\nextern PEAT_Clock global_tool_overhead;\n";
   my $count=cuda_section();
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   select($old);
@@ -1450,18 +1446,9 @@ sub parse_command_line {
          case "-o" {$mpilayer=$ARGV[$i+1]; $i++}
          case "-m" {$mpilevel=$ARGV[$i+1]; $i++}
          case "-t" {$parse_mpi_internal=1 if $ARGV[$i+1] eq "on"; $i++}
-         case "-c" {
-           # on = OpenCL + Level Zero, off = none, or a comma separated list of cl and ze
-           my $apis=$ARGV[$i+1];
-           $apis="cl,ze" if $apis eq "on";
-           $parse_gpu_cl=1 if $apis=~/\bcl\b/;
-           $parse_gpu_ze=1 if $apis=~/\bze\b/;
-           $parse_gpu=1 if $parse_gpu_cl || $parse_gpu_ze;
-           $i++}
-         case "-g" {$parse_llama=1 if $ARGV[$i+1] eq "on"; $i++} # llama.cpp/ggml pipeline wrappers
-         case "-u" {$parse_cuda=1 if $ARGV[$i+1] eq "on"; $i++} # cuBLAS wrappers (CUDA/CUPTI build)
          case "-U" {$cuda_shim_out=$ARGV[$i+1]; $i++} # the cuBLAS wrappers into this file (CUDA shim), not into the core
-         case "-G" {$llama_shim_out=$ARGV[$i+1]; $i++} # the llama.cpp/ggml wrappers into this file (llama shim)
+         case "-G" {$llama_shim_out=$ARGV[$i+1]; $i++} # the llama.cpp stage wrappers into this file (llama shim)
+         case "-K" {$ggml_shim_out=$ARGV[$i+1]; $i++} # the ggml CPU kernel wrappers into this file (ggml shim)
          case "-C" {push(@gpu_shim_out,$ARGV[$i+1]); $i++} # cl=<file> or ze=<file>: that API's wrappers into the file (shim)
          case "-e" {$print_extended_stuff=1 if $ARGV[$i+1] eq "on"; $i++}
          case "-p" {$use_pragma_weak=1 if $ARGV[$i+1] eq "on";$i++}
@@ -1517,7 +1504,8 @@ foreach my $transport_layer_spec(@transport_layers) {
 select(stdout);
 `cat $mpilayer.in.end >> $mpilayer` unless $skip_core;
 $linecount+=cuda_shim_file($mpifuncs,$cuda_shim_out) if $cuda_shim_out ne "";
-$linecount+=llama_shim_file($mpifuncs,$llama_shim_out) if $llama_shim_out ne "";
+$linecount+=llama_shim_file($mpifuncs,$llama_shim_out,"llama") if $llama_shim_out ne "";
+$linecount+=llama_shim_file($mpifuncs,$ggml_shim_out,"ggml") if $ggml_shim_out ne "";
 foreach my $spec (@gpu_shim_out) {
    my ($api,$out)=split('=',$spec,2);
    die "-C takes cl=<file> or ze=<file>, not $spec" unless ($api eq "cl" || $api eq "ze") && $out ne "";

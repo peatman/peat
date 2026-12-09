@@ -7,7 +7,9 @@
 #        ./llama.sh $L/libtractor.core.so:$L/libtractor.llama.so:$L/libtractor.cuda.so ~/llama.cpp/build/bin m.gguf 16
 # The first argument is what is preloaded: the core and the shims of the classes (TARGET=class_layers:
 # libtractor.llama.so, libtractor.cuda.so); llama-simple is no MPI program, it needs no MPI layer. The checks for the llama.cpp and cuBLAS wrappers
-# look at all of them.
+# look at all of them. A class records when its shim is loaded (there are no run-time switches): the runs differ in what
+# they preload. The ggml CPU kernel shim (libtractor.ggml.so) is taken from the list, else from next to the llama.cpp
+# shim; only the kernels run preloads it.
 #
 # Expects mat and ctt in <repo>/mpi.tool/bin (as installed by their Makefiles; SMOKE_BIN=<dir> to take them from
 # elsewhere), a llama.cpp built with shared libraries
@@ -16,15 +18,16 @@
 #
 # Runs (each in <work>/<run>):
 #   ref      llama-simple without tractor (the reference output)
-#   stages   llama.cpp stages (default): trace written, "Modules:" remark in the .com file says llama.cpp stages on and
-#            CPU kernels off, mat and ctt process it, ctt reports the stages llama-simple goes through and no CPU kernel
-#   kernels  PEAT_TRACTOR_PARSE_GGML_CPU=1: the same plus ggml CPU kernels (ggml_compute_forward_* or the repacked
-#            matmuls' ggml_cpu_extra_compute_forward; they run on all the CPU backend's threads)
-#   off      PEAT_TRACTOR_PARSE_LLAMA=0: no llama.cpp function in the trace (if one is written at all)
-#   cuda     only for a library built with CUDA (CUPTI + cuBLAS wrappers): PEAT_TRACTOR_PARSE_CUDA=1 on a CPU-only
-#            llama.cpp (CI has no GPU: CUPTI may fail to start, which must only be reported, not break the run): the
-#            run behaves as "stages", the remark names CUDA/CUPTI (recording "failed" without a driver, "on" with one),
-#            and the library exports the cuBLAS wrappers.
+#   stages   the list without the ggml shim (and without the CUDA shim): trace written, "Modules:" remark in the .com
+#            file names llama.cpp and not ggml CPU, mat and ctt process it, ctt reports the stages llama-simple goes
+#            through and no CPU kernel
+#   kernels  the same plus the ggml shim: also ggml CPU kernels (ggml_compute_forward_* or the repacked matmuls'
+#            ggml_cpu_extra_compute_forward; they run on all the CPU backend's threads)
+#   off      the list without the llama.cpp, ggml and CUDA shims: no llama.cpp function in the trace (if one is written)
+#   cuda     only when the list has the CUDA shim (CUPTI + cuBLAS wrappers), the whole list without the ggml shim, on a
+#            CPU-only llama.cpp (CI has no GPU: CUPTI may fail to start, which must only be reported, not break the run):
+#            the run behaves as "stages", the remark names CUDA/CUPTI (recording "failed" without a driver, "on" with
+#            one), and the library exports the cuBLAS wrappers.
 # LLAMA_SMOKE_CUDA=1 requires the library to be a CUDA one (=0: skip the cuda run; unset: run it when it is one).
 # Exits non-zero if any run, trace or tool step fails.
 
@@ -64,14 +67,35 @@ fail() { echo "FAIL: $*"; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=ll
 # the library must have the llama.cpp wrappers at all
 lib_with llama_process > /dev/null || { echo "$lib has no llama.cpp wrappers (built without llama.cpp headers, or no libtractor.llama.so preloaded?)"; exit 2; }
 cublas_wrappers="cublasSgemm_v2 cublasGemmEx cublasGemmBatchedEx cublasGemmStridedBatchedEx cublasSgemmBatched cublasSgemmStridedBatched cublasStrsmBatched cublasLtMatmul"
-cuda_file=$(lib_with cublasGemmEx) # the core with CUDA built in, or libtractor.cuda.so
+cuda_file=$(lib_with cublasGemmEx) # libtractor.cuda.so
 if [ -n "$cuda_file" ] ; then cuda_lib=1 ; else cuda_lib=0 ; fi
 case "${LLAMA_SMOKE_CUDA:-}" in
     1) [ $cuda_lib = 1 ] || { echo "LLAMA_SMOKE_CUDA=1 but $lib is not a CUDA build (no cuBLAS wrappers)"; exit 2; } ;;
     0) cuda_lib=0 ;;
 esac
 
-echo "== tractor: $lib (CUDA build: $cuda_lib)"
+# the preload of each run: a class records when its shim is loaded
+join_libs() { local IFS=: ; echo "$*"; }
+llama_file=$(lib_with llama_process)
+ggml_file=$(lib_with t_shim_ggml_cpu)
+if [ -z "$ggml_file" ] ; then
+    f=$(dirname "$llama_file")/$(basename "$llama_file" | sed 's/\.llama\.so/.ggml.so/')
+    [ -f "$f" ] && ggml_file=$f
+fi
+[ -n "$ggml_file" ] || { echo "no ggml CPU kernel shim (libtractor.ggml.so) in the list or next to $llama_file"; exit 2; }
+base=() ; none=() ; nocuda=()
+for l in "${libs[@]}" ; do
+    [ "$l" = "$ggml_file" ] && continue
+    base+=("$l")
+    [ "$l" = "$llama_file" ] || [ "$l" = "$cuda_file" ] || none+=("$l")
+    [ "$l" = "$cuda_file" ] || nocuda+=("$l")
+done
+cuda_run_lib=$(join_libs "${base[@]}")
+stages_lib=$(join_libs "${nocuda[@]}")
+kernels_lib=$stages_lib:$ggml_file
+off_lib=$(join_libs "${none[@]}")
+
+echo "== tractor: $lib (CUDA build: $cuda_lib, ggml shim: $ggml_file)"
 echo "== llama-simple: $simple, model: $model, $tokens tokens"
 
 # tractor settings shared by the runs; the per-run ones are passed to run_traced
@@ -90,15 +114,16 @@ fi
 [ -s "$d/out.txt" ] || { echo "llama-simple printed nothing"; exit 2; }
 echo "    reference: $(head -c 120 "$d/out.txt" | tr '\n' ' ')"
 
-# run_traced <run> [VAR=value...]: llama-simple under tractor in <work>/<run>; sets trace=<template> (empty if none)
+# run_traced <run> [VAR=value...]: llama-simple under tractor (preload: $preload, else the whole list) in <work>/<run>;
+# sets trace=<template> (empty if none)
 run_traced() {
     local run=$1 ; shift
     d=$work/$run
     trace=
     rm -rf "$d" && mkdir -p "$d"
-    echo "== $run ${*:-(defaults)}"
+    echo "== $run ${*}"
     # LD_PRELOAD for llama-simple only (not timeout: it would get a tractor too)
-    if ! (cd "$d" && timeout 300 env "$@" LD_PRELOAD="$lib" "$simple" -m "$model" -n "$tokens" "$prompt" > out.txt 2> err.txt) ; then
+    if ! (cd "$d" && timeout 300 env "$@" LD_PRELOAD="${preload:-$lib}" "$simple" -m "$model" -n "$tokens" "$prompt" > out.txt 2> err.txt) ; then
         tail -n 20 "$d/err.txt" ; fail "$run: llama-simple under tractor" ; return 1
     fi
     grep -h "tractor" "$d/err.txt" | grep -iE "fail|error|abort" | head -5 | sed 's/^/    stderr: /'
@@ -150,15 +175,16 @@ stages="llama_model_load_from_file llama_init_from_model llama_tokenize llama_pr
         ggml_backend_sched_graph_compute_async"
 kernel_re='^(ggml_compute_forward_[a-z0-9_]+|ggml_cpu_extra_compute_forward)$'
 
-if run_traced stages ; then
-    if check_trace stages 'llama\.cpp\(stages on, ggml CPU kernels off\)' ; then
+if preload=$stages_lib run_traced stages ; then
+    if check_trace stages ' llama\.cpp( |$)' ; then
+        zcat "$d/$trace.com.0.gz" | grep -m1 ":Modules: " | grep -q "ggml CPU" && fail "stages: ggml CPU class in the Modules remark without the ggml shim"
         require stages $stages
-        ! grep -qE "$kernel_re" "$d/functions.txt" || fail "stages: CPU kernels traced although PEAT_TRACTOR_PARSE_GGML_CPU is off"
+        ! grep -qE "$kernel_re" "$d/functions.txt" || fail "stages: CPU kernels traced without the ggml shim"
     fi
 fi
 
-if run_traced kernels PEAT_TRACTOR_PARSE_GGML_CPU=1 ; then
-    if check_trace kernels 'llama\.cpp\(stages on, ggml CPU kernels on\)' ; then
+if preload=$kernels_lib run_traced kernels ; then
+    if check_trace kernels ' llama\.cpp .*ggml CPU|ggml CPU .*llama\.cpp( |$)' ; then
         require kernels $stages
         n=$(grep -cE "$kernel_re" "$d/functions.txt")
         echo "    $n CPU kernels: $(grep -E "$kernel_re" "$d/functions.txt" | head -6 | tr '\n' ' ')..."
@@ -166,10 +192,10 @@ if run_traced kernels PEAT_TRACTOR_PARSE_GGML_CPU=1 ; then
     fi
 fi
 
-if run_traced off PEAT_TRACTOR_PARSE_LLAMA=0 ; then
+if preload=$off_lib run_traced off ; then
     if [ -n "$trace" ] ; then
-        check_trace off 'llama\.cpp\(stages off, ggml CPU kernels off\)' && \
-            { ! grep -qE '^(llama_|ggml_)' "$d/functions.txt" || fail "off: llama.cpp functions traced with PEAT_TRACTOR_PARSE_LLAMA=0" ; }
+        check_trace off 'Modules:' && \
+            { ! grep -qE '^(llama_|ggml_)' "$d/functions.txt" || fail "off: llama.cpp functions traced without the llama.cpp shim" ; }
     else
         echo "    no trace written (nothing recorded)"
     fi
@@ -180,7 +206,7 @@ if [ $cuda_lib = 1 ] ; then
         nm -D --defined-only "$cuda_file" | grep -qw "$w" || fail "cuda: $cuda_file does not export the $w wrapper"
     done
     ldd "$cuda_file" | grep -q "libcupti.*=> /" || { ldd "$cuda_file" | grep cupti ; fail "cuda: libcupti not resolved for $cuda_file" ; }
-    if run_traced cuda PEAT_TRACTOR_PARSE_CUDA=1 ; then
+    if preload=$cuda_run_lib run_traced cuda ; then
         # "failed": CUPTI did not start (no driver, as on CI); "on" with a GPU driver
         check_trace cuda 'CUDA [0-9]+\.[0-9]+/CUPTI [0-9]+\(recording (on|failed)\)' && require cuda $stages
         [ "$(grep -c 'CUDA is not traced' "$d/err.txt")" -le 1 ] || fail "cuda: CUPTI start failure reported more than once"

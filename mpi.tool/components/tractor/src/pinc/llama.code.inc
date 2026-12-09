@@ -16,9 +16,10 @@
 # along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
 #
 # llama.cpp / ggml pipeline stage wrapper (CLASS_LLAMA, see make_class_llama in mpi_layer.pl).
-# Same nesting/timing as gpu_general.code.inc, but no parameters are recorded (plain record), it has its own
-# switch ($skip_flag: llama_skip_parse/PEAT_TRACTOR_PARSE_LLAMA, or for the ggml CPU kernels (CLASS_GGML_CPU)
-# ggml_cpu_skip_parse/PEAT_TRACTOR_PARSE_GGML_CPU) and its time is not counted as GPU time.
+# Same nesting/timing as gpu_general.code.inc, but no parameters are recorded (plain record) and its time is not counted
+# as GPU time. Also used for the ggml CPU kernels (CLASS_GGML_CPU) and the cuBLAS calls (CLASS_CUBLAS). No run-time
+# switch: the shim records when it is loaded; $skip_flag is the inert flag of its copy of the class (t_llama_inert,
+# t_ggml_inert, t_cuda_inert: another copy of the shim is the registered one).
 # Calls after the tractor has written its files (llama_free/llama_model_free from static destructors)
 # are passed through untraced.
 

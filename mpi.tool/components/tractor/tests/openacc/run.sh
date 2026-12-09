@@ -8,7 +8,7 @@
 # when no offload device is installed, which is enough to exercise the profiling interface).
 # OpenACC is not built with COMPILER=intel, so the default is lib/gnu: libtractor.mpich5.eng.so (the MPI layer) and
 # libtractor.acc.so (the OpenACC shim, TARGET=class_layers; it also works next to a core of another compiler).
-# Set TRACTOR=0 to run it plain, TRACTOR_LIB=<lib>[:<lib>...] to preload other libraries (e.g. a core with OpenACC built in).
+# Set TRACTOR=0 to run it plain, TRACTOR_LIB=<lib>[:<lib>...] to preload other libraries.
 
 iterations=${1:-5}
 ranks=${2:-2}
@@ -36,7 +36,7 @@ export PEAT_TRACTOR_PRINT_FUNC_NAMES=1
 export PEAT_TRACTOR_WRITE_TRACE=1
 export PEAT_TRACTOR_RETURN_LEVELS=0
 export PEAT_TRACTOR_TMP_DIR=/tmp
-# export PEAT_TRACTOR_PARSE_OPENACC=0   # switch the OpenACC events off
+# (no switch: the OpenACC events are recorded when libtractor.acc.so is preloaded)
 
 status=0
 for t in acc_test acc_sim_test ; do

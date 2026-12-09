@@ -222,7 +222,7 @@ struct t_base_event {
     int use_realtime_dump;
 
     msl_event *fake_event; /* t_record_size bytes: written when no record can be taken */
-    void *fake_addrs[16];
+    void **fake_addrs;     /* the counter samples of a fake_event: num_addrs addresses (and the hwc/mem samples) */
     msl_event ***last_returned_event; /* [tid][level] */
 
     /* nesting bookkeeping for the generated wrappers */

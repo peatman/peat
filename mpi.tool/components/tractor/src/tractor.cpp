@@ -28,23 +28,9 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
-#ifdef GPUPARSE
-#if !defined(GPUPARSE_CL) && !defined(GPUPARSE_ZE) // the Makefile build parses both APIs
-#define GPUPARSE_CL
-#define GPUPARSE_ZE
-#endif
-#ifdef GPUPARSE_ZE
-#include "level_zero/ze_api.h"
-#endif
-#ifdef GPUPARSE_CL
-#include <CL/cl.h>
-#endif
-#endif
 #include "tractor.h"
 
-#ifdef _USE_SIGNALS_
 #include "t_signals.h"
-#endif
 
 #if !defined(_INTELCOMPILER_)
 #include <cpuid.h>
@@ -63,7 +49,7 @@ extern "C" {
 #ifdef _TRACTOR_DIAG_
 FILE *debug_fp;
 #endif
-extern PEAT_Clock global_cuda_time; /* CUDA records were taken (the CUDA class, built in or a shim) */
+extern PEAT_Clock global_cuda_time; /* CUDA records were taken (the CUDA shim) */
 static int t_class_records = 0;     /* an event class (OMPT, OpenACC, OpenCL, ...) took records, see t_shim_allocate_event */
 
 int gettimeofday_counter = 0;
@@ -178,10 +164,6 @@ int parse_event_mask(char *events, char c_p[MPI_MAX_FUNCID_THROUGH])
 
 int level0 = 0;
 extern int mpi_skip_parse;
-extern int gpu_skip_parse;
-extern int llama_skip_parse;
-extern int ggml_cpu_skip_parse;
-extern int cuda_skip_parse;
 
 tractor::tractor(void)
 {
@@ -193,7 +175,6 @@ tractor::tractor(void)
     stat_dir = ".";
     tmp_dir = ".";
     mpi_skip_parse = 1; // no mpi tracing until MPI_Init or MPI_Init_thread
-    gpu_skip_parse = 0; // gpu tracing is always allowed
     print_names = 0;
     t_mpi_rank = -1;
     first_par_tsc = 0;
@@ -218,12 +199,6 @@ tractor::tractor(void)
     t_write_main_files = 1;
     t_use_signals = 0;
     uniq_index = NULL;
-#ifdef _T_OMPT_
-    parse_openmp = 1;
-#endif
-#ifdef _T_ACC_
-    parse_openacc = 1;
-#endif
 #ifdef _T_GPU_STAT_
     gpu_records_written = 0;
 #endif
@@ -306,11 +281,9 @@ tractor::~tractor(void)
     __DEBUG_PROLOG_TRACTOR_LAYER__
     if (!write_on_finalize)
         tractor::end();
-#ifdef _USE_SIGNALS_
-    //  end of protecttion
+    //  end of protection
     if (t_use_signals)
         restore_signals(t_mpi_rank);
-#endif
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
@@ -344,7 +317,7 @@ static std::string t_build_modules()
         m << t_mpi_layer.modules; /* "MPI 4.1(.mpich5.eng) MPI-internal" */
     else
         m << "no MPI";
-    t_shim_class_names(m); /* the classes that were set up, built in or from a shim (OMPT, OpenCL, LevelZero, OpenACC, CUDA, llama.cpp) */
+    t_shim_class_names(m); /* the classes that were set up by the shims (OMPT, OpenCL, LevelZero, OpenACC, CUDA, llama.cpp) */
 #ifdef _TRANSPORT_PROFILE_
     m << " transport";
 #endif
@@ -755,26 +728,25 @@ void tractor::parse_env_vars(void)
         calls_limit = 0;
     }
 
-    t_shared.parse_openmp = is_true(__msl_getenv("PEAT_TRACTOR_PARSE_OPENMP"), t_shared.parse_openmp);
-    t_shared.parse_openacc = is_true(__msl_getenv("PEAT_TRACTOR_PARSE_OPENACC"), t_shared.parse_openacc);
-/* the llama.cpp class (built in or the shim) */
-    llama_skip_parse = !is_true(__msl_getenv("PEAT_TRACTOR_PARSE_LLAMA"), 1);
-    ggml_cpu_skip_parse = !is_true(__msl_getenv("PEAT_TRACTOR_PARSE_GGML_CPU"), 0);
-    if (!ggml_cpu_skip_parse) {
+    /* No run-time switches of the event classes (the former PEAT_TRACTOR_PARSE_OPENMP, _OPENACC, _LLAMA, _GGML_CPU,
+       _CUDA have no effect): a class records when its shim is loaded. Two of them need more threads and nesting levels
+       than the defaults, which would abort the run; the shims mark themselves (t_shim_ggml_cpu, t_shim_cuda) and the
+       preloaded ones are all loaded by now. Raise the defaults, not explicit settings. */
+    const bool ggml_cpu_shim = dlsym(RTLD_DEFAULT, "t_shim_ggml_cpu") != NULL;
+    const bool cuda_shim = dlsym(RTLD_DEFAULT, "t_shim_cuda") != NULL;
+    if (ggml_cpu_shim) {
         /* the CPU kernels are called by every worker thread of the ggml CPU backend (one per core by default) and nest
            five levels deep on the main thread (llama_process > ggml_backend_sched_graph_compute_async > ggml_graph_compute
-           > ggml_compute_forward_<op> > ggml_barrier): raise the defaults, which would abort the run, but not explicit settings */
+           > ggml_compute_forward_<op> > ggml_barrier) */
         if (__msl_getenv("PEAT_TRACTOR_MAX_THREADS") == NULL)
             t_max_threads = t_max(t_max_threads, (int)sysconf(_SC_NPROCESSORS_ONLN) + 8);
         if (__msl_getenv("PEAT_TRACTOR_MAX_NESTING_LEVELS") == NULL)
             t_max_nesting_levels = t_max(t_max_nesting_levels, 8);
     }
-/* the CUDA class (built in or the shim) records only with PEAT_TRACTOR_PARSE_CUDA=1 */
-    cuda_skip_parse = !is_true(__msl_getenv("PEAT_TRACTOR_PARSE_CUDA"), 0);
-    if (!cuda_skip_parse) {
+    if (cuda_shim) {
         /* every CUDA stream's GPU records take a thread of their own (t_cupti.cpp lanes), and the CUDA calls nest one level
            under the llama.cpp stages (llama_sampler_sample > llama_get_logits_ith > ggml_backend_sched_synchronize >
-           cudaStreamSynchronize): raise the defaults, not explicit settings */
+           cudaStreamSynchronize) */
         if (__msl_getenv("PEAT_TRACTOR_MAX_THREADS") == NULL)
             t_max_threads = t_max(t_max_threads, (int)sysconf(_SC_NPROCESSORS_ONLN) + 24);
         if (__msl_getenv("PEAT_TRACTOR_MAX_NESTING_LEVELS") == NULL)
@@ -1203,11 +1175,9 @@ void tractor::post_mpi_init(void)
         nodes_info(NULL);
     }
     mpi_skip_parse = old_skip_parse;
-#ifdef _USE_SIGNALS_
-    //  protect writing trace
+    //  protect writing trace (PEAT_TRACTOR_USE_SIGNALS=1)
     if (t_use_signals)
         install_signals(t_mpi_rank);
-#endif
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 void tractor::pre_finalize(int abort)
@@ -3077,12 +3047,8 @@ void tractor::write_stat_com_file(void)
     }
     SEPARATOR(38 * (gt_func_stat.bound_num - 1) + 35);
 #ifdef _T_GPU_STAT_
-#if defined(GPUPARSE) || defined(_T_ACC_) || defined(_T_CUPTI_)
-    print_gpu_stat();
-#else
-    if (gpu_records_written) /* GPU records from a shim (OpenACC): a core without them writes no GPU section */
+    if (gpu_records_written) /* GPU records come from the shims (OpenCL, Level Zero, OpenACC, CUDA) only */
         print_gpu_stat();
-#endif
 #endif
     __DEBUG_EPILOG_TRACTOR_LAYER__
 
@@ -3580,7 +3546,7 @@ static int t_shim_register_class(const struct t_shim_class *cls)
     const int n = t_shim_num_classes;
     for (int i = 0; i < n && ok; i++)
         if (strcmp(t_shim_classes[i]->name, cls->name) == 0)
-            ok = 0; /* the same class from another library (built into the core and a shim, or two shims) */
+            ok = 0; /* the same class from another library (two copies of the same shim) */
     if (ok && n >= T_SHIM_MAX_CLASSES) {
         fprintf(stderr, "tractor: too many event classes, %s is not registered\n", cls->name);
         ok = 0;
@@ -3592,7 +3558,7 @@ static int t_shim_register_class(const struct t_shim_class *cls)
     const int init_now = ok && t_shim_classes_ready;
     t_shim_unlock();
     if (!ok)
-        fprintf(stderr, "tractor: %s is set up by another library already (built into the core and preloaded as a shim?), this copy stays inert\n", cls->name);
+        fprintf(stderr, "tractor: %s is set up by another library already (the shim preloaded twice?), this copy stays inert\n", cls->name);
     if (init_now && cls->init) /* the core was set up before this library was loaded or registered */
         cls->init();
     return ok;
@@ -3684,12 +3650,12 @@ struct t_shim_state t_shared = {
     NULL,
     NULL,
     NULL,
-    1, /* parse_openmp, until PEAT_TRACTOR_PARSE_OPENMP is read */
+    1, /* parse_openmp: no effect, kept for the layout (PEAT_TRACTOR_PARSE_OPENMP is gone) */
     t_shim_current_level,
     t_shim_allocate_event,
     t_shim_register_class,
     t_shim_write_records,
-    1, /* parse_openacc, until PEAT_TRACTOR_PARSE_OPENACC is read */
+    1, /* parse_openacc: no effect, kept for the layout (PEAT_TRACTOR_PARSE_OPENACC is gone) */
     t_shim_enter_call,
     t_shim_leave_call,
     t_shim_child_base,

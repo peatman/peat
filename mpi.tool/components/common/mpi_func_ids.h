@@ -1334,7 +1334,7 @@ typedef enum TMPIfunc_id {
     LLAMA_ENCODE_ID, // deprecated in llama.cpp: superseded by llama_process
     LLAMA_END_GROUP,
 
-    // ggml CPU backend kernels (CLASS_GGML_CPU, LLAMA_PARSE=on builds, recorded with PEAT_TRACTOR_PARSE_GGML_CPU=1):
+    // ggml CPU backend kernels (CLASS_GGML_CPU, recorded when the ggml shim libtractor.ggml.so is loaded):
     // ggml_graph_compute once per graph, then every thread's share of each node and the barriers between nodes
     GGML_CPU_START_GROUP = 11499,
     GGML_GRAPH_COMPUTE_ID,
@@ -1458,7 +1458,7 @@ typedef enum TMPIfunc_id {
     GGML_COMPUTE_FORWARD_XIELU_ID,
     GGML_CPU_END_GROUP,
 
-    // CUDA (tractor built with CUPTI_PARSE=on, recorded with PEAT_TRACTOR_PARSE_CUDA=1): GPU activity from CUPTI's activity API
+    // CUDA (recorded when the CUDA shim libtractor.cuda.so is loaded): GPU activity from CUPTI's activity API
     // on one thread lane per device and stream, host CUDA runtime calls from CUPTI's callback API, cuBLAS calls (dlsym wrappers)
     CUDA_START_GROUP = 11999,
     CUDA_KERNEL_ID, // every GPU kernel; its records carry the kernel's own (demangled) name

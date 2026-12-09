@@ -30,36 +30,42 @@ The remainder of this file is legacy documentation, kept for historical referenc
 
 3. Current Directory Structure:
    [TOP]
-   ../../common/mpifunc.inc
-   ../../common/mpifuncids.h
+   ../../common/mpi_func.inc            - the intercepted functions (all classes) the generators read
+   ../../common/mpi_func_ids.h, mpi_func_ids.pl - function IDs and their generator
         /src
-                Makefile
+                Makefile, CMakeLists.txt - the two build systems (TARGET=core, <mpi>, class_layers, transport_layers)
                 addr_entry.h, records.h, t_defines.h, t_extradef.h, t_mpidef.h, t_time.h
-                tractor.cpp/.h        - main interception library entry point
-                t_comm.cpp/.h         - communicator tracking
-                t_transport.cpp/.h          - transport-API (PSM2/PSM3/Verbs/UCX/OFI) event profiling
-                t_alloc.cpp/.h        - internal allocator/memory tracking
+                tractor.cpp/.h        - the core: set-up, the per-thread record store, trace writing
+                t_globals.cpp         - global state
                 t_base_event.cpp/.h   - base trace-event/statistic record types
                 t_stat.cpp/.h         - statistics collection
-                t_globals.cpp         - global state
-                t_ompt.cpp            - OpenMP (OMPT) callback hooks
                 t_topo.cpp            - node/CPU topology capture (hwloc)
                 t_signals.cpp/.h      - signal handling for clean trace flushing
+                t_debug.cpp/.h        - backtraces of the DIAG build (libunwind)
                 elf_parser.cpp/.h     - ELF/debug-info symbol resolution
-                hwcounter.cpp/.h      - PAPI hardware performance counter sampling
-                memprofile.cpp/.h     - memory allocation profiling hooks
+                hwcounter.cpp/.h      - hardware counter sampling (RDPMC, perf_event_open)
+                memprofile.cpp/.h, t_alloc.cpp/.h - memory allocation profiling (MEMPROFILE)
                 virt2phys.cpp         - virtual-to-physical address resolution
+                t_transport.cpp/.h    - the core's transport-API (PSM2/PSM3/Verbs/UCX/OFI) event profiler
+                t_transport_api.h     - the transport API headers of the generated transport wrappers
                 src-ptpd.cpp          - the PTP Daemon (PTPD) executable
-                mpi_layer.cpp.in(.end), mpi_layer.pl - templated/generated MPI interception layer
+                t_mpi_iface.h         - what the core needs of the MPI layer (the core is built without MPI)
+                t_mpi.cpp, t_mpi_event.h - the MPI layer's side of t_mpi_iface.h and its record layout
+                t_comm.cpp/.h         - communicator tracking (MPI layer)
+                mpi_layer.cpp.in(.end), mpi_layer.pl - templated/generated MPI layer and the generator of all wrappers
+                                        (MPI, transport shims, event-class shims)
                 mpi_layer_comm_begin/end.prolog/epilog.h
-                cl_layer.pl, cl_proto.pl, ze_layer.pl, ze_proto.pl, ze_api.h - OpenCL/Level Zero (GPU) layer generators
-                transport_func_layers.pl, funcids_convert.pl(.old) - transport-API/function-ID table generators
-                test_mpi.c/.f         - C/Fortran MPI test programs used to validate the built library
-                /pinc
+                t_shim_state.h        - t_shared: the plain-C interface between the core and the shims
+                t_class_shim.h        - how the event-class shims reach the core (built with -D_T_CLASS_SHIM_ only)
+                t_ompt.cpp            - OpenMP (OMPT) shim libtractor.ompt.so
+                t_acc.cpp             - OpenACC shim libtractor.acc.so
+                t_cupti.cpp           - CUDA (CUPTI) part of the CUDA shim libtractor.cuda.so
+                t_llama_probe.cpp     - build probe: is the llama.cpp found the API the llama/ggml wrappers expect
+                /pinc                 - code templates of the generated wrappers (mpi_layer.pl)
                     buf_local.code.inc, collective.code.inc, create_alloc.code.inc,
                     local.code.inc, request.code.inc, rt.code.inc, sendrecv.code.inc,
                     transport.code.inc, transport.direct.code.inc, transport.ipeek.code.inc, transport.poll.direct.code.inc,
-                    gpu_general.code.inc
+                    gpu_general.code.inc (OpenCL, Level Zero), llama.code.inc (llama.cpp, ggml CPU, cuBLAS)
         /doc/
                 README.md (this file)
                 Tractor.Trace.Format.Description.pdf 
@@ -68,19 +74,33 @@ The remainder of this file is legacy documentation, kept for historical referenc
       4.1.1 
          a. Assuming  that all paths(Compiler,MPI,PAPI) are properly set.  
          b. Go to src directory and execute 'make'. libtractor.<specifiers>so should be built. After make install all required library are installed into PEAT_ROOT/lib and all binaries are in PEAT_ROOT/bin.
-      4.1.2 Build switches (specified after make command, * - indicates default value, see src/Makefile for the authoritative list)
-        TARGET=[impi*,mpich3,mpich4,mpich5,mvapich2,mvapich4,openmpi] compile under/for a certain MPI flavor. TARGET=transport_layer builds special libraries which can be loaded in runtime depending on switch (see 4.2).
-        COMPILER=[gnu*,intel] toolchain used to build.
-        TRANSPORT=[on,off*] build in 'transport' interception (psm2,psm3,ucx,ofi).
-        PTPD=[on*,off] build in support for the Precision Time Protocol Daemon (adds -D_TRACTOR_USE_PTPD_).
-        OMPT=[on*,off] build in OpenMP (OMPT) callback hooks for combined MPI+OpenMP tracing.
+      4.1.2 Build switches (specified after make command, * - indicates default value, see src/Makefile for the authoritative list
+            and BUILD.md for the CMake equivalents)
+        TARGET=[impi*,mpich3,mpich4,mpich5,mvapich2,mvapich4,openmpi5,core,class_layers,transport_layers] what is built:
+            <mpi>             the MPI layer of that MPI, libtractor[_dbg].<mpi>[.mbs][.v2p][.eng].so, and its PTPD helper;
+                              it needs the core (libtractor.core.so, found next to it or preloaded before it)
+            core              the core library, libtractor[_dbg].core[.mem<x>][.<hwc>].so (no MPI)
+            class_layers      the event-class shims libtractor.{ompt,acc,opencl,levelzero,cuda,llama,ggml}.so, each one
+                              when its headers are found; a class is recorded when its shim is preloaded
+            transport_layers  the transport shims libtractor.transport.{psm2,psm3,ucx,ofi}.so
+        COMPILER=[gnu*,intel,nvidia,clang,amd] toolchain used to build (also the directory under lib/ and bin/).
         DIAG=[off*,on] enable diagnostic/debug messages during collection (DEBUG purposes). Adds _dbg to the library name, forces -O0.
-        PARSE_COLT=[off*,on] enable collective-timeline parsing engine.
-        TRANSPORT=[off*,PSM2,PSM3,VERBS,UCX,OFI] (mvapich2 target only) build in transport-API (PSM2/PSM3/Verbs/UCX/OFI) event profiling via t_transport.
-        USE_SIGNALS=[on*,off] install signal handlers for clean trace flushing on crash/termination.
+        PTPD=[on*,off] build in support for the Precision Time Protocol Daemon (adds -D_TRACTOR_USE_PTPD_).
+        PARSE_MPI_INTERNAL=[off*,on] MPI layer: the "engineering" build for a patched MPI (MPI-internal calls; .eng in the name).
+        MPIBUFFERS=[off*,on] MPI layer: buffer addresses in the MPI records (.mbs in the name).
+        VIRT2PHYS=[off*,on] MPI layer and core: virtual-to-physical address resolution of the buffers (.v2p in the name).
+        MEMPROFILE=[off*,hooks] core: memory allocation profiling (.mem<x> in the name).
+        HWCOUNTERS=[off*,RDPMC] core: hardware counters (.<hwc> in the name).
+        OCL_PARSE, LZE_PARSE=[auto*,on,off] class_layers: build the OpenCL / Level Zero shim (auto: when found).
+        LLAMA_PARSE=[auto*,on,off], LLAMA_ROOT=<llama.cpp tree or prefix>, LLAMA_DEPRECATED=[off*,on] class_layers: build the
+            llama.cpp and ggml CPU kernel shims (auto: when llama.cpp's headers are found and have the wrappers' API).
+        CUPTI_PARSE=[auto*,on,off], CUDA_ROOT=<CUDA toolkit> class_layers: build the CUDA (CUPTI, cuBLAS) shim.
         USE_PRAGMA_WEAK=[on*,off] use weak symbols for the generated MPI interception layer.
         MAXMPI=[3*,...] MPI standard level targeted by the generated layer.
-        example: make install TARGET=mpich4 DIAG=on; 
+        Removed: OMPT (OpenMP is the shim libtractor.ompt.so, OMPT=on is ignored with a warning), TRANSPORT (transport records
+            are always supported by the core, the wrappers are the transport shims), PARSE_COLT, USE_SIGNALS (the signal
+            handlers are always built in, PEAT_TRACTOR_USE_SIGNALS=1 installs them at run time).
+        example: make install TARGET=core; make install TARGET=mpich5 PARSE_MPI_INTERNAL=on; make install TARGET=class_layers
 
    4.2 Running   
        4.2.1 Tractor itself
@@ -112,7 +132,7 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_PRINT_ALL_STAT=1|0          - print statistics for all functions even with zero occurrences (default: off)
        export PEAT_TRACTOR_PRINT_FUNC_NAMES=1|0        - print MPI function names during the run (default: off)
        export PEAT_TRACTOR_USE_SIGNALS=1|0             - install signal handlers for clean trace flushing on crash/termination (default: off)
-       export PEAT_TRACTOR_PARSE_OPENMP=1|0            - parse OpenMP (OMPT) events when built with OMPT support (default: on)
+       export PEAT_TRACTOR_PARSE_OPENMP                - removed, no effect: OpenMP (OMPT) events are recorded when the OMPT shim libtractor.ompt.so is preloaded
        export PEAT_TRACTOR_FULL_OMPT_UNWIND=<value>    - depth of OMPT call-stack unwinding (default: 0)
        export PEAT_TRACTOR_ABORT_SLEEP=<seconds>       - seconds to sleep before aborting on fatal error, to allow ranks to flush their files (default: 300)
        export PEAT_TRACTOR_COLLECT_TRANSPORT=1|0             - collect transport-API (PSM2/PSM3/Verbs/UCX/OFI) events, when PEAT_TRACTOR_WRITE_TRACE is on

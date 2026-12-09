@@ -28,8 +28,8 @@
  * - t_shared is a constant (static) initialization in the core: it is valid as soon as the core is loaded, before any
  *   constructor of the core has run; only the run-time flags change later
  *
- * Shims can be loaded at the same time, also next to a core that has the same class built in: register_class() lets
- * only one copy of a class set itself up. */
+ * Shims can be loaded at the same time, also two copies of one (the core has no event class built in): register_class()
+ * lets only one copy of a class set itself up. */
 #ifndef __T_SHIM_STATE_H__
 #define __T_SHIM_STATE_H__
 
@@ -68,20 +68,20 @@ struct t_shim_state {
     int num_addrs;
     int full_ompt_unwind;
     void *lowval, *highval, *binval, *lowfort, *highfort;
-    int parse_openmp;            /* PEAT_TRACTOR_PARSE_OPENMP; 1 until the core has read it */
+    int parse_openmp;            /* no effect (always 1): kept for the layout, the OMPT shim records when it is loaded */
     /* records */
     int (*current_level)(int tid);                                                /* nesting depth of the thread */
     void (*allocate_event)(int tid, int level, msl_event **event, void ***addrs); /* a new record at that level and
                                                                                      where its return addresses go */
     /* a class of events that is being set up (struct t_shim_class, which has to stay valid: static). Returns 0 when a
-       class of that name is registered already (the same class built into the core and preloaded as a shim, or two
-       shims loaded at once): the caller must then not set itself up. Thread-safe, usable before the core's
+       class of that name is registered already (two copies of the same shim
+       loaded at once): the caller must then not set itself up. Thread-safe, usable before the core's
        constructor has run. */
     int (*register_class)(const struct t_shim_class *cls);
 
     /* --- appended for the OpenACC shim --- */
     int (*write_records)(int tid, int level, const long long *values, int num); /* extras of the last record */
-    int parse_openacc; /* PEAT_TRACTOR_PARSE_OPENACC; 1 until the core has read it */
+    int parse_openacc; /* no effect (always 1): kept for the layout, the OpenACC shim records when it is loaded */
 
     /* --- appended for the CUDA shim (CUPTI, cuBLAS) --- */
     int (*enter_call)(int tid);              /* a call opens a nesting level: its level */
@@ -132,7 +132,7 @@ struct t_shim_state {
 #define T_SHIM_TIMER 0 /* TSC (CMake PEAT_TIMER=tsc) */
 #endif
 
-/* An event class (OMPT, OpenACC, CUDA): built into the core or in a shim. */
+/* An event class (OMPT, OpenACC, OpenCL, Level Zero, CUDA, llama.cpp): always a shim, never built into the core. */
 struct t_shim_class {
     const char *name;          /* the key: one copy per name is set up; also the build information, unless info */
     void (*init)(void);        /* when the core is set up (at once, if it is already), may be NULL */

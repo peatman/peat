@@ -1,0 +1,5 @@
+llama_test
+llama_test_mpi
+trace.*/
+ref.*/
+*.prev.*

@@ -14,11 +14,13 @@
   `$ORIGIN`), so preloading the MPI layer alone loads the core; a core variant (e.g. `libtractor_dbg.core.so`) preloaded
   before it is taken instead.
 - `libtractor.transport.{psm2,psm3,ucx,ofi}.so` shims (`TARGET=transport_layers`)
-- `libtractor.{ompt,acc,opencl,levelzero,cuda,llama}.so` event-class shims (`TARGET=class_layers`), each one when it can be built
+- `libtractor.{ompt,acc,opencl,levelzero,cuda,llama,ggml}.so` event-class shims (`TARGET=class_layers`), each one when it can be built
 
 A traced MPI program preloads the MPI layer and the shims it wants, e.g.
 `LD_PRELOAD=libtractor.mpich5.eng.so:libtractor.transport.ofi.so:libtractor.ompt.so`; a program without MPI (a llama.cpp
-application, ...) preloads the core and the shims: `LD_PRELOAD=libtractor.core.so:libtractor.llama.so`.
+application, ...) preloads the core and the shims: `LD_PRELOAD=libtractor.core.so:libtractor.llama.so` (add `libtractor.ggml.so` for the
+ggml CPU kernels). A class is recorded when its shim is loaded: there are no run-time switches (the
+`PEAT_TRACTOR_PARSE_*` variables are gone).
 
 ## 2. Platform & toolchain prerequisites
 
@@ -39,9 +41,10 @@ application, ...) preloads the core and the shims: `LD_PRELOAD=libtractor.core.s
 - **Perl** - required at build time to run the code generators (`mpi_layer.pl`,
   `../../common/mpi_func_ids.pl`, `func_split`, etc.). The generators need the `Switch` module, which is no longer
   part of core Perl: `libswitch-perl` (Debian/Ubuntu), `perl-Switch` (Fedora/RHEL), or `cpan Switch`.
-- **`omp-tools.h`** (OpenMP Tools/OMPT header) - needed with `OMPT=on` (the default). GCC's libgomp does not ship it;
-  it comes with LLVM's OpenMP (`openmp` on Arch, `libomp-dev` on Debian/Ubuntu, under `/usr/lib/llvm-*`). If it is not
-  on the default include path, point `CPATH` at a directory containing it, or build with `OMPT=off`.
+- **`omp-tools.h`** (OpenMP Tools/OMPT header) - needed for the OMPT shim (`libtractor.ompt.so`, `TARGET=class_layers`;
+  the core never has OMPT built in). GCC's libgomp does not ship it; it comes with LLVM's OpenMP (`openmp` on Arch,
+  `libomp-dev` on Debian/Ubuntu, under `/usr/lib/llvm-*`). If it is not on the default include path, point `CPATH` at a
+  directory containing it.
 - **GNU Make**, `cpp` (comes with gcc), `bash`/`sh`.
 
 ## 3. Required third-party libraries
@@ -158,10 +161,10 @@ Output: `mpi.tool/lib/<COMPILER>/libtractor*.core*.so`, `libtractor.<mpi>*.so`, 
 
 `BuildAll.sh <compiler>` builds, for the plain and the DIAG (`_dbg`) variant: the core (MPI independent), the transport shims
 (MPI independent) and one MPI layer per MPI (`.eng` in a name means the engineering MPI); the event-class shims (OMPT,
-OpenACC, OpenCL, Level Zero, CUDA, llama.cpp: MPI independent, each one built when its headers are found) are built once, they
+OpenACC, OpenCL, Level Zero, CUDA, llama.cpp, ggml CPU kernels: MPI independent, each one built when its headers are found) are built once, they
 fit the core of either variant. The GNU `g` MPIs are used, the Intel compiler uses the `x` ones. The variants with MPI buffers
 (`.mbs`), virtual->physical addresses (`.v2p`), memory profiling and hardware counters are not in the list: set `MPIBUFFERS=on`,
-`VIRT2PHYS=on`, `MEMPROFILE=<x>`, `HWCOUNTERS=<x>` in the environment of `Build.sh`. OMPT is always a shim (`OMPT=off` for the core).
+`VIRT2PHYS=on`, `MEMPROFILE=<x>`, `HWCOUNTERS=<x>` in the environment of `Build.sh`. OMPT is always a shim, never built into the core.
 A failed build is reported at the end of `BuildAll.sh`; the details are in `Build.<COMPILER>.log`.
 
 ## 8. Key Makefile switches
@@ -173,10 +176,9 @@ Pass as `make` vars (`Build.sh` takes only the MPI, the target and DIAG; the oth
 | `TARGET` | `core, impi*, mpich3, mpich4, mpich5, mvapich2, mvapich4, openmpi5, transport_layers, class_layers` | what is built, see section 1 |
 | `COMPILER` | `gnu*, intel, nvidia, clang, amd` | toolchain (the directory name under `lib/` and `bin/`). `nvidia`, `clang` and `amd` take the GCC options; with `nvidia` the `.c` sources are built with `nvc++` (done by the Makefile) |
 | `PTPD` | `on*, off` | build PTP daemon support |
-| `OMPT` | `on*, off` | OpenMP interception built into the core (`TARGET=core`; else the OMPT shim) |
 | `DIAG` | `off*, on` | debug build (`-O0`, `_dbg` suffix) |
 | `OCL_PARSE`, `LZE_PARSE`, `ACC_PARSE` | `auto*, on, off` | `TARGET=class_layers`: build the OpenCL / Level Zero / OpenACC shim (`auto` when found, `on` = missing is an error) - see "GPU APIs" below |
-| `LLAMA_PARSE`, `LLAMA_ROOT`, `LLAMA_DEPRECATED` | `auto*, on, off`; path (default: `contrib/llama.cpp` if checked out, else installed headers); `off*, on` | llama.cpp pipeline stage and ggml CPU kernel interception, part of the base build like OMPT: `auto` when llama.cpp's headers are found and have the wrappers' API (`t_llama_probe.cpp`), any compiler, no change of the library name - see README "llama.cpp pipeline profiling" |
+| `LLAMA_PARSE`, `LLAMA_ROOT`, `LLAMA_DEPRECATED` | `auto*, on, off`; path (default: `contrib/llama.cpp` if checked out, else installed headers); `off*, on` | llama.cpp pipeline stage and ggml CPU kernel interception, the llama.cpp and ggml shims of `TARGET=class_layers`: `auto` when llama.cpp's headers are found and have the wrappers' API (`t_llama_probe.cpp`), any compiler, no change of the library name - see README "llama.cpp pipeline profiling" |
 | `CUPTI_PARSE`, `CUDA_ROOT` | `auto*, on, off`; path (default: searched) | CUDA (CUPTI) and cuBLAS interception, the CUDA shim of `TARGET=class_layers`: `auto` when the toolkit is found and its host headers compile with this compiler (all four compilers can), `on` = missing is an error - see README "CUDA profiling" |
 | `PARSE_COLT` | `off*, on` | collective-timeline engine ("engineering" build, needs patched MPI) |
 | `HWCOUNTERS` | `off*, RDPMC` | hardware counters via `perf_event_open` (`TARGET=core`) |

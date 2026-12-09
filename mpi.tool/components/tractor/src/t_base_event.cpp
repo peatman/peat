@@ -26,9 +26,6 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 #include "hwloc.h"
 #include <iomanip>
 #include <iostream>
@@ -97,6 +94,7 @@ t_base_event::t_base_event()
     uniq_index = NULL;
     last_returned_event = NULL;
     fake_event = NULL;
+    fake_addrs = NULL;
     __DEBUG_EPILOG_TRACTOR_LAYER__
 };
 
@@ -139,7 +137,8 @@ int t_base_event::get_tid(pid_t tid_in)
                 fprintf(stderr, "Rank %d. Thread ID=%d. Tractor Thread ID=%d is out of range (0..%d).\n", t_mpi_rank, (int)(tid), t_tid, t_max_threads);
                 t_core_abort(911);
             }
-            init_events_storage(t_tid);
+            if (calls_limit > 0) /* no record is ever taken with calls_limit 0 (PEAT_TRACTOR_WRITE_TRACE=0) */
+                init_events_storage(t_tid);
             debug_printf("Base Event::get_tid. New TID received. Chain initialized %d %d %d %p.\n", tid_in, tid, t_tid, tid2t_tid);
 
             /*
@@ -487,6 +486,19 @@ void t_base_event::init(int max_threads, int max_nesting_levels)
     if (fake_event == NULL)
         fake_event = (msl_event *)t_malloc(t_record_size, 128);
     memset(fake_event, 0, t_record_size);
+    /* what a wrapper writes into the counters of a fake_event: num_addrs return addresses (PEAT_TRACTOR_RETURN_LEVELS
+       has no upper bound), and the hwc / mem samples of entry and exit */
+    if (fake_addrs == NULL) {
+        size_t fake_bytes = (size_t)(num_addrs > 0 ? num_addrs : 1) * sizeof(PEAT_Addr);
+#ifdef _HWCOUNTERS_ENABLED_
+        fake_bytes = t_max(fake_bytes, (size_t)num_hwcs * 2 * sizeof(long long));
+#endif
+#ifdef _MEMPROFILE_STORE_
+        fake_bytes = t_max(fake_bytes, 2 * sizeof(t_memory_event));
+#endif
+        fake_addrs = (void **)t_malloc(fake_bytes, 128);
+        memset(fake_addrs, 0, fake_bytes);
+    }
     initialized = 1;
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }

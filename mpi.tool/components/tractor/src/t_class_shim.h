@@ -16,14 +16,16 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* How the code of an event class (t_ompt.cpp, t_acc.cpp, t_cupti.cpp and the cuBLAS wrappers) reaches the core. The
- * same source is built into the core library or into a shim (Makefile TARGET=class_layers, -D_T_CLASS_SHIM_) preloaded
- * next to a core built without that class; in both cases it uses t_shared only (t_shim_state.h).
+/* How the code of an event class (t_ompt.cpp, t_acc.cpp, t_cupti.cpp and the generated wrappers) reaches the core. It
+ * is built into a shim only (Makefile TARGET=class_layers, -D_T_CLASS_SHIM_), preloaded next to the core, never into the
+ * core itself; it uses t_shared only (t_shim_state.h).
  * Include after tractor.h and t_defines.h, inside the extern "C" block of the file. */
 #ifndef __T_CLASS_SHIM_H__
 #define __T_CLASS_SHIM_H__
 
-#ifdef _T_CLASS_SHIM_
+#ifndef _T_CLASS_SHIM_
+#error "t_class_shim.h is for the event-class shims only (-D_T_CLASS_SHIM_, TARGET=class_layers): the core has no event classes built in"
+#endif
 extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a core library */
 
 #if defined(_HWCOUNTERS_ENABLED_) || defined(_MEMPROFILE_STORE_) || defined(_TRACTOR_DIAG_)
@@ -51,7 +53,6 @@ extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a cor
 #define T_COUNTERS_ENTRY_TO(c)
 #define T_COUNTERS_EXIT_TO(c)
 #define T_COUNTERS_COPY(d, s)
-#endif
 
 #define T_CORE(x) t_shared.x
 #define T_CORE_GET_TID(t) t_shared.get_tid(t)
@@ -60,14 +61,14 @@ extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a cor
 #define T_CORE_ALLOCATE(tid, level, event, addrs_out) t_shared.allocate_event(tid, level, event, addrs_out)
 #define T_CORE_WRITE_RECORDS(tid, level, values, num) t_shared.write_records(tid, level, values, num)
 /* cls: a static struct t_shim_class. 0 if a class of that name is registered already: another copy of the class
-   (built into the core and preloaded as a shim, or two shims) is set up, this one must stay inert, or every event
+   (the same shim loaded twice) is set up, this one must stay inert, or every event
    would be recorded twice */
 #define T_CORE_REGISTER_CLASS(cls) t_shared.register_class(cls)
 /* the inline stack unwinding (t_defines.h) reads the bounds from t_shared */
 #undef T_UNWIND_INFO
 #define T_UNWIND_INFO(x) t_shared.x
 /* nothing of the class file is used by the core directly; and static so that a shim never binds to a copy of the same
-   function in another loaded library (a core with the class built in, another shim) */
+   function in another loaded library (another copy of the shim) */
 #define T_CLASS_STATIC static
 /* the core is loaded and has t_shared up to the last member the class uses; checked once at load, a class records
    nothing otherwise */

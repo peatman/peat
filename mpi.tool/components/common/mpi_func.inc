@@ -1355,7 +1355,7 @@ perl_hint("exit_parsing_here")
 /* llama_layer_starts_here */
 perl_hint("llama_layer_starts_here")
 
-/* llama.cpp / ggml pipeline stages: generated only with mpi_layer.pl -g on (LLAMA_PARSE=on), intercepted via
+/* llama.cpp / ggml pipeline stages: generated only into the llama shim (mpi_layer.pl -G, TARGET=class_layers), intercepted via
  * dlsym(RTLD_NEXT), so llama.cpp has to be built with shared libraries (BUILD_SHARED_LIBS=ON).
  * The ggml_backend_sched_* calls are made by libllama into libggml-base: they nest under llama_process and
  * are the same for every ggml backend (CPU, CUDA, SYCL, ...); with a GPU backend graph_compute_async only
@@ -1382,8 +1382,8 @@ perl_hint("llama_layer_starts_here")
 /* ggml CPU backend kernels (CLASS_GGML_CPU), generated from the declarations in llama.cpp's ggml/src/ggml-cpu/ headers:
  * ggml_graph_compute (libggml-cpu entry point of a graph), the ggml_compute_forward_<op> kernels every worker thread
  * calls for its share of a node, and ggml_barrier between the nodes. Calls inside libggml-cpu are reached only when
- * they go through the PLT (GCC's default for -fPIC code; clang and icx call/inline them directly). Recording is off
- * unless PEAT_TRACTOR_PARSE_GGML_CPU=1: one record per thread per node. Not included: the bool-returning
+ * they go through the PLT (GCC's default for -fPIC code; clang and icx call/inline them directly). Their own shim,
+ * libtractor.ggml.so (mpi_layer.pl -K), records them when it is loaded: one record per thread per node. Not included: the bool-returning
  * ggml_compute_forward_mul_mat(_id)_tiled helpers. */
 { GGML_GRAPH_COMPUTE_ID COMMA "enum ggml_status" COMMA "ggml_graph_compute" COMMA "struct ggml_cgraph* cgraph, struct ggml_cplan* cplan" COMMA "" COMMA "" COMMA {{PEAT_PROP_CLASS_GGML_CPU PROPSEP PEAT_PROPERTY_NONE}} } COMMA 
 { GGML_BARRIER_ID COMMA "void" COMMA "ggml_barrier" COMMA "struct ggml_threadpool* tp" COMMA "" COMMA "" COMMA {{PEAT_PROP_CLASS_GGML_CPU PROPSEP PEAT_PROPERTY_NONE}} } COMMA 
@@ -1513,8 +1513,8 @@ perl_hint("exit_parsing_here")
 /* cuda_layer_starts_here */
 perl_hint("cuda_layer_starts_here")
 
-/* CUDA: tractor built with CUPTI_PARSE=on CUDA_ROOT=<CUDA toolkit>, recorded with PEAT_TRACTOR_PARSE_CUDA=1.
- * cuBLAS (CLASS_CUBLAS): dlsym(RTLD_NEXT) wrappers like the llama.cpp ones (mpi_layer.pl -u on), the compute calls ggml-cuda makes.
+/* CUDA: the CUDA shim (TARGET=class_layers, CUPTI_PARSE=on CUDA_ROOT=<CUDA toolkit>), records when it is loaded.
+ * cuBLAS (CLASS_CUBLAS): dlsym(RTLD_NEXT) wrappers like the llama.cpp ones (mpi_layer.pl -U, the CUDA shim only), the compute calls ggml-cuda makes.
  * Array parameters are written as pointers (const float* const* for const float* const []): same type, and the generator
  * takes the argument name from the end of the parameter. cublasSgemm is a macro for cublasSgemm_v2. */
 { CUBLASGEMMEX_ID COMMA "cublasStatus_t" COMMA "cublasGemmEx" COMMA "cublasHandle_t handle, cublasOperation_t transa, cublasOperation_t transb, int m, int n, int k, const void* alpha, const void* A, cudaDataType Atype, int lda, const void* B, cudaDataType Btype, int ldb, const void* beta, void* C, cudaDataType Ctype, int ldc, cublasComputeType_t computeType, cublasGemmAlgo_t algo" COMMA "" COMMA "" COMMA {{PEAT_PROP_CLASS_CUBLAS PROPSEP PEAT_PROPERTY_NONE}} } COMMA 

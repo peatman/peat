@@ -40,7 +40,7 @@ extern "C" {
 /* the core's (t_globals.cpp) */
 extern PEAT_Clock global_tool_overhead, global_mpi_time, global_gpu_time, global_llama_time, global_cuda_time;
 extern PEAT_Clock global_parallel_app_time, global_parallel_start, global_parallel_stop, global_progress_calls, global_progress_yields;
-extern int mpi_skip_parse, gpu_skip_parse, llama_skip_parse, ggml_cpu_skip_parse, cuda_skip_parse;
+extern int mpi_skip_parse;
 
 static MPI_Comm last_coll_comm = MPI_COMM_WORLD;
 

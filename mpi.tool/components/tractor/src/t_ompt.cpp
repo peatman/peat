@@ -25,7 +25,7 @@
 #include <omp-tools.h>
 extern "C" {
 
-#include "t_class_shim.h" /* the core through t_shared: built into the core (OMPT=on) or as libtractor.ompt.so */
+#include "t_class_shim.h" /* the core through t_shared: built as libtractor.ompt.so only (TARGET=class_layers) */
 static const bool t_ompt_core_ok = T_CLASS_CORE_CHECK("OpenMP (OMPT)", register_class);
 
 #define ompt_data_value(x) x == NULL ? -1 : x->value
@@ -737,7 +737,7 @@ ompt_start_tool_result_t *ompt_start_tool(unsigned int omp_version, const char *
 {
     __DEBUG_PROLOG_OMPT_LAYER__
     debug_printf("ompt_start_tool started...\n");
-    if (!t_ompt_core_ok || !T_CORE(parse_openmp))
+    if (!t_ompt_core_ok)
         return NULL;
     t_ompt_start.initialize = t_ompt_init;
     t_ompt_start.finalize = t_ompt_fini;

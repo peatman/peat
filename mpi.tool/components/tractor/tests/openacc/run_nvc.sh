@@ -40,7 +40,7 @@ export PEAT_TRACTOR_PRINT_FUNC_NAMES=1
 export PEAT_TRACTOR_WRITE_TRACE=1
 export PEAT_TRACTOR_RETURN_LEVELS=0
 export PEAT_TRACTOR_TMP_DIR=/tmp
-# export PEAT_TRACTOR_PARSE_OPENACC=0   # switch the OpenACC events off
+# (no switch: the OpenACC events are recorded when libtractor.acc.so is preloaded)
 
 status=0
 for t in acc_test acc_sim_test ; do

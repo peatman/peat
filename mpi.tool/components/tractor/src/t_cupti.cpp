@@ -16,7 +16,7 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// CUDA through CUPTI (built with CUPTI_PARSE=on, recorded with PEAT_TRACTOR_PARSE_CUDA=1), the CLASS_CUDA entries of
+// CUDA through CUPTI (the CUDA shim, built with CUPTI_PARSE=on, records when it is loaded), the CLASS_CUDA entries of
 // mpi_func.inc:
 //  - host CUDA runtime calls, from the callback API: the ENTER and EXIT callbacks of one call make one record, nested
 //    like the generated wrappers (llama_process > ggml_backend_sched_graph_compute_async > cudaLaunchKernel);
@@ -46,15 +46,17 @@
 #include <vector>
 
 extern "C" {
-#include "t_class_shim.h" /* the core through t_shared: built into the core (CUPTI_PARSE) or as libtractor.cuda.so */
+#include "t_class_shim.h" /* the core through t_shared: built as libtractor.cuda.so only (TARGET=class_layers) */
 extern int counting_permit;
-extern int cuda_skip_parse;
 extern PEAT_Clock global_gpu_time;
 extern PEAT_Clock global_tool_overhead;
 extern PEAT_Clock global_cuda_time; /* the core's: CUDA records were taken, the trace of a non-MPI process is written */
 /* this copy of the CUDA class is not the registered one (another library has it set up): it records nothing, its cuBLAS
    wrappers (generated, mpi_layer.pl) pass the calls through. Hidden: each copy has its own. */
 __attribute__((visibility("hidden"))) bool t_cuda_inert = false;
+/* the core looks for it (dlsym) to raise its thread and nesting defaults for the CUDA records */
+__attribute__((visibility("default"))) extern const int t_shim_cuda;
+const int t_shim_cuda = 1;
 }
 
 #define T_CUPTI_CHECK(call)                                                                    \
@@ -247,7 +249,7 @@ static void t_cupti_flush_at_exit(void);
 
 static void CUPTIAPI t_cupti_callback(void *userdata, CUpti_CallbackDomain domain, CUpti_CallbackId cbid, const void *data)
 {
-    if (domain != CUPTI_CB_DOMAIN_RUNTIME_API || cuda_skip_parse || t_cuda_inert || tractor_finished || gt_info(tractor_initialized) < 1)
+    if (domain != CUPTI_CB_DOMAIN_RUNTIME_API || t_cuda_inert || tractor_finished || gt_info(tractor_initialized) < 1)
         return;
     static bool atexit_registered = false;
     if (!atexit_registered) { /* after the CUDA runtime's own exit handlers: ours runs first, while CUDA is still there */
@@ -370,7 +372,7 @@ static void CUPTIAPI t_cupti_buffer_requested(uint8_t **buffer, size_t *size, si
 
 static void CUPTIAPI t_cupti_buffer_completed(CUcontext ctx, uint32_t stream_id, uint8_t *buffer, size_t size, size_t valid_size)
 {
-    const bool record = !cuda_skip_parse && !tractor_finished && gt_info(tractor_initialized) > 0;
+    const bool record = !tractor_finished && gt_info(tractor_initialized) > 0;
     CUpti_Activity *rec = NULL;
     /* Memcpy5, Synchronization and GraphTrace instead of Memcpy6/Synchronization2/GraphTrace2: the newer records only add
        fields at the end, so the older layouts read them too, and those exist in every CUPTI from CUDA 11.8 (API 18, the
@@ -441,10 +443,10 @@ static void t_cupti_flush_at_exit(void)
 }
 
 /* The init of the CUDA class: when the core is set up (tractor::init(), before the application initializes CUDA), or
-   when this shim is loaded after that. Records only with PEAT_TRACTOR_PARSE_CUDA=1 (cuda_skip_parse, read by the core). */
+   when this shim is loaded after that. */
 static void t_cupti_init(void)
 {
-    if (t_cupti_tried || cuda_skip_parse)
+    if (t_cupti_tried)
         return;
     t_cupti_tried = true;
     t_shared.cuda_kernel_name = t_cupti_kernel_name; /* the writer of the core names the kernel records with it */
@@ -473,19 +475,18 @@ static void t_cupti_finalize(void)
     t_cupti_flush();
 }
 
-/* For the modules remark of the com file: the CUDA toolkit the class was built with and whether CUPTI records (off: not
-   asked for, failed: PEAT_TRACTOR_PARSE_CUDA=1 but CUPTI did not start, reported on stderr, e.g. no driver), e.g.
-   "CUDA 12.9/CUPTI 28(recording on)". */
+/* For the modules remark of the com file: the CUDA toolkit the class was built with and whether CUPTI records (failed:
+   CUPTI did not start, reported on stderr, e.g. no driver), e.g. "CUDA 12.9/CUPTI 28(recording on)". */
 static const char *t_cupti_info(void)
 {
     static char info[96];
     snprintf(info, sizeof(info), "CUDA %d.%d/CUPTI %d(recording %s)", CUDA_VERSION / 1000, (CUDA_VERSION % 1000) / 10, (int)CUPTI_API_VERSION,
-             cuda_skip_parse ? "off" : t_cupti_active ? "on" : "failed");
+             t_cupti_active ? "on" : "failed");
     return info;
 }
 
-/* CUDA is registered as soon as this library is loaded (built into the core, or the shim): the core calls t_cupti_init
-   when it is set up, at once if it is already. A second copy (core and shim, two shims) stays inert. */
+/* CUDA is registered as soon as the shim is loaded: the core calls t_cupti_init when it is set up, at once if it is
+   already. A second copy of the shim stays inert. */
 __attribute__((constructor)) static void t_cupti_register(void)
 {
     static const struct t_shim_class t_cuda_class = {"CUDA", t_cupti_init, t_cupti_finalize, t_cupti_info};

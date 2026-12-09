@@ -32,7 +32,7 @@
 #include <acc_prof.h>
 #endif
 /* GPU-style records (parameter lists in the extras) and their transfer/execution statistics: written for OpenCL/Level
-   Zero (GPUPARSE), OpenACC and CUDA; always compiled, the records may come from a shim (print_gpu_stat) */
+   Zero (GPUPARSE), OpenACC and CUDA; always compiled: the core writes the records its shims take (print_gpu_stat) */
 #define _T_GPU_STAT_
 
 #ifndef MAX_PATH

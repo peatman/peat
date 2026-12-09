@@ -31,7 +31,7 @@
 
 extern "C" {
 
-#include "t_class_shim.h" /* the core through t_shared: built into the core (ACC on) or as libtractor.acc.so */
+#include "t_class_shim.h" /* the core through t_shared: built as libtractor.acc.so only (TARGET=class_layers) */
 /* on first use: t_acc_autoload is a constructor, its order to the static initializers of this file is not fixed */
 static bool t_acc_core_ok()
 {
@@ -258,7 +258,7 @@ static void t_acc_register_all(acc_prof_reg reg, acc_prof_reg unreg)
     if (t_acc_unreg != NULL) // already registered, the runtime must not get the callbacks twice
         return;
     static const struct t_shim_class t_acc_class = {"OpenACC", NULL, t_acc_finalize, NULL};
-    if (!T_CORE_REGISTER_CLASS(&t_acc_class)) // another copy (core or shim) has registered its callbacks
+    if (!T_CORE_REGISTER_CLASS(&t_acc_class)) // another copy of the shim has registered its callbacks
         return;
     t_acc_unreg = unreg;
     for (int i = 0; i < t_acc_events_num; i++) {
@@ -274,9 +274,6 @@ static void t_acc_register_all(acc_prof_reg reg, acc_prof_reg unreg)
 __attribute__((constructor)) static void t_acc_autoload()
 {
     if (!t_acc_core_ok()) /* no core library (shim build): nothing to record into */
-        return;
-    const char *off = getenv("PEAT_TRACTOR_PARSE_OPENACC");
-    if (off && strcmp(off, "1") != 0 && strcmp(off, "yes") != 0 && strcmp(off, "on") != 0) // same test as is_true() in tractor.cpp
         return;
     Dl_info self;
     if (dladdr((void *)&acc_register_library, &self) && self.dli_fname != NULL) {
@@ -301,7 +298,7 @@ void acc_register_library(acc_prof_reg reg, acc_prof_reg unreg, acc_prof_lookup_
 {
     __DEBUG_PROLOG_ACC_LAYER__
     debug_printf("acc_register_library started...\n");
-    if (!t_acc_core_ok() || !T_CORE(parse_openacc))
+    if (!t_acc_core_ok())
         return;
     t_acc_register_all(reg, unreg);
     debug_printf("acc_register_library finished...\n");

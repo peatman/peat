@@ -177,15 +177,6 @@ jobs:
           which mpicc mpicxx mpiexec
           mpicxx -show
           mpiexec --version 2>/dev/null | head -5 || true
-      - name: Provide omp-tools.h (OMPT=ON)
-        # GCC's libgomp has no omp-tools.h; take only that header from LLVM's OpenMP so clang's other
-        # headers (stddef.h, ...) don't end up on gcc's include path.
-        run: |
-          hdr=$(find /usr/lib/llvm-* /usr/include -name omp-tools.h 2>/dev/null | head -1)
-          [ -n "$hdr" ] || { echo "omp-tools.h not found"; exit 1; }
-          echo "using $hdr"
-          mkdir -p "$RUNNER_TEMP/ompt" && cp "$hdr" "$RUNNER_TEMP/ompt/"
-          echo "CPATH=$RUNNER_TEMP/ompt" >> "$GITHUB_ENV"
       - name: Build tractor (the core, DIAG = ${{ matrix.diags }}, and the MPI layer)
         # the core (no MPI: the plain compilers) in every DIAG variant, the MPI layer of this job's MPI (release); they
         # share the deps install and the MPI build/cache
@@ -309,8 +300,8 @@ jobs:
   # no GPU: CUPTI cannot start, which tractor must report and survive ("recording failed"); GPU records (kernels, copies,
   # their binds) are checked by the same script on a box with a GPU and a CUDA llama.cpp.
   # The classes are the shims of TARGET=class_layers, preloaded with the core (llama-simple is no MPI program: no MPI
-  # layer). The clang core has OMPT built in, on libomp, which also serves ggml's OpenMP: OMPT records nested in the ggml
-  # calls.
+  # layer). The clang variant also preloads the OMPT shim, on libomp, which also serves ggml's OpenMP: OMPT records
+  # nested in the ggml calls.
   llama:
     name: llama.cpp + CUDA tracing
     runs-on: ubuntu-24.04
@@ -366,8 +357,8 @@ jobs:
         run: |
           echo "$MODEL_SHA256  $MODEL" | sha256sum -c -
           "$LLAMA_CPP_BUILD/bin/llama-simple" -m "$MODEL" -n 8 "Once upon a time" 2>/dev/null
-      - name: Provide omp-tools.h (OMPT=ON)
-        # as in the tractor job: only LLVM's omp-tools.h (GCC's libgomp has none), not clang's other headers
+      - name: Provide omp-tools.h (the OMPT shim)
+        # only LLVM's omp-tools.h (GCC's libgomp has none), not clang's other headers (stddef.h, ...) on gcc's include path
         run: |
           hdr=$(find /usr/lib/llvm-* /usr/include -name omp-tools.h 2>/dev/null | head -1)
           [ -n "$hdr" ] || { echo "omp-tools.h not found"; exit 1; }
@@ -382,11 +373,11 @@ jobs:
           cmake --build build/mat && cmake --install build/mat
       - name: Build tractor (CMake, GCC) - the core and the class shims
         run: |
-          # the core (no MPI, no event classes but OMPT: off here) and the shims of TARGET=class_layers (llama.cpp and
+          # the core (no MPI, no event classes: they are shims only) and the shims of TARGET=class_layers (llama.cpp and
           # CUDA required, CUDA_ROOT detected as /usr in the Debian layout), not installed: the smoke test preloads them
           # together; the shims are linked without MPI (plain g++)
           cmake -S $TRACTOR_SRC -B build/tractor-core -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
-            -DTRACTOR_TARGET=core -DOMPT=OFF
+            -DTRACTOR_TARGET=core
           cmake --build build/tractor-core
           core=build/tractor-core/libtractor.core.so.0.1
           ! nm -D --defined-only $core | grep -qwE "llama_process|cublasGemmEx|ompt_start_tool" \
@@ -400,13 +391,13 @@ jobs:
             || { echo "::error::CUDA not found in the Debian layout (/usr)"; exit 1; }
           ! grep -qE -- "-I/usr/include( |$)" build/tractor-shims/build.ninja || { echo "::error::-I/usr/include in the build"; exit 1; }
           cmake --build build/tractor-shims
-          for s in llama cuda; do
+          for s in llama ggml cuda; do
             f=$(ls build/tractor-shims/libtractor.$s.so.* | head -1)
             [ -n "$f" ] || { echo "::error::no $s shim"; exit 1; }
             ! ldd "$f" | grep -q libmpi || { echo "::error::$f links libmpi"; exit 1; }
           done
           ldd build/tractor-shims/libtractor.cuda.so.* | grep cupti
-      - name: Build tractor (CMake, clang) - the core with OMPT and the class shims
+      - name: Build tractor (CMake, clang) - the core and the class shims (OMPT included)
         env:
           MPICH_CC: clang
           MPICH_CXX: clang++
@@ -414,7 +405,6 @@ jobs:
           # the configure check does not link (no implicit link directories from CMake): CMakeLists.txt takes the library
           # directories from the compiler (-print-search-dirs); /usr/lib/x86_64-linux-gnu (libz etc.) must be among them
           clang++ -v -x c++ -E /dev/null -o /dev/null 2>&1 | grep -E "clang version|Selected GCC"
-          # the core with OMPT on libomp, which also serves ggml's OpenMP: OMPT records nested in the ggml calls
           cmake -S $TRACTOR_SRC -B build/tractor-clang-core -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTRACTOR_TARGET=core | tee build/tractor-clang-core.cfg \
             || { grep -B2 -A20 -iE "error|failed" build/tractor-clang-core/CMakeFiles/CMakeConfigureLog.yaml | head -80; exit 1; }
@@ -426,14 +416,16 @@ jobs:
             || { echo "::error::clang build not detected as TRACTOR_COMPILER=clang"; exit 1; }
           cmake --build build/tractor-clang-core
           cmake --install build/tractor-clang-core
-          nm -D --defined-only mpi.tool/lib/clang/libtractor.core.so.0.1 | grep -qw ompt_start_tool \
-            || { echo "::error::the clang core has no OMPT"; exit 1; }
+          ! nm -D --defined-only mpi.tool/lib/clang/libtractor.core.so.0.1 | grep -qw ompt_start_tool \
+            || { echo "::error::the clang core has OMPT built in"; exit 1; }
           mpicxx -show
           cmake -S $TRACTOR_SRC -B build/tractor-clang-shims -G Ninja -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx \
             -DTRACTOR_TARGET=class_layers -DTRACTOR_PLAIN_CXX=clang++ -DCUPTI=ON -DLLAMA=ON -DLLAMA_ROOT="$LLAMA_CPP_DIR"
           cmake --build build/tractor-clang-shims
           cmake --install build/tractor-clang-shims
           ls -l mpi.tool/lib/clang/
+          # the OMPT shim (on libomp, which also serves ggml's OpenMP): preloaded in the clang smoke run
+          ls mpi.tool/lib/clang/libtractor.ompt.so.*.* || { echo "::error::no clang OMPT shim"; exit 1; }
       - name: Build tractor with GNU make - the core and the class shims
         working-directory: mpi.tool/components/tractor/src
         env:
@@ -444,7 +436,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/make-lib"
           make clean COMPILER=gnu TARGET=core > /dev/null
-          make -j"$(nproc)" all COMPILER=gnu TARGET=core OMPT=off
+          make -j"$(nproc)" all COMPILER=gnu TARGET=core
           cp -v libtractor.core.so.[0-9]*.[0-9]* "$RUNNER_TEMP/make-lib/"
           make clean COMPILER=gnu TARGET=class_layers > /dev/null
           make -j"$(nproc)" all COMPILER=gnu TARGET=class_layers CUPTI_PARSE=on LLAMA_PARSE=on \
@@ -452,7 +444,7 @@ jobs:
           [ "${PIPESTATUS[0]}" = 0 ] || exit 1
           grep -q "tractor: CUDA (CUPTI) parsing: on (CUPTI_PARSE=on, CUDA_ROOT='/usr')" "$RUNNER_TEMP/make.log" \
             || { echo "::error::make: CUDA not found in the Debian layout (/usr)"; exit 1; }
-          cp -v libtractor.llama.so.[0-9]*.[0-9]* libtractor.cuda.so.[0-9]*.[0-9]* "$RUNNER_TEMP/make-lib/"
+          cp -v libtractor.llama.so.[0-9]*.[0-9]* libtractor.ggml.so.[0-9]*.[0-9]* libtractor.cuda.so.[0-9]*.[0-9]* "$RUNNER_TEMP/make-lib/"
       - name: llama.cpp smoke test (llama-simple under tractor -> mat -> ctt)
         run: |
           status=0
@@ -463,7 +455,7 @@ jobs:
           gnu_cuda=$(one "build/tractor-shims/libtractor.cuda.so.*.*")
           for v in "cmake-gnu|$gnu_core:$gnu_llama|0" \
                    "cmake-gnu-cuda|$gnu_core:$gnu_llama:$gnu_cuda|1" \
-                   "cmake-clang-cuda|mpi.tool/lib/clang/libtractor.core.so.0.1:$(one "mpi.tool/lib/clang/libtractor.llama.so.*.*"):$(one "mpi.tool/lib/clang/libtractor.cuda.so.*.*")|1" \
+                   "cmake-clang-cuda|mpi.tool/lib/clang/libtractor.core.so.0.1:$(one "mpi.tool/lib/clang/libtractor.llama.so.*.*"):$(one "mpi.tool/lib/clang/libtractor.cuda.so.*.*"):$(one "mpi.tool/lib/clang/libtractor.ompt.so.*.*")|1" \
                    "make-gnu-cuda|$RUNNER_TEMP/make-lib/libtractor.core.so.0.1:$(one "$RUNNER_TEMP/make-lib/libtractor.llama.so.*.*"):$(one "$RUNNER_TEMP/make-lib/libtractor.cuda.so.*.*")|1" ; do
             IFS='|' read -r name lib cuda <<< "$v"
             echo "::group::llama $name ($lib)"

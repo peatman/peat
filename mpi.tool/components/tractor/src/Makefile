@@ -27,11 +27,11 @@ MINOR=1
 #   <mpi>             the MPI layer of that MPI, libtractor[_dbg].<mpi>[.mbs][.v2p][.eng].so, and its PTPD helper; it
 #                     needs a core library: its DT_NEEDED is the core's SONAME libtractor.core.so.$(MAJOR), found next to
 #                     it ($ORIGIN) unless a core library variant is preloaded before it
-#   class_layers      the event-class shims (OMPT, OpenACC, OpenCL, Level Zero, CUDA, llama.cpp)
+#   class_layers      the event-class shims (OMPT, OpenACC, OpenCL, Level Zero, CUDA, llama.cpp, ggml CPU kernels)
 #   transport_layers  the transport shims (psm2, psm3, ucx, ofi)
 MPI_TARGETS=impi mpich3 mpich4 mpich5 mvapich2 mvapich4 openmpi5
 #objects
-CORE_OBJECTS=t_base_event.o tractor.o t_stat.o elf_parser.o t_topo.o t_globals.o t_transport.o
+CORE_OBJECTS=t_base_event.o tractor.o t_stat.o elf_parser.o t_topo.o t_globals.o t_transport.o t_signals.o
 MPI_OBJECTS=mpi_layer.o t_comm.o t_mpi.o
 FUNCIDS=mpi_func_ids_through.h mpi_func_names.h mpi_func_ids_trans.h
 FUNCID=mpi_func_ids_through.h # can pick any of 3 above
@@ -42,16 +42,13 @@ PTPD=on
 MEMPROFILE=off
 TARGET=impi
 PARSE_MPI_INTERNAL=off
-OVERALLSTATONLY=off
 VIRT2PHYS=off
 DIAG=off
 HWCOUNTERS=off
 USE_PRAGMA_WEAK=on #enabled by default
-USE_SIGNALS=on
 PRINT_EXTENDED_STUFF=off #on# to enable
 MAXMPI=3
 mpi_layer_skip_core=off
-OMPT=on
 
 CPP:=/usr/bin/cpp -E
 
@@ -61,14 +58,14 @@ endif
 ifneq "$(filter $(MPI_TARGETS),$(TARGET))" ""
 IS_MPI=1
 endif
-# the event classes other than OMPT (OpenCL, Level Zero, OpenACC, CUDA, llama.cpp) come from TARGET=class_layers: they
-# are shims, built when their headers are found; the core may have OMPT built in (OMPT=on), the MPI layers have none
+# the event classes (OMPT, OpenACC, OpenCL, Level Zero, CUDA, llama.cpp) come from TARGET=class_layers only: they are
+# shims, built when their headers are found; the core and the MPI layers never have them built in
 ifneq "$(IS_CORE)$(IS_MPI)" ""
 override CUPTI_PARSE:=off
 override LLAMA_PARSE:=off
 endif
-ifdef IS_MPI
-override OMPT:=off
+ifeq "$(OMPT)" "on"
+$(warning OMPT=on is ignored: OpenMP (OMPT) is the shim libtractor.ompt.so of TARGET=class_layers, never built into the core)
 endif
 
 TRACTOR_BUILD_DATE:="$(shell date)"
@@ -95,10 +92,6 @@ PCT=off
 CONTROLS= -D_TRACTOR_COLLECT_STAT_ -D_T_PER_INTERVAL_STAT_WRITE_ -D_USE_COMM_DISAMBIGUATION_ -D_TRACTOR_PCALL_ \
 -D_TRACTOR_MAJOR_VERSION_=$(MAJOR) -D_TRACTOR_MINOR_VERSION_=$(MINOR) -D_TRACTOR_BUILD_DATE_=\"$(TRACTOR_BUILD_DATE)\" -DUSE_NANO_TIMER # -D_T_USE_GETTID_INT_ -D_T_SKIP_VOLATILE_ -D_TRACTOR_PASSTHROUGH_ #-D_TRACTOR_STORE_UNIQ_INDEX_ 
 
-ifdef USE_SIGNALS
-CONTROLS+=-D_USE_SIGNALS_
-CORE_OBJECTS+=t_signals.o
-endif
 
 # TARGET=class_layers: OpenCL and Level Zero are each looked for with the compiler that builds the shims (header compiles,
 # library links) and built when found (libtractor.opencl.so, libtractor.levelzero.so). OCL_PARSE / LZE_PARSE: auto
@@ -222,9 +215,8 @@ endif
 # TARGET=class_layers: standalone build of the event-class shims (OMPT, OpenACC, OpenCL, Level Zero, CUDA, llama.cpp, each when
 # it can be built: libtractor.<class>.so). Like the transport
 # shims they use the core only through t_shared (t_shim_state.h), so they do not depend on TARGET or on the core's
-# HWCOUNTERS/MEMPROFILE switches; preload one next to a core built with OMPT=off (a core built with OMPT=on has
-# the same code built in, then the shim is not needed). The OpenMP flags only give the compiler's omp-tools.h, the shim
-# does not link the OpenMP runtime.
+# HWCOUNTERS/MEMPROFILE switches; preload one next to the core. The OpenMP flags only give the compiler's omp-tools.h,
+# the OMPT shim does not link the OpenMP runtime.
 # The OpenACC shim (libtractor.acc.so) needs acc_prof.h (GCC >= 9, NVHPC), so it is built with those compilers only;
 # it works with a core of any compiler, e.g. a GCC-built libtractor.acc.so next to an Intel-built core.
 ifeq "$(TARGET)" "class_layers"
@@ -398,8 +390,9 @@ override MPICC=$(MPICXX)
 NOINLINE=-Mnoinline
 endif
 
-# llama.cpp / ggml pipeline stages and CPU kernels (CLASS_LLAMA, CLASS_GGML_CPU in mpi_func.inc): part of the base build
-# like OMPT, when it can be built. LLAMA_PARSE: auto (default: built when llama.cpp's headers are found and the probe
+# llama.cpp / ggml pipeline stages and CPU kernels (CLASS_LLAMA, CLASS_GGML_CPU in mpi_func.inc): the llama.cpp shim
+# libtractor.llama.so and the ggml CPU kernel shim libtractor.ggml.so of TARGET=class_layers only (forced off for the core and the MPI layers, see above: the core never
+# has the wrappers, they reach it through t_shared). LLAMA_PARSE: auto (default: built when llama.cpp's headers are found and the probe
 # compiles), on (else an error) or off. The headers: LLAMA_ROOT (a source tree: include/ and ggml/include/, or an install
 # prefix: include/; default: the contrib/llama.cpp submodule if checked out), else the installed ones (pkg-config llama, /usr/local/include, /usr/include). The probe,
 # t_llama_probe.cpp, takes every wrapped public function with the signature of its wrapper: a llama.cpp with another API
@@ -433,8 +426,9 @@ LLAMA_ENABLED=on
 INCLUDE+=$(LLAMA_IFLAGS)
 CONTROLS+=-D_T_LLAMA_
 ifeq "$(TARGET)" "class_layers"
-# the llama.cpp shim: the llama.cpp / ggml wrappers (mpi_layer_llama.cpp)
-CLASS_SHIM_BASENAMES+=tractor$(TRANSPORTLIBSUFFIX).llama
+# the llama.cpp shim: the llama.cpp stage wrappers (mpi_layer_llama.cpp); the ggml shim: the ggml CPU kernel wrappers
+# (mpi_layer_ggml.cpp), preloaded as well to record the kernels
+CLASS_SHIM_BASENAMES+=tractor$(TRANSPORTLIBSUFFIX).llama tractor$(TRANSPORTLIBSUFFIX).ggml
 endif
 ifeq "$(LLAMA_DEPRECATED)" "on"
 cpp_input+=-D_PARSE_LLAMA_DEPRECATED_
@@ -454,7 +448,7 @@ endif
 # (NVIDIA installers, NVHPC), targets/x86_64-linux/{include,lib} (e.g. Arch's cuda) and include, lib/<multiarch>
 # (Debian/Ubuntu nvidia-cuda-dev + libcupti-dev, CUDA_ROOT=/usr: system directories are not added to -I/-rpath).
 # libcupti has to be the one of the CUDA version the application runs with (found through the rpath set here).
-# Recording is off unless PEAT_TRACTOR_PARSE_CUDA=1.
+# The shim records when it is loaded (no run-time switch).
 CUPTI_PARSE?=auto
 CUPTI_ENABLED=off
 $(if $(filter auto on off,$(CUPTI_PARSE)),,$(error CUPTI_PARSE=$(CUPTI_PARSE) is not one of auto|on|off))
@@ -521,17 +515,6 @@ ifeq "$(MEM_PROFILE)" "HOOKS"
 CONTROLS+=-D_MEM_HOOKS_ -D_MEMPROFILE_STORE_
 CORE_OBJECTS+=t_alloc.o
 endif
-endif
-
-ifeq "$(OMPT)" "on"
-CORE_OBJECTS+=t_ompt.o
-ifeq "$(COMPILER)" "intel"
-OMP+=-qopenmp
-else
-OMP+=-fopenmp
-endif
-#EXTRANAMELIB:=$(EXTRANAMELIB).ompt
-CONTROLS+=-D_T_OMPT_
 endif
 
 ifneq "$(HWCOUNTERS)" "off"
@@ -604,7 +587,7 @@ endif
 
 ifdef IS_CORE
 $(CORE_LIB): $(CORE_OBJECTS)
-	$(CXX) -o $@ $(DEBUG) $(OPT) $(OMP) $(LDOPTMT) $(SHARED) -Wl,-soname,$(CORE_SONAME) $(CORE_OBJECTS) $(LIBS)
+	$(CXX) -o $@ $(DEBUG) $(OPT) $(LDOPTMT) $(SHARED) -Wl,-soname,$(CORE_SONAME) $(CORE_OBJECTS) $(LIBS)
 endif
 
 # the MPI layer needs the core: linked against a stub that has the core's SONAME only (DT_NEEDED libtractor.core.so.0;
@@ -666,15 +649,22 @@ mpi_layer_cl.o: mpi_layer_cl.cpp
 mpi_layer_ze.o: mpi_layer_ze.cpp
 	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) -DGPUPARSE -DGPUPARSE_ZE -D_T_CLASS_SHIM_ $(GPU_PROBE_FLAGS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) mpi_layer_ze.cpp
 
-# llama.cpp shim: the wrappers find the llama.cpp/ggml functions with dlsym(RTLD_NEXT), no link to llama.cpp
+# llama.cpp and ggml CPU kernel shims: the wrappers find the llama.cpp/ggml functions with dlsym(RTLD_NEXT), no link to
+# llama.cpp
 libtractor$(TRANSPORTLIBSUFFIX).llama.so.$(MAJOR).$(MINOR): mpi_layer_llama.o
 	$(CXX) -o $@ $(DEBUG) $(OPT) $(SHARED) mpi_layer_llama.o -ldl
+
+libtractor$(TRANSPORTLIBSUFFIX).ggml.so.$(MAJOR).$(MINOR): mpi_layer_ggml.o
+	$(CXX) -o $@ $(DEBUG) $(OPT) $(SHARED) mpi_layer_ggml.o -ldl
 
 mpi_layer_llama.cpp: mpi_layer.cpp.in $(FUNCID)
 	./mpi_layer.pl -p $(USE_PRAGMA_WEAK) -e $(PRINT_EXTENDED_STUFF) -m $(MAXMPI) -t $(PCT) -s on -G mpi_layer_llama.cpp -i mpi_func.inc -o mpi_layer_llama.unused
 
-mpi_layer_llama.o: mpi_layer_llama.cpp
-	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) -D_T_LLAMA_ -D_T_CLASS_SHIM_ $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) mpi_layer_llama.cpp
+mpi_layer_ggml.cpp: mpi_layer.cpp.in $(FUNCID)
+	./mpi_layer.pl -p $(USE_PRAGMA_WEAK) -e $(PRINT_EXTENDED_STUFF) -m $(MAXMPI) -t $(PCT) -s on -K mpi_layer_ggml.cpp -i mpi_func.inc -o mpi_layer_ggml.unused
+
+mpi_layer_llama.o mpi_layer_ggml.o: %.o: %.cpp
+	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) -D_T_LLAMA_ -D_T_CLASS_SHIM_ $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) $<
 
 mpi_layer_cuda.o: mpi_layer_cuda.cpp
 	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) -D_T_CUPTI_ -D_T_CLASS_SHIM_ $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) mpi_layer_cuda.cpp
@@ -688,36 +678,36 @@ $(FUNCID): mpi_func.inc ../../common/mpi_func_ids.h
 	../../common/mpi_func_ids.pl -i ../../common/mpi_func_ids.h mpi_func.inc -o mpi_func_ids_through.h mpi_func_names.h mpi_func_ids_trans.h  
 
 mpi_layer.cpp: mpi_layer.cpp.in mpi_layer.cpp.in.end $(FUNCID)
-	./mpi_layer.pl -p $(USE_PRAGMA_WEAK) -e $(PRINT_EXTENDED_STUFF) -m $(MAXMPI) -t $(PCT) -g $(LLAMA_ENABLED) -u $(CUPTI_ENABLED) -s $(mpi_layer_skip_core) -i mpi_func.inc -o mpi_layer.cpp $(transport_func_layers)
+	./mpi_layer.pl -p $(USE_PRAGMA_WEAK) -e $(PRINT_EXTENDED_STUFF) -m $(MAXMPI) -t $(PCT) -s $(mpi_layer_skip_core) -i mpi_func.inc -o mpi_layer.cpp $(transport_func_layers)
 
 # transport_func_layers with "=outfile" makes mpi_layer.cpp's recipe also emit these
 # as a side effect; own recipe (not merged suffix-rule) avoids a -j race where
 # the shim .so link could start before the .o was actually compiled
 mpi_layer_transport_%.o: mpi_layer.cpp
-	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(OMP) $(FPIC) mpi_layer_transport_$*.cpp
+	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) mpi_layer_transport_$*.cpp
 
 $(CORE_OBJECTS) $(MPI_OBJECTS):   $(FUNCID)
 
 $(PTPD): $(MPILAYER_LIB)
-	$(MPICXX) -o $(PTPD) $(INCLUDE) $(CONTROLS) $(OPT) $(OMP) $(LDOPTMT) $(CXXMISC) src-ptpd.cpp t_globals.cpp $(DEBUG) $(PTPD_LIBS)
+	$(MPICXX) -o $(PTPD) $(INCLUDE) $(CONTROLS) $(OPT) $(LDOPTMT) $(CXXMISC) src-ptpd.cpp t_globals.cpp $(DEBUG) $(PTPD_LIBS)
 
 .c.o:
-	$(MPICC) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(DEBUG) $(OPT) $(OMP) $(FPIC) $*.c
-#	$(MPICC) -o $@.s -s $(INCLUDE) $(CONTROLS) $(CMISC) $(DEBUG) $(OPT) $(OMP) $(FPIC) $*.c
+	$(MPICC) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(DEBUG) $(OPT) $(FPIC) $*.c
+#	$(MPICC) -o $@.s -s $(INCLUDE) $(CONTROLS) $(CMISC) $(DEBUG) $(OPT) $(FPIC) $*.c
 
 .cpp.o:
-	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(OMP) $(FPIC) $*.cpp
-#	$(MPICXX) -o $@.pp -E $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(OMP) $(FPIC) $*.cpp
-#	$(MPICXX) -S $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(OMP) $(FPIC) $*.cpp
+	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) $*.cpp
+#	$(MPICXX) -o $@.pp -E $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) $*.cpp
+#	$(MPICXX) -S $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) $*.cpp
 
 .f.o:   
-	$(MPIFC) -o $@ -c $(INCLUDE) $(CONTROLS) $(FMISC) $(DEBUG) $(OPT) $(OMP) $(FPIC) $*.f
+	$(MPIFC) -o $@ -c $(INCLUDE) $(CONTROLS) $(FMISC) $(DEBUG) $(OPT) $(FPIC) $*.f
 
 # mpi_func.inc and mpi_layer.cpp too: they depend on TARGET/PARSE_MPI_INTERNAL/TRANSPORT, which make cannot see
 clean:
 	rm -rf mpi_func_ids_through.h mpi_func_names.h mpi_func_ids_trans.h $(CORE_OBJECTS) $(MPI_OBJECTS) $(CORE_LIB) $(MPILAYER_LIB) core_stub $(PTPD) $(PTPDL) mpi_layer.c  \
         mpi_func.inc mpi_layer.cpp \
         t_transport_layer.h t_transport_layer_const.h t_transport_layer_h.h \
-        $(TRANSPORT_LAYER_SRCS) $(TRANSPORT_LAYER_OBJS) $(TRANSPORT_SHIM_LIBS) t_ompt_shim.o t_acc_shim.o t_cupti_shim.o mpi_layer_cuda.o mpi_layer_cuda.cpp mpi_layer_cuda.unused mpi_layer_llama.o mpi_layer_llama.cpp mpi_layer_llama.unused \
+        $(TRANSPORT_LAYER_SRCS) $(TRANSPORT_LAYER_OBJS) $(TRANSPORT_SHIM_LIBS) t_ompt_shim.o t_acc_shim.o t_cupti_shim.o mpi_layer_cuda.o mpi_layer_cuda.cpp mpi_layer_cuda.unused mpi_layer_llama.o mpi_layer_llama.cpp mpi_layer_llama.unused mpi_layer_ggml.o mpi_layer_ggml.cpp mpi_layer_ggml.unused \
         mpi_layer_cl.o mpi_layer_cl.cpp mpi_layer_ze.o mpi_layer_ze.cpp mpi_layer_gpu.unused $(CLASS_SHIM_LIBS)
 
