@@ -25,6 +25,10 @@
  * Handles cross this interface as 64-bit integers: an MPICH-family handle (an int) zero-extended, an Open MPI handle (a
  * pointer) as it is - the same values the trace has always shown.
  *
+ * The MPI calls of the functions below are tractor's own: the MPI layer records nothing while one of them runs (the
+ * hooks and wrappers an engineering MPI reaches with them, e.g. MPIC_*, included), and nothing before MPI_Init or after
+ * MPI_Finalize; the core has no part in that (mpi_skip_parse is the MPI layer's, t_mpi.cpp).
+ *
  * Rules as for t_shim_state.h: members are only appended, plain C types only, no #ifdef'd members. */
 #ifndef __T_MPI_IFACE_H__
 #define __T_MPI_IFACE_H__
@@ -133,6 +137,8 @@ struct t_mpi {
     const char *ptpd_name;
     /* 1: no hwloc topology in the com file (Intel MPI ships its own hwloc) */
     int skip_topology;
+    /* time spent in the application's MPI calls so far (the MPI layer's counter) */
+    const long long *mpi_time;
 };
 
 /* defined by the MPI layer; NULL without one */

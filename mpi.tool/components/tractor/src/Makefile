@@ -684,12 +684,12 @@ mpi_layer.cpp: mpi_layer.cpp.in mpi_layer.cpp.in.end $(FUNCID)
 # as a side effect; own recipe (not merged suffix-rule) avoids a -j race where
 # the shim .so link could start before the .o was actually compiled
 mpi_layer_transport_%.o: mpi_layer.cpp
-	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) mpi_layer_transport_$*.cpp
+	$(MPICXX) -o $@ -c $(INCLUDE) $(CONTROLS) -D_T_TRANSPORT_SHIM_ $(CMISC) $(CXXMISC) $(DEBUG) $(OPT) $(FPIC) mpi_layer_transport_$*.cpp
 
 $(CORE_OBJECTS) $(MPI_OBJECTS):   $(FUNCID)
 
 $(PTPD): $(MPILAYER_LIB)
-	$(MPICXX) -o $(PTPD) $(INCLUDE) $(CONTROLS) $(OPT) $(LDOPTMT) $(CXXMISC) src-ptpd.cpp t_globals.cpp $(DEBUG) $(PTPD_LIBS)
+	$(MPICXX) -o $(PTPD) $(INCLUDE) $(filter-out -D_T_MPI_LAYER_,$(CONTROLS)) $(OPT) $(LDOPTMT) $(CXXMISC) src-ptpd.cpp t_globals.cpp $(DEBUG) $(PTPD_LIBS)
 
 .c.o:
 	$(MPICC) -o $@ -c $(INCLUDE) $(CONTROLS) $(CMISC) $(DEBUG) $(OPT) $(FPIC) $*.c

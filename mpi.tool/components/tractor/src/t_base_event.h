@@ -36,7 +36,9 @@
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
 extern "C" {
 #endif
+#if !defined(_T_MPI_LAYER_) && !defined(_T_CLASS_SHIM_) && !defined(_T_TRANSPORT_SHIM_) /* the core's through t_shared there (t_shim_state.h) */
 extern int counting_permit;
+#endif
 void t_core_abort(int code); /* tractor's fatal errors: the MPI job, or this process */
 const long defonetimealloc = 1000000;
 

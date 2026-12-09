@@ -38,7 +38,7 @@ $prototype {
     int tid=0;
     msl_extras_counters counters;
     msl_event *t_event=NULL;
-    const bool l_record=(counting_permission[fidc]>0) && !$skip_flag && !tractor_finished;
+    const bool l_record=!T_NO_CORE && !$skip_flag && (counting_permission[fidc]>0) && !tractor_finished; /* no core or inert: first */
 
 T_COUNTERS_DECL
 

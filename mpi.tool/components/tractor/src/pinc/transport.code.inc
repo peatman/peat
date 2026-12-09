@@ -28,7 +28,7 @@ $prototype {
     pid_t tid_in;
     int tid;
     msl_event *f_event;
-    bool l_skip_parse=tractor_finished || !T_TRANSPORT_SHIM_OK || t_transport_reentrant || (T_TRANSPORT_PERMIT==0);
+    bool l_skip_parse=!T_TRANSPORT_SHIM_OK || tractor_finished || t_transport_reentrant || (T_TRANSPORT_PERMIT==0);
     $rtdl // if necessary initialize pointer
     // init_transport_hooks();
     if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {

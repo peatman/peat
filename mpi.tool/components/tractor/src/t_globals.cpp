@@ -28,19 +28,14 @@ PEAT_Clock t_tsc_init = 0;
 long long proc_freq[2] = {0, 0};
 clockid_t default_timer = CLOCK_MONOTONIC_RAW;
 
-/* time spent in the calls of each class and the switches of the classes: the core's, used by the MPI layer and the
-   event-class wrappers (built in or shims) */
+/* time spent in the calls of each class: the core's, used by the event-class shims and (through t_shared) the MPI
+   layer; the time in MPI calls is the MPI layer's own (t_mpi_layer.mpi_time) */
 PEAT_Clock global_tool_overhead = 0;
-PEAT_Clock global_mpi_time = 0;
 PEAT_Clock global_gpu_time = 0;
 PEAT_Clock global_llama_time = 0; /* llama.cpp stages and ggml CPU kernels (llama, ggml shims); nested stages are counted at every level */
 PEAT_Clock global_cuda_time = 0;  /* CUDA records were taken (the CUDA class): tractor::end() writes the trace of a non-MPI process */
-PEAT_Clock global_parallel_app_time = 0;
-PEAT_Clock global_parallel_start = 0;
-PEAT_Clock global_parallel_stop = 0;
 PEAT_Clock global_progress_calls = 0;
 PEAT_Clock global_progress_yields = 0;
-int mpi_skip_parse = 0;
 
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
 }

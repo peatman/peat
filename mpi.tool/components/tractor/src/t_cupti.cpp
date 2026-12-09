@@ -47,10 +47,8 @@
 
 extern "C" {
 #include "t_class_shim.h" /* the core through t_shared: built as libtractor.cuda.so only (TARGET=class_layers) */
-extern int counting_permit;
-extern PEAT_Clock global_gpu_time;
-extern PEAT_Clock global_tool_overhead;
-extern PEAT_Clock global_cuda_time; /* the core's: CUDA records were taken, the trace of a non-MPI process is written */
+/* the core's globals (counting_permit, global_gpu_time, global_tool_overhead, global_cuda_time: CUDA records were taken,
+   the trace of a non-MPI process is written) are reached through t_shared (t_shim_state.h) */
 /* this copy of the CUDA class is not the registered one (another library has it set up): it records nothing, its cuBLAS
    wrappers (generated, mpi_layer.pl) pass the calls through. Hidden: each copy has its own. */
 __attribute__((visibility("hidden"))) bool t_cuda_inert = false;
@@ -490,6 +488,6 @@ static const char *t_cupti_info(void)
 __attribute__((constructor)) static void t_cupti_register(void)
 {
     static const struct t_shim_class t_cuda_class = {"CUDA", t_cupti_init, t_cupti_finalize, t_cupti_info};
-    if (!T_CLASS_CORE_CHECK("CUDA (CUPTI, cuBLAS)", cuda_kernel_name) || !T_CORE_REGISTER_CLASS(&t_cuda_class))
+    if (!T_CLASS_CORE_CHECK("CUDA (CUPTI, cuBLAS)", p_mpi_function_names) || !T_CORE_REGISTER_CLASS(&t_cuda_class))
         t_cuda_inert = true; /* no core, or the other copy records (CUPTI and cuBLAS) */
 }

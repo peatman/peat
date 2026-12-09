@@ -25,18 +25,26 @@ extern "C" {
 #include "mpi_func_ids_through.h"
 
 #ifdef _TRACTOR_COLLECT_STAT_
+#if !defined(_T_MPI_LAYER_) && !defined(_T_CLASS_SHIM_) && !defined(_T_TRANSPORT_SHIM_) /* the core's through t_shared there (t_shim_state.h) */
 extern long long overall_tool_overhead[MPI_MAX_FUNCID_THROUGH];
 extern long long overall_durations[MPI_MAX_FUNCID_THROUGH];
 extern long long overall_entries[MPI_MAX_FUNCID_THROUGH];
+#endif
+#if !defined(_T_CLASS_SHIM_) && !defined(_T_TRANSPORT_SHIM_)
 extern char *mpi_function_names[MPI_MAX_FUNCID_THROUGH];
 #endif
+#endif
 extern int mpi_func_ids_trans[MPI_MAX_FUNCID_THROUGH]; /* through id -> base id */
+#if !defined(_T_MPI_LAYER_) && !defined(_T_CLASS_SHIM_) && !defined(_T_TRANSPORT_SHIM_)
 extern char counting_permission[MPI_MAX_FUNCID_THROUGH];
 extern char counting_permission_pcontrol[MPI_MAX_FUNCID_THROUGH];
 extern char fullstack_permission[MPI_MAX_FUNCID_THROUGH];
+#endif
 /* set once tractor::end() starts: libfabric's own ELF-level destructors (e.g. vrb_fini) can still
    call our fi_* wrappers after tractor's own global object has already been torn down */
+#if !defined(_T_MPI_LAYER_) && !defined(_T_CLASS_SHIM_) && !defined(_T_TRANSPORT_SHIM_)
 extern bool tractor_finished;
+#endif
 
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
 }

@@ -86,9 +86,13 @@ static __inline__ PEAT_Clock rdtsct(pid_t *tid)
 
 #ifdef USE_NANO_TIMER
 
+#if defined(_T_MPI_LAYER_) || defined(_T_CLASS_SHIM_) || defined(_T_TRANSPORT_SHIM_)
+#include "t_shim_state.h" /* the clock is the core's, through t_shared */
+#else
 extern PEAT_Clock t_nano_init;
 
 extern clockid_t default_timer;
+#endif
 
 static __inline__ PEAT_Clock peat_get_nano_sec()
 {

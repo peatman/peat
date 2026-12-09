@@ -123,6 +123,27 @@ struct t_shim_state {
     void (*pc_change_state)(int ctl);
     /* VIRT2PHYS builds: the physical pages (pagemap, kpageflags) of the buffers of a finished MPI record; NULL otherwise */
     void (*virt2phys)(msl_event *event);
+
+    /* --- appended for the MPI layer and the shims: the core's globals their wrappers read and update. They reach
+       them through these pointers, never by symbol (a shim loaded without a core must load and stay inert): under
+       _T_MPI_LAYER_, _T_CLASS_SHIM_ and _T_TRANSPORT_SHIM_ the names below map to them (end of this file) --- */
+    int *p_counting_permit;
+    char *p_counting_permission;          /* [MPI_MAX_FUNCID_THROUGH] */
+    char *p_counting_permission_pcontrol; /* [MPI_MAX_FUNCID_THROUGH] */
+    char *p_fullstack_permission;         /* [MPI_MAX_FUNCID_THROUGH] */
+    long long *p_overall_durations;       /* [MPI_MAX_FUNCID_THROUGH], NULL without _TRACTOR_COLLECT_STAT_ */
+    long long *p_overall_entries;
+    long long *p_overall_tool_overhead;
+    long long *p_global_tool_overhead;
+    long long *p_bytes_allocated;         /* t_malloc / t_free (t_alloc.h) */
+    int *p_t_mpi_rank;
+    long long *p_t_nano_init;             /* the clock (t_time.h) */
+    clockid_t *p_default_timer;
+    long long *p_global_gpu_time;         /* time in the calls of each class */
+    long long *p_global_llama_time;
+    long long *p_global_cuda_time;
+    bool *p_tractor_finished;             /* set once tractor::end() starts */
+    const char *const *p_mpi_function_names; /* [MPI_MAX_FUNCID_THROUGH], the core's table (the shims') */
 };
 
 /* the clock of the timestamps (t_time.h): a shim and the core have to use the same one */
@@ -141,6 +162,33 @@ struct t_shim_class {
 };
 
 extern struct t_shim_state t_shared; /* defined by the core library (tractor.cpp) */
+
+/* The MPI layer and the shims use the core's globals by these names, as the core does; they are the core's through
+   t_shared (the headers that declare them, t_extradef.h, t_base_event.h, t_alloc.h, t_time.h, leave them out there). A
+   shim touches them only once it knows the core is there (T_NO_CORE, t_class_shim.h; T_TRANSPORT_SHIM_OK). */
+#if defined(_T_MPI_LAYER_) || defined(_T_CLASS_SHIM_) || defined(_T_TRANSPORT_SHIM_)
+#define counting_permit (*t_shared.p_counting_permit)
+#define counting_permission (t_shared.p_counting_permission)
+#define counting_permission_pcontrol (t_shared.p_counting_permission_pcontrol)
+#define fullstack_permission (t_shared.p_fullstack_permission)
+#define overall_durations (t_shared.p_overall_durations)
+#define overall_entries (t_shared.p_overall_entries)
+#define overall_tool_overhead (t_shared.p_overall_tool_overhead)
+#define global_tool_overhead (*t_shared.p_global_tool_overhead)
+#define bytes_allocated (*t_shared.p_bytes_allocated)
+#define t_mpi_rank (*t_shared.p_t_mpi_rank)
+#define t_nano_init (*t_shared.p_t_nano_init)
+#define default_timer (*t_shared.p_default_timer)
+#define global_gpu_time (*t_shared.p_global_gpu_time)
+#define global_llama_time (*t_shared.p_global_llama_time)
+#define global_cuda_time (*t_shared.p_global_cuda_time)
+#define tractor_finished (*t_shared.p_tractor_finished)
+#ifndef _T_MPI_LAYER_ /* the MPI layer has a function name table of its own (t_mpi.cpp) */
+#define mpi_function_names (t_shared.p_mpi_function_names)
+#endif
+#endif
+/* bytes of t_shim_state the MPI layer and the shims need: all of it, up to the last of the core's globals */
+#define T_SHIM_STATE_NEED_ALL T_SHIM_STATE_NEED(p_mpi_function_names)
 
 /* bytes of t_shim_state a shim needs: up to and including the member */
 #define T_SHIM_STATE_NEED(member) ((int)(offsetof(struct t_shim_state, member) + sizeof(((struct t_shim_state *)0)->member)))

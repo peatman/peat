@@ -31,12 +31,12 @@ $prototype {
     int tid;
     msl_extras_counters counters;
     msl_event *t_event;
-    bool l_skip_parse=$gpu_inert; /* this copy of the class is not the registered one */
+    bool l_skip_parse=T_NO_CORE || $gpu_inert; /* no core, or this copy of the class is not the registered one: first, before the core's globals */
 
 T_COUNTERS_DECL
 
     $rtdl // if necessary initialize pointer
-    if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
+    if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
         tsc_entry = peat_get_time_tid(&tid_in);
         counting_permit+=2*counting_permission_pcontrol[$funcid_through];
         tid=__msl_get_tid(tid_in);
@@ -49,7 +49,7 @@ T_COUNTERS_ENTRY
         t_event->gpu.num_extra_arguments=$num_extra_params;
         $record_params
         tsc_mpi_entry=peat_get_time();
-    } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))
+    } //if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1))
 #else
     int rv;
 #endif
@@ -58,7 +58,7 @@ T_COUNTERS_ENTRY
 #endif
 #ifndef _TRACTOR_PASSTHROUGH_
     if (level>=0) __msl_leave_call(tid); /* also when the record was discarded */
-    if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
+    if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
         tsc_mpi_exit = peat_get_time();
         stack_unwind(gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
         t_event->func_id = $funcid_through;
@@ -81,7 +81,7 @@ T_COUNTERS_EXIT(counters)
         overall_entries[$funcid_through]++;
         overall_tool_overhead[$funcid_through] += local_tool_overhead;
 #endif
-    } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))
+    } //if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1))
 #endif
     __DEBUG_EPILOG_GPU_LAYER__
     $return

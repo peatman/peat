@@ -163,7 +163,6 @@ int parse_event_mask(char *events, char c_p[MPI_MAX_FUNCID_THROUGH])
 }
 
 int level0 = 0;
-extern int mpi_skip_parse;
 
 tractor::tractor(void)
 {
@@ -174,7 +173,6 @@ tractor::tractor(void)
     stat_template = "tractor_t";
     stat_dir = ".";
     tmp_dir = ".";
-    mpi_skip_parse = 1; // no mpi tracing until MPI_Init or MPI_Init_thread
     print_names = 0;
     t_mpi_rank = -1;
     first_par_tsc = 0;
@@ -1167,14 +1165,12 @@ void tractor::post_mpi_init(void)
     debug_printf("rank %d: msl_post_mpi_init called...\n", t_mpi_rank);
     if (tractor_initialized < 1)
         return;
-    int old_skip_parse =  mpi_skip_parse;
-    mpi_skip_parse = 1;
+    /* the MPI layer does not record its own MPI calls, those of the t_mpi_layer functions */
     if (t_mpi_rank >= 0) {
         t_mpi_layer.post_init(); /* the private world; communicator tracking (unless an internal comm created during PMPI_Init did it) */
         gt_ninfo = new t_nodes_info;
         nodes_info(NULL);
     }
-    mpi_skip_parse = old_skip_parse;
     //  protect writing trace (PEAT_TRACTOR_USE_SIGNALS=1)
     if (t_use_signals)
         install_signals(t_mpi_rank);
@@ -1196,8 +1192,6 @@ void tractor::pre_finalize(int abort)
 #endif
     if (t_mpi_rank < 0)
         single_process_nodes_info();
-    int old_skip_parse =  mpi_skip_parse;
-    mpi_skip_parse = 1;
     if (t_mpi_rank >= 0 && abort == 0) {
         nodes_info(gt_ninfo);
         t_mpi_layer.bind_comms();
@@ -1210,7 +1204,6 @@ void tractor::pre_finalize(int abort)
         t_mpi_layer.release(); /* the private world, the node groups, the world group of the communicator tracking */
         node_groups = false;
     }
-    mpi_skip_parse = old_skip_parse;
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
@@ -1302,11 +1295,7 @@ void tractor::ptpd_init(void)
         ptpd_argv[4] = NULL;
         int r_size_master = size_master + ((int)(ptpd_timenode != NULL));
         debug_printf("Rank 0: MPI_Comm_spawn (%d %s %s %s %s) is being executed.\n", r_size_master, ptpd_execfile, ptpd_ui, ptpd_fn, gz_mode);
-        int old_skip_parse =  mpi_skip_parse;
-        mpi_skip_parse = 1;
-
         ptpd_started = t_mpi_layer.ptpd_start(ptpd_execfile, ptpd_argv, r_size_master, ptpd_nodefile); /* spawned, told to start */
-        mpi_skip_parse = old_skip_parse;
         if (ptpd_argv)
             t_free(ptpd_argv, 6 * sizeof(char *));
 
@@ -1341,10 +1330,13 @@ void tractor::ptpd_finalize(void)
 
 #endif
 extern PEAT_Clock global_tool_overhead;
-extern PEAT_Clock global_mpi_time;
 extern PEAT_Clock global_llama_time;
 extern PEAT_Clock global_gpu_time;
-extern PEAT_Clock global_parallel_app_time;
+/* the time in the application's MPI calls: the MPI layer's counter, 0 without an MPI layer */
+static PEAT_Clock t_global_mpi_time(void)
+{
+    return &t_mpi_layer != NULL ? *t_mpi_layer.mpi_time : 0;
+}
 extern PEAT_Clock global_progress_calls;
 extern PEAT_Clock global_progress_yields;
 
@@ -1443,7 +1435,7 @@ void tractor::end(void)
     /* in case LD_PRELOAD was used with 'wrong' app (like mpiexec.hydra etc); a non-MPI llama.cpp process
        has no MPI time but its pipeline stages */
     bool non_mpi_records = global_llama_time > 0 || global_cuda_time > 0 || t_class_records;
-    if (global_mpi_time > 0 || non_mpi_records)
+    if (t_global_mpi_time() > 0 || non_mpi_records)
         write_trace();
     if (gt_ninfo)
         delete gt_ninfo;
@@ -1463,7 +1455,7 @@ void tractor::end(void)
     PEAT_Clock mpi_init_time = overall_durations[MPI_INIT_ID_THROUGH] + overall_durations[MPI_INIT_THREAD_ID_THROUGH] + overall_durations[MPI_FINALIZE_ID_THROUGH];
     PEAT_Clock total_app_time_correted = (last_tsc - first_tsc) - overall_tool_overhead[MPI_INIT_ID_THROUGH] - overall_tool_overhead[MPI_INIT_THREAD_ID_THROUGH] - overall_tool_overhead[MPI_FINALIZE_ID_THROUGH];
     p2dratio = ((double)(((last_par_tsc - first_par_tsc) + mpi_init_time) * 100.0)) / ((double)(total_app_time_correted));
-    m2pratio = ((double)(global_mpi_time * 100.0)) / ((double)(last_par_tsc - first_par_tsc) + mpi_init_time);
+    m2pratio = ((double)(t_global_mpi_time() * 100.0)) / ((double)(last_par_tsc - first_par_tsc) + mpi_init_time);
     t2pratio = ((double)(global_tool_overhead * 100.0)) / ((double)(last_par_tsc - first_par_tsc));
     g2pratio = ((double)(global_gpu_time * 100.0)) / ((double)(last_par_tsc - first_par_tsc));
     if (fps_com) {
@@ -1479,7 +1471,7 @@ void tractor::end(void)
 
         gzprintf(fps_com, "%d:MPI Time: %lld(%.2lf%).\n",
                  PEAT_RT_Remark,
-                 global_mpi_time, m2pratio);
+                 t_global_mpi_time(), m2pratio);
 
         gzprintf(fps_com, "%d:Internal Tool overhead: %lld(%.2lf%).\n",
                  PEAT_RT_Remark,
@@ -1496,14 +1488,14 @@ void tractor::end(void)
                  PEAT_RT_Remark,
                  ((PEAT_Clock)((last_par_tsc - first_par_tsc))) + mpi_init_time, p2dratio,
                  PEAT_RT_Remark,
-                 global_mpi_time, m2pratio,
+                 t_global_mpi_time(), m2pratio,
                  PEAT_RT_Remark,
                  global_gpu_time, g2pratio,
                  PEAT_RT_Remark,
                  global_tool_overhead, t2pratio,
                  PEAT_RT_Remark,
                  init_tool_overhead);
-        gzprintf(fps_com, "%d:%lld:%.2lf%", PEAT_RT_MPI_Time, global_mpi_time, m2pratio);
+        gzprintf(fps_com, "%d:%lld:%.2lf%", PEAT_RT_MPI_Time, t_global_mpi_time(), m2pratio);
 #endif
     }
 
@@ -1562,7 +1554,7 @@ void tractor::get_rank_time(PEAT_Clock *start, PEAT_Clock *start_parallel, PEAT_
     *end = last_tsc;
     *end_parallel = last_par_tsc;
     *overall_tool_overhead = global_tool_overhead;
-    *overall_MPI = global_mpi_time;
+    *overall_MPI = t_global_mpi_time();
     *overall_GPU = global_gpu_time;
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
@@ -2980,7 +2972,7 @@ void tractor::write_stat_com_file(void)
             double fratio = ((double)(overall_durations[f] * 100.0)) / ((double)(last_par_tsc - first_par_tsc));
 
             if (f >= MPI_P2P_TRANSFER_START_THROUGH && f <= MPI_END_LOCAL_GROUP_THROUGH) {
-                double fratio_mpi = ((double)(overall_durations[f] * 100.0)) / ((double)(global_mpi_time));
+                double fratio_mpi = ((double)(overall_durations[f] * 100.0)) / ((double)(t_global_mpi_time()));
                 gzprintf(fps_com, "%d:%34s|\t%19lld|\t%19lld(%06.2f%)(%06.2f%)|\t%18lld(%07.2f%)|\n", PEAT_RT_Remark, mpi_function_names[f], overall_entries[f], overall_durations[f], fratio, fratio_mpi, overall_tool_overhead[f], ratio);
             } else {
                 /* llama.cpp stages are nested in each other: no common base to relate them to */
@@ -3690,6 +3682,30 @@ struct t_shim_state t_shared = {
 #else
     NULL,
 #endif
+    /* the globals the MPI layer reaches through t_shared */
+    &counting_permit,
+    counting_permission,
+    counting_permission_pcontrol,
+    fullstack_permission,
+#ifdef _TRACTOR_COLLECT_STAT_
+    overall_durations,
+    overall_entries,
+    overall_tool_overhead,
+#else
+    NULL,
+    NULL,
+    NULL,
+#endif
+    &global_tool_overhead,
+    &bytes_allocated,
+    &t_mpi_rank,
+    &t_nano_init,
+    &default_timer,
+    &global_gpu_time,
+    &global_llama_time,
+    &global_cuda_time,
+    &tractor_finished,
+    mpi_function_names,
 };
 extern "C" int t_addr_in_fortran_lib(const void *addr)
 {

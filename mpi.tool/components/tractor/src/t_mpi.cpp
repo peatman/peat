@@ -61,6 +61,19 @@ static inline typename std::enable_if<!std::is_pointer<T>::value, T>::type t_fro
 extern "C" {
 #endif
 
+/* 1: the MPI calls reaching the wrappers are not recorded - before MPI_Init, after MPI_Finalize/MPI_Abort (set by
+   them, mpi_layer.cpp.in) and while the core makes its own MPI calls through this table (t_own_mpi_calls) */
+int mpi_skip_parse = 1;
+/* time spent in the MPI calls of the application (the wrappers add to it), for the core's report: t_mpi_layer.mpi_time */
+PEAT_Clock global_mpi_time = 0;
+/* a table function the core calls: its MPI calls are tractor's own, so the hooks and wrappers an engineering MPI reaches
+   with them (MPIC_*, internal communicators) record nothing meanwhile */
+struct t_own_mpi_calls {
+    int old;
+    t_own_mpi_calls() : old(mpi_skip_parse) { mpi_skip_parse = 1; }
+    ~t_own_mpi_calls() { mpi_skip_parse = old; }
+};
+
 MPI_Comm t_mpi_comm_world = MPI_COMM_NULL;
 struct t_local_comms *t_local_comms_p = NULL;
 static t_global_comms *t_global_comms_p = NULL;
@@ -129,15 +142,18 @@ static void t_mpi_setup(void)
 }
 static void t_mpi_post_init(void)
 {
+    t_own_mpi_calls own;
     PMPI_Comm_dup(MPI_COMM_WORLD, &t_mpi_comm_world);
     t_local_comms_p->init(); /* no-op if already done by an internal comm created during PMPI_Init */
 }
 static void t_mpi_bind_comms(void)
 {
+    t_own_mpi_calls own;
     t_global_comms_p->bind_local_comms();
 }
 static void t_mpi_release(void)
 {
+    t_own_mpi_calls own;
     PMPI_Comm_free(&t_mpi_comm_world);
     if (grp_smp != MPI_GROUP_NULL)
         PMPI_Group_free(&grp_smp);
@@ -160,6 +176,7 @@ static void t_mpi_end(void)
 }
 static void t_mpi_abort(int code)
 {
+    t_own_mpi_calls own;
     PMPI_Abort(MPI_COMM_WORLD, code);
 }
 
@@ -191,6 +208,7 @@ static MPI_Datatype t_type(int type)
 }
 static int t_mpi_group_rank(int group)
 {
+    t_own_mpi_calls own;
     int rank = -1;
     MPI_Comm comm = t_group_comm(group);
     if (comm != MPI_COMM_NULL)
@@ -199,6 +217,7 @@ static int t_mpi_group_rank(int group)
 }
 static int t_mpi_group_size(int group)
 {
+    t_own_mpi_calls own;
     int size = -1;
     MPI_Comm comm = t_group_comm(group);
     if (comm != MPI_COMM_NULL)
@@ -207,30 +226,37 @@ static int t_mpi_group_size(int group)
 }
 static void t_mpi_barrier(int group)
 {
+    t_own_mpi_calls own;
     PMPI_Barrier(t_group_comm(group));
 }
 static void t_mpi_gather(int group, const void *send, int count, int type, void *recv, int root)
 {
+    t_own_mpi_calls own;
     PMPI_Gather(send, count, t_type(type), recv, count, t_type(type), root, t_group_comm(group));
 }
 static void t_mpi_gatherv(int group, const void *send, int count, int type, void *recv, const int *counts, const int *displs, int root)
 {
+    t_own_mpi_calls own;
     PMPI_Gatherv(send, count, t_type(type), recv, counts, displs, t_type(type), root, t_group_comm(group));
 }
 static void t_mpi_allgather(int group, const void *send, int count, int type, void *recv)
 {
+    t_own_mpi_calls own;
     PMPI_Allgather(send, count, t_type(type), recv, count, t_type(type), t_group_comm(group));
 }
 static void t_mpi_reduce(int group, const void *send, void *recv, int count, int type, int op, int root)
 {
+    t_own_mpi_calls own;
     PMPI_Reduce(send, recv, count, t_type(type), op == T_MPI_MIN ? MPI_MIN : MPI_MAX, root, t_group_comm(group));
 }
 static void t_mpi_allreduce(int group, const void *send, void *recv, int count, int type, int op)
 {
+    t_own_mpi_calls own;
     PMPI_Allreduce(send, recv, count, t_type(type), op == T_MPI_MIN ? MPI_MIN : MPI_MAX, t_group_comm(group));
 }
 static void t_mpi_create_group(int group, int count, const int *world_ranks)
 {
+    t_own_mpi_calls own;
     if (grp_world == MPI_GROUP_NULL)
         PMPI_Comm_group(t_mpi_comm_world, &grp_world);
     MPI_Group *grp = group == T_MPI_SMP ? &grp_smp : &grp_master;
@@ -240,6 +266,7 @@ static void t_mpi_create_group(int group, int count, const int *world_ranks)
 }
 static void t_mpi_translate_ranks(int group, int count, int *world_ranks)
 {
+    t_own_mpi_calls own;
     int ranks[count > 0 ? count : 1];
     for (int i = 0; i < count; i++)
         ranks[i] = i;
@@ -254,6 +281,7 @@ static MPI_Comm ptpd_comm = MPI_COMM_NULL;
 
 static int t_mpi_ptpd_start(const char *exec, char **argv, int nprocs, const char *hostfile)
 {
+    t_own_mpi_calls own;
     MPI_Info ptpd_info;
     int *ptpd_errcodes = (int *)t_malloc((nprocs + 2) * sizeof(int), 128);
     PMPI_Info_create(&ptpd_info);
@@ -270,6 +298,7 @@ static int t_mpi_ptpd_start(const char *exec, char **argv, int nprocs, const cha
 }
 static void t_mpi_ptpd_stop(void)
 {
+    t_own_mpi_calls own;
     if (ptpd_comm == MPI_COMM_NULL)
         return;
     MPI_Status Sstop;
@@ -559,6 +588,7 @@ const struct t_mpi t_mpi_layer = {
 #else
     0,
 #endif
+    &global_mpi_time,
 };
 
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)

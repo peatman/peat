@@ -1202,7 +1202,7 @@ sub gpu_section {
   print "__attribute__((visibility(\"hidden\"))) bool t_cl_inert = false;\n" if $parse_gpu_cl;
   print "__attribute__((visibility(\"hidden\"))) bool t_ze_inert = false;\n" if $parse_gpu_ze;
   print "__attribute__((constructor)) static void t_gpu_register(void)\n{\n";
-  print "    const bool core_ok = t_shim_state_check(&t_shared, T_SHIM_STATE_NEED(write_record), \"OpenCL/LevelZero\");\n";
+  print "    const bool core_ok = t_shim_state_check(&t_shared, T_SHIM_STATE_NEED_ALL, \"OpenCL/LevelZero\");\n";
   if ($parse_gpu_cl) {
     print "    static const struct t_shim_class t_cl_class = {\"OpenCL\", NULL, NULL, NULL};\n";
     print "    if (!core_ok || !t_shared.register_class(&t_cl_class))\n        t_cl_inert = true; /* no core, or another copy records */\n";
@@ -1246,7 +1246,7 @@ sub gpu_shim_file {
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  print "extern int counting_permit;\nextern PEAT_Clock global_gpu_time;\nextern PEAT_Clock global_tool_overhead;\n";
+  # the core's globals (counting_permit, global_gpu_time, ...) are t_shared's (t_shim_state.h, -D_T_CLASS_SHIM_)
   my $count=gpu_section();
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   select($old);
@@ -1279,7 +1279,7 @@ __attribute__((visibility("hidden"))) bool $inert = false;
 __attribute__((constructor)) static void ${inert}_register(void)
 {
     static const struct t_shim_class t_class = {"$class", NULL, NULL, NULL};
-    if (!t_shim_state_check(&t_shared, T_SHIM_STATE_NEED(register_class), "$check") || !t_shared.register_class(&t_class))
+    if (!t_shim_state_check(&t_shared, T_SHIM_STATE_NEED_ALL, "$check") || !t_shared.register_class(&t_class))
         $inert = true; /* no core, or another copy records */
 }
 EOC
@@ -1323,7 +1323,7 @@ sub llama_shim_file {
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  print "extern int counting_permit;\nextern PEAT_Clock global_llama_time;\nextern PEAT_Clock global_tool_overhead;\n";
+  # the core's globals (counting_permit, global_llama_time, ...) are t_shared's (t_shim_state.h, -D_T_CLASS_SHIM_)
   my $count=llama_section($which);
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   ($parse_llama,$parse_ggml)=(0,0);
@@ -1345,7 +1345,7 @@ sub cuda_shim_file {
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  print "extern int counting_permit;\nextern PEAT_Clock global_llama_time;\nextern PEAT_Clock global_tool_overhead;\n";
+  # the core's globals are t_shared's (t_shim_state.h, -D_T_CLASS_SHIM_)
   my $count=cuda_section();
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   select($old);
@@ -1491,7 +1491,7 @@ foreach my $transport_layer_spec(@transport_layers) {
       print "#include \"mpi.h\"\n#include \"mpi_func_ids.h\"\n#include \"tractor.h\"\n";
       print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
       print "#include \"t_extradef.h\"\n";
-      print "extern long long global_tool_overhead;\n";
+      # the core's globals are t_shared's (t_shim_state.h, -D_T_TRANSPORT_SHIM_)
       $linecount+=parse_file_transport($mpifuncs,$transport_layer,1);
       print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
       select(OUT);

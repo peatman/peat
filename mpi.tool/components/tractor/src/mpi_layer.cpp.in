@@ -37,10 +37,11 @@ extern "C" {
 #define BITS_IN_INT (sizeof(int) * 8)
 #endif
 
-/* the core's (t_globals.cpp) */
-extern PEAT_Clock global_tool_overhead, global_mpi_time, global_gpu_time, global_llama_time, global_cuda_time;
-extern PEAT_Clock global_parallel_app_time, global_parallel_start, global_parallel_stop, global_progress_calls, global_progress_yields;
+/* the MPI layer's own (t_mpi.cpp); the core's globals are reached through t_shared (t_shim_state.h) */
+extern PEAT_Clock global_mpi_time;
 extern int mpi_skip_parse;
+/* MPI_Init/MPI_Init_thread .. MPI_Finalize/MPI_Abort */
+static PEAT_Clock global_parallel_app_time = 0, global_parallel_start = 0, global_parallel_stop = 0;
 
 static MPI_Comm last_coll_comm = MPI_COMM_WORLD;
 

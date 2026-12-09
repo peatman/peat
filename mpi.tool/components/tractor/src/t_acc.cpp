@@ -35,7 +35,7 @@ extern "C" {
 /* on first use: t_acc_autoload is a constructor, its order to the static initializers of this file is not fixed */
 static bool t_acc_core_ok()
 {
-    static const bool ok = T_CLASS_CORE_CHECK("OpenACC", parse_openacc);
+    static const bool ok = T_CLASS_CORE_CHECK("OpenACC", p_mpi_function_names);
     return ok;
 }
 
@@ -188,7 +188,6 @@ static msl_event *record_acc_event(short func1, const long long *params)
     return t_event;
 }
 
-extern PEAT_Clock global_gpu_time;
 
 // only the events that do not contain other ones count into the GPU time, otherwise it would be counted twice
 static void count_acc_event(msl_event *event, const t_acc_event_desc *desc)

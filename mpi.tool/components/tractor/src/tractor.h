@@ -249,7 +249,7 @@ struct tractor : t_base_event {
     void init_extra(const int tid);
     void finalize_extra(const int tid);
     void nodes_info(t_nodes_info *ninfo);
-    void get_rank_time(PEAT_Clock *start, PEAT_Clock *start_parallel, PEAT_Clock *end_parallel, PEAT_Clock *end, PEAT_Clock *overall_tool_overhead, PEAT_Clock *overall_MPI, PEAT_Clock *overall_GPU);
+    void get_rank_time(PEAT_Clock *start, PEAT_Clock *start_parallel, PEAT_Clock *end_parallel, PEAT_Clock *end, PEAT_Clock *all_tool_overhead, PEAT_Clock *overall_MPI, PEAT_Clock *overall_GPU);
     int t_check_chain(pid_t tid, int level);
 
     void write_trace(void);
@@ -262,7 +262,7 @@ struct tractor : t_base_event {
     void write_com_file(const num_processed_events &num_of_events, /* user_region_store &user_region_store,*/ const PEAT_Clock time_symbols_search);
     void write_stat_com_file(void);
     void print_address_map(const PEAT_Record_Type line_prefix);
-    void print_function_report(const PEAT_Record_Type line_prefix, const PEAT_Clock app_start, const PEAT_Clock app_end, const PEAT_Clock overall_tool_overhead, const PEAT_Clock overall_MPI, const PEAT_Clock overall_GPU);
+    void print_function_report(const PEAT_Record_Type line_prefix, const PEAT_Clock app_start, const PEAT_Clock app_end, const PEAT_Clock all_tool_overhead, const PEAT_Clock overall_MPI, const PEAT_Clock overall_GPU);
     void print_modules(const PEAT_Record_Type line_prefix);
     void write_app_file(t_nodes_info *ninfo);
     void map_file_parse(void);
@@ -289,7 +289,7 @@ extern tractor t_info;
 /* shim side: the core is loaded, fits the shim (t_shim_state_check) and takes transport records (TRANSPORT=on) */
 static inline bool t_transport_shim_check(const struct t_shim_state *state, const char *shim)
 {
-    if (!t_shim_state_check(state, T_SHIM_STATE_NEED(transport_reuse_event), shim))
+    if (!t_shim_state_check(state, T_SHIM_STATE_NEED_ALL, shim))
         return false;
     if (!state->transport_allocate_event || !state->transport_reuse_event || !state->get_tid) {
         fprintf(stderr, "tractor: %s transport shim disabled - the preloaded tractor library was built without transport support (TRANSPORT=on)\n", shim);

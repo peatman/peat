@@ -1215,7 +1215,7 @@ elseif(TRACTOR_TARGET STREQUAL "transport_layers")
               -I${VERBSPATH}/include $<$<BOOL:${TRACTOR_PSM2_INCLUDE_DIR}>:-I${TRACTOR_PSM2_INCLUDE_DIR}>
               -I${CMAKE_CURRENT_SOURCE_DIR}/../../contrib/psm3/include
               $<$<BOOL:${TRACTOR_UCX_INCLUDE_DIR}>:-I${TRACTOR_UCX_INCLUDE_DIR}> $<$<BOOL:${TRACTOR_OFI_INCLUDE_DIR}>:-I${TRACTOR_OFI_INCLUDE_DIR}>
-              ${_tractor_defs} -D_TRANSPORT_PROFILE_ ${TRACTOR_CXX_MISC} ${TRACTOR_OPT} -fPIC ${_src}
+              ${_tractor_defs} -D_TRANSPORT_PROFILE_ -D_T_TRANSPORT_SHIM_ ${TRACTOR_CXX_MISC} ${TRACTOR_OPT} -fPIC ${_src}
       DEPENDS ${_src}
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
       COMMENT "tractor(transport_layers): compiling ${_layer} shim"
@@ -1309,7 +1309,10 @@ else()
     add_executable(ptpd src-ptpd.cpp t_globals.cpp)
     add_dependencies(ptpd tractor_codegen)
     set_target_properties(ptpd PROPERTIES OUTPUT_NAME "ptpd${TRACTOR_BIN_SUFFIX}")
-    target_compile_definitions(ptpd PRIVATE ${TRACTOR_CONTROLS})
+    # a program of its own with the core's globals (t_globals.cpp), not a part of the MPI layer
+    set(_ptpd_controls ${TRACTOR_CONTROLS})
+    list(REMOVE_ITEM _ptpd_controls _T_MPI_LAYER_)
+    target_compile_definitions(ptpd PRIVATE ${_ptpd_controls})
     target_compile_options(ptpd PRIVATE ${TRACTOR_OPT} ${TRACTOR_CXX_MISC})
     target_include_directories(ptpd PRIVATE . ${_common_dir})
     target_link_libraries(ptpd PRIVATE ZLIB::ZLIB)

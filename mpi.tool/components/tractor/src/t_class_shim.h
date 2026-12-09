@@ -73,5 +73,8 @@ extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a cor
 /* the core is loaded and has t_shared up to the last member the class uses; checked once at load, a class records
    nothing otherwise */
 #define T_CLASS_CORE_CHECK(name, last_member) t_shim_state_check(&t_shared, T_SHIM_STATE_NEED(last_member), name)
+/* no core library is loaded (t_shared is a weak reference): a generated wrapper checks it before it touches any of the
+   core's globals (they are t_shared's, t_shim_state.h), so a shim preloaded alone only passes the calls through */
+#define T_NO_CORE (&t_shared == NULL)
 
 #endif /* __T_CLASS_SHIM_H__ */

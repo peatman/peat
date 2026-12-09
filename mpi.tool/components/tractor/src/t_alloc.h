@@ -28,8 +28,10 @@ extern "C" {
 #endif
 
 extern long onetimealloc;
+#if !defined(_T_MPI_LAYER_) && !defined(_T_CLASS_SHIM_) && !defined(_T_TRANSPORT_SHIM_) /* the core's through t_shared there (t_shim_state.h, via t_defines.h) */
 extern int t_mpi_rank;
 extern long long bytes_allocated;
+#endif
 const char bad_alloc_err[] = "Memory Allocation Error\n";
 #if 1 // ndef OPEN_MPI
 
