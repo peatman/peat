@@ -560,8 +560,10 @@ void elf_symbols::process_DWARF_line_info(const FILE *fileptr, const void *secti
             }
             // Only Special opcodes, DW_LNS_copy and DW_LNE_end_sequence adds a row to the DWARF address/line matrix.
             if (is_the_line_info_added && stm_regs.stm_address) {
-                DWARF_lines_addresses &obj_source_line = object.obj_sources[stm_regs.stm_address];
-                obj_source_line.address = stm_regs.stm_address;
+                // line table addresses are object-relative, as st_value in process_sym_tab: relocate them by the load base
+                const PEAT_Addr line_address = reinterpret_cast<PEAT_Addr>(reinterpret_cast<unsigned long>(object.obj_addr_base) + reinterpret_cast<unsigned long>(stm_regs.stm_address));
+                DWARF_lines_addresses &obj_source_line = object.obj_sources[line_address];
+                obj_source_line.address = line_address;
                 obj_source_line.source_line = stm_regs.stm_line;
                 std::map<int, DWARF_line_info>::const_iterator file_it = debug_line_file_table.find(stm_regs.stm_file);
                 if (debug_line_file_table.end() == file_it) {

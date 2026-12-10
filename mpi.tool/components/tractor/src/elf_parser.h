@@ -64,13 +64,10 @@ struct elf_symbols {
         line_number = 0;
         // provide next source line for the address. TODO need to provide previous one if source the same
 
-        std::map<PEAT_Addr, DWARF_lines_addresses>::const_iterator src_ptr = object.obj_sources.lower_bound(address); // return last if nothing found
-        if (src_ptr != object.obj_sources.end()) {
-            if (src_ptr != object.obj_sources.begin()) {
-                --src_ptr;
-            }
-        }
-        if (object.obj_sources.end() != src_ptr) {
+        // the row of the address: the last one starting at or below it
+        std::map<PEAT_Addr, DWARF_lines_addresses>::const_iterator src_ptr = object.obj_sources.upper_bound(address);
+        if (object.obj_sources.begin() != src_ptr) {
+            --src_ptr;
             const DWARF_lines_addresses &src_store = src_ptr->second;
             line_number = src_store.source_line;
             source_name = *src_store.source_file; // TODO dangerous operation. Pointer might be better. if(0 != ptr) {
