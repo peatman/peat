@@ -554,7 +554,7 @@ override MPICXX:=$(CXX)
 override MPICC:=$(CC)
 endif
 
-CMISC+=-D_TRACTOR_LIB_SUFFIX_=\"$(LIBSUFFIX)\" -D_TRACTOR_BIN_SUFFIX_=\"$(BINSUFFIX)\"   -D_TRACTOR_ZERO_ON_ALLOCATE_ #-D_TRACTOR_PASSTHROUGH_
+CMISC+=-D_TRACTOR_LIB_SUFFIX_=\"$(LIBSUFFIX)\" -D_TRACTOR_BIN_SUFFIX_=\"$(BINSUFFIX)\"   #-D_TRACTOR_ZERO_ON_ALLOCATE_ -D_TRACTOR_PASSTHROUGH_
 
 ifeq "$(TARGET)" "transport_layers"
 # standalone: only the transport shims, no core lib/ptpd built here
