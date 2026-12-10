@@ -259,6 +259,7 @@ T_COUNTERS_EXIT_TO(counters);
 #if 1
     local_tool_overhead = tsc_mpi_entry - tsc_entry + tsc_exit - tsc_mpi_exit;
     global_parallel_app_time = global_parallel_stop - global_parallel_start;
+    global_mpi_time += tsc_mpi_exit - tsc_mpi_entry;
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
     overall_durations[fidc] += tsc_mpi_exit - tsc_mpi_entry;
     overall_entries[fidc]++;
@@ -336,6 +337,7 @@ T_COUNTERS_EXIT_TO(counters);
 #if 1
     local_tool_overhead = tsc_mpi_entry - tsc_entry + tsc_exit - tsc_mpi_exit;
     global_parallel_app_time = global_parallel_stop - global_parallel_start;
+    global_mpi_time += tsc_mpi_exit - tsc_mpi_entry;
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
     overall_durations[fidc] += tsc_mpi_exit - tsc_mpi_entry;
     overall_entries[fidc]++;

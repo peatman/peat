@@ -77,7 +77,7 @@ esac
 # the preload of each run: a class records when its shim is loaded
 join_libs() { local IFS=: ; echo "$*"; }
 llama_file=$(lib_with llama_process)
-ggml_file=$(lib_with t_shim_ggml_cpu)
+ggml_file=$(lib_with ggml_graph_compute) # its wrapper: libtractor.ggml.so
 if [ -z "$ggml_file" ] ; then
     f=$(dirname "$llama_file")/$(basename "$llama_file" | sed 's/\.llama\.so/.ggml.so/')
     [ -f "$f" ] && ggml_file=$f
@@ -103,6 +103,10 @@ export PEAT_TRACTOR_STORE_MAP=1
 export PEAT_TRACTOR_WRITE_TRACE=1
 export PEAT_TRACTOR_PRINT_FUNC_NAMES=1
 export PEAT_TRACTOR_TMP_DIR=$work/tmp
+# the llama.cpp stages, the ggml CPU kernels (a record per worker thread) and the CUDA stream lanes need more threads and
+# nesting levels than the defaults
+export PEAT_TRACTOR_MAX_THREADS=${PEAT_TRACTOR_MAX_THREADS:-$(( $(nproc) + 24 ))}
+export PEAT_TRACTOR_MAX_NESTING_LEVELS=${PEAT_TRACTOR_MAX_NESTING_LEVELS:-8}
 mkdir -p "$PEAT_TRACTOR_TMP_DIR"
 
 # reference: no tractor

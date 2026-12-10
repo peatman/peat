@@ -49,8 +49,7 @@ extern "C" {
 #ifdef _TRACTOR_DIAG_
 FILE *debug_fp;
 #endif
-extern PEAT_Clock global_cuda_time; /* CUDA records were taken (the CUDA shim) */
-static int t_class_records = 0;     /* an event class (OMPT, OpenACC, OpenCL, ...) took records, see t_shim_allocate_event */
+static int t_class_records = 0; /* an event class (OMPT, OpenACC, OpenCL, ...) took records, see t_shim_allocate_event */
 
 int gettimeofday_counter = 0;
 int clock_gettime_counter = 0;
@@ -76,6 +75,9 @@ static void t_shim_sync(const tractor *t); /* copies what the shims read of the 
 static void t_shim_finalize_classes(void); /* the finalize hooks of the registered classes */
 static void t_shim_init_classes(void);     /* the core is set up: the init hooks of the registered classes */
 static void t_shim_class_names(std::ostringstream &m);
+static const char *t_shim_function_group(int f);                  /* the time group of the class of a function */
+static long long t_shim_group_time(const char *group);            /* the time of the classes of a group */
+static void t_shim_write_group_times(gzFile out, double parallel); /* the "<group> Time" lines of the summary */
 long onetimealloc;
 int t_mpi_rank = -1;
 long long bytes_allocated;
@@ -726,37 +728,6 @@ void tractor::parse_env_vars(void)
         calls_limit = 0;
     }
 
-    /* An event class records when its shim is loaded: there are no run-time switches of the classes. Three of them need
-       more threads or nesting levels than the defaults, which would abort the run; the shims mark themselves
-       (t_shim_llama, t_shim_ggml_cpu, t_shim_cuda) and the preloaded ones are all loaded by now. Raise the defaults,
-       not explicit settings. */
-    const bool ggml_cpu_shim = dlsym(RTLD_DEFAULT, "t_shim_ggml_cpu") != NULL;
-    const bool cuda_shim = dlsym(RTLD_DEFAULT, "t_shim_cuda") != NULL;
-    const bool llama_shim = dlsym(RTLD_DEFAULT, "t_shim_llama") != NULL;
-    if (llama_shim) {
-        /* the llama.cpp stages nest five levels deep on their own (llama_opt_epoch > ggml_backend_sched_graph_compute >
-           ggml_backend_sched_graph_compute_async > ggml_backend_tensor_get_async > ggml_backend_tensor_get) */
-        if (__msl_getenv("PEAT_TRACTOR_MAX_NESTING_LEVELS") == NULL)
-            t_max_nesting_levels = t_max(t_max_nesting_levels, 8);
-    }
-    if (ggml_cpu_shim) {
-        /* the CPU kernels are called by every worker thread of the ggml CPU backend (one per core by default) and nest
-           five levels deep on the main thread (llama_process > ggml_backend_sched_graph_compute_async > ggml_graph_compute
-           > ggml_compute_forward_<op> > ggml_barrier) */
-        if (__msl_getenv("PEAT_TRACTOR_MAX_THREADS") == NULL)
-            t_max_threads = t_max(t_max_threads, (int)sysconf(_SC_NPROCESSORS_ONLN) + 8);
-        if (__msl_getenv("PEAT_TRACTOR_MAX_NESTING_LEVELS") == NULL)
-            t_max_nesting_levels = t_max(t_max_nesting_levels, 8);
-    }
-    if (cuda_shim) {
-        /* every CUDA stream's GPU records take a thread of their own (t_cupti.cpp lanes), and the CUDA calls nest one level
-           under the llama.cpp stages (llama_sampler_sample > llama_get_logits_ith > ggml_backend_sched_synchronize >
-           cudaStreamSynchronize) */
-        if (__msl_getenv("PEAT_TRACTOR_MAX_THREADS") == NULL)
-            t_max_threads = t_max(t_max_threads, (int)sysconf(_SC_NPROCESSORS_ONLN) + 24);
-        if (__msl_getenv("PEAT_TRACTOR_MAX_NESTING_LEVELS") == NULL)
-            t_max_nesting_levels = t_max(t_max_nesting_levels, 8);
-    }
     write_on_finalize = is_true(__msl_getenv("PEAT_TRACTOR_WRITE_ON_FINALIZE"), write_on_finalize);
 
     temp = __msl_getenv("PEAT_TRACTOR_COMPRESS_EVENTS");
@@ -1337,15 +1308,6 @@ void tractor::ptpd_finalize(void)
 
 #endif
 extern PEAT_Clock global_tool_overhead;
-extern PEAT_Clock global_llama_time;
-extern PEAT_Clock global_gpu_time;
-/* the time in the application's MPI calls: the MPI layer's counter, 0 without an MPI layer */
-static PEAT_Clock t_global_mpi_time(void)
-{
-    return &t_mpi_layer != NULL ? *t_mpi_layer.mpi_time : 0;
-}
-extern PEAT_Clock global_progress_calls;
-extern PEAT_Clock global_progress_yields;
 
 void tractor::finalize(void)
 {
@@ -1439,10 +1401,10 @@ void tractor::end(void)
 #endif
     tractor_initialized = 0;
     t_shared.tractor_initialized = 0; /* the shims record nothing from here on */
-    /* in case LD_PRELOAD was used with 'wrong' app (like mpiexec.hydra etc); a non-MPI llama.cpp process
-       has no MPI time but its pipeline stages */
-    bool non_mpi_records = global_llama_time > 0 || global_cuda_time > 0 || t_class_records;
-    if (t_global_mpi_time() > 0 || non_mpi_records)
+    /* in case LD_PRELOAD was used with 'wrong' app (like mpiexec.hydra etc); a non-MPI process (llama.cpp, CUDA, ...)
+       has no MPI time but the records of its event classes */
+    const PEAT_Clock mpi_time = t_shim_group_time(T_MPI_TIME_GROUP); /* 0 without an MPI layer */
+    if (mpi_time > 0 || t_class_records)
         write_trace();
     if (gt_ninfo)
         delete gt_ninfo;
@@ -1457,14 +1419,13 @@ void tractor::end(void)
     }
 #endif
 
-    double p2dratio, m2pratio, t2pratio, g2pratio;
+    double p2dratio, m2pratio, t2pratio;
     PEAT_Clock init_tool_overhead = overall_tool_overhead[MPI_INIT_ID_THROUGH] + overall_tool_overhead[MPI_INIT_THREAD_ID_THROUGH] + overall_tool_overhead[MPI_FINALIZE_ID_THROUGH];
     PEAT_Clock mpi_init_time = overall_durations[MPI_INIT_ID_THROUGH] + overall_durations[MPI_INIT_THREAD_ID_THROUGH] + overall_durations[MPI_FINALIZE_ID_THROUGH];
     PEAT_Clock total_app_time_correted = (last_tsc - first_tsc) - overall_tool_overhead[MPI_INIT_ID_THROUGH] - overall_tool_overhead[MPI_INIT_THREAD_ID_THROUGH] - overall_tool_overhead[MPI_FINALIZE_ID_THROUGH];
     p2dratio = ((double)(((last_par_tsc - first_par_tsc) + mpi_init_time) * 100.0)) / ((double)(total_app_time_correted));
-    m2pratio = ((double)(t_global_mpi_time() * 100.0)) / ((double)(last_par_tsc - first_par_tsc) + mpi_init_time);
+    m2pratio = ((double)(mpi_time * 100.0)) / ((double)(last_par_tsc - first_par_tsc) + mpi_init_time);
     t2pratio = ((double)(global_tool_overhead * 100.0)) / ((double)(last_par_tsc - first_par_tsc));
-    g2pratio = ((double)(global_gpu_time * 100.0)) / ((double)(last_par_tsc - first_par_tsc));
     if (fps_com) {
 #if 0
         gzprintf(fps_com, "%d:Application Ends.\n%d:Duration:%lld.\n",
@@ -1478,7 +1439,7 @@ void tractor::end(void)
 
         gzprintf(fps_com, "%d:MPI Time: %lld(%.2lf%).\n",
                  PEAT_RT_Remark,
-                 t_global_mpi_time(), m2pratio);
+                 mpi_time, m2pratio);
 
         gzprintf(fps_com, "%d:Internal Tool overhead: %lld(%.2lf%).\n",
                  PEAT_RT_Remark,
@@ -1488,21 +1449,21 @@ void tractor::end(void)
                  PEAT_RT_Remark,
                  init_tool_overhead);
 #else
-        gzprintf(fps_com, "%d:Application Ends.\n%d:Duration:%lld.\n%d:Parallel Time: %lld(%.2lf%).\n%d:MPI Time: %lld(%.2lf%).\n%d:GPU Time: %lld(%.2lf%).\n%d:Internal Tool overhead: %lld(%.2lf%).\n%d:Init/Finalize Tool overhead: %lld.\n",
+        gzprintf(fps_com, "%d:Application Ends.\n%d:Duration:%lld.\n%d:Parallel Time: %lld(%.2lf%).\n%d:MPI Time: %lld(%.2lf%).\n",
                  PEAT_RT_Remark,
                  PEAT_RT_Remark,
                  (PEAT_Clock)((last_tsc - first_tsc)),
                  PEAT_RT_Remark,
                  ((PEAT_Clock)((last_par_tsc - first_par_tsc))) + mpi_init_time, p2dratio,
                  PEAT_RT_Remark,
-                 t_global_mpi_time(), m2pratio,
-                 PEAT_RT_Remark,
-                 global_gpu_time, g2pratio,
+                 mpi_time, m2pratio);
+        t_shim_write_group_times(fps_com, (double)(last_par_tsc - first_par_tsc)); /* GPU Time, ... */
+        gzprintf(fps_com, "%d:Internal Tool overhead: %lld(%.2lf%).\n%d:Init/Finalize Tool overhead: %lld.\n",
                  PEAT_RT_Remark,
                  global_tool_overhead, t2pratio,
                  PEAT_RT_Remark,
                  init_tool_overhead);
-        gzprintf(fps_com, "%d:%lld:%.2lf%", PEAT_RT_MPI_Time, t_global_mpi_time(), m2pratio);
+        gzprintf(fps_com, "%d:%lld:%.2lf%", PEAT_RT_MPI_Time, mpi_time, m2pratio);
 #endif
     }
 
@@ -1553,7 +1514,7 @@ void tractor::end(void)
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
-void tractor::get_rank_time(PEAT_Clock *start, PEAT_Clock *start_parallel, PEAT_Clock *end_parallel, PEAT_Clock *end, PEAT_Clock *overall_tool_overhead, PEAT_Clock *overall_MPI, PEAT_Clock *overall_GPU)
+void tractor::get_rank_time(PEAT_Clock *start, PEAT_Clock *start_parallel, PEAT_Clock *end_parallel, PEAT_Clock *end, PEAT_Clock *overall_tool_overhead, PEAT_Clock *overall_MPI)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
     *start = first_tsc ;
@@ -1561,8 +1522,7 @@ void tractor::get_rank_time(PEAT_Clock *start, PEAT_Clock *start_parallel, PEAT_
     *end = last_tsc;
     *end_parallel = last_par_tsc;
     *overall_tool_overhead = global_tool_overhead;
-    *overall_MPI = t_global_mpi_time();
-    *overall_GPU = global_gpu_time;
+    *overall_MPI = t_shim_group_time(T_MPI_TIME_GROUP);
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
@@ -2980,24 +2940,18 @@ void tractor::write_stat_com_file(void)
             total += overall_tool_overhead[f];
             double fratio = ((double)(overall_durations[f] * 100.0)) / ((double)(last_par_tsc - first_par_tsc));
 
-            if (f >= MPI_P2P_TRANSFER_START_THROUGH && f <= MPI_END_LOCAL_GROUP_THROUGH) {
-                double fratio_mpi = ((double)(overall_durations[f] * 100.0)) / ((double)(t_global_mpi_time()));
-                gzprintf(fps_com, "%d:%34s|\t%19lld|\t%19lld(%06.2f%)(%06.2f%)|\t%18lld(%07.2f%)|\n", PEAT_RT_Remark, mpi_function_names[f], overall_entries[f], overall_durations[f], fratio, fratio_mpi, overall_tool_overhead[f], ratio);
+            /* the second ratio: of the time of the function's class group (MPI, GPU), else of the OpenMP parallel regions */
+            const char *group = t_shim_function_group(f);
+            double fratio_base;
+            if (group) {
+                const long long group_time = t_shim_group_time(group);
+                fratio_base = group_time > 0 ? ((double)(overall_durations[f] * 100.0)) / ((double)group_time) : 0.0;
+            } else if (f == OMPT_PARALLEL_ID_THROUGH || (f >= LLAMA_START_GROUP_THROUGH && f <= LLAMA_END_GROUP_THROUGH)) {
+                fratio_base = 0.0; /* llama.cpp stages are nested in each other: no common base to relate them to */
             } else {
-                /* llama.cpp stages are nested in each other: no common base to relate them to */
-                if (f == OMPT_PARALLEL_ID_THROUGH || (f >= LLAMA_START_GROUP_THROUGH && f <= LLAMA_END_GROUP_THROUGH)) {
-                    gzprintf(fps_com, "%d:%34s|\t%19lld|\t%19lld(%06.2f%)(%06.2f%)|\t%18lld(%07.2f%)|\n", PEAT_RT_Remark, mpi_function_names[f], overall_entries[f], overall_durations[f], fratio, (double)0.0, overall_tool_overhead[f], ratio);
-                } else {
-                    if (f >= CL_START_GROUP_THROUGH && f <= CL_END_GROUP_THROUGH || f >= ZE_START_GROUP_THROUGH && f <= ZE_END_GROUP_THROUGH || f >= ACC_START_GROUP_THROUGH && f <= ACC_END_GROUP_THROUGH ||
-                        f >= CUDA_START_GROUP_THROUGH && f <= CUDA_END_GROUP_THROUGH) {
-                        double fratio_gpu = ((double)(overall_durations[f] * 100.0)) / ((double)(global_gpu_time));
-                        gzprintf(fps_com, "%d:%34s|\t%19lld|\t%19lld(%06.2f%)(%06.2f%)|\t%18lld(%07.2f%)|\n", PEAT_RT_Remark, mpi_function_names[f], overall_entries[f], overall_durations[f], fratio, fratio_gpu, overall_tool_overhead[f], ratio);
-                    } else {
-                        double fratio_ompt_par = overall_durations[OMPT_PARALLEL_ID_THROUGH] > 0 ? ((double)(overall_durations[f] * 100.0)) / ((double)(overall_durations[OMPT_PARALLEL_ID_THROUGH]) * t_tid_counter) : 0.0;
-                        gzprintf(fps_com, "%d:%34s|\t%19lld|\t%19lld(%06.2f%)(%06.2f%)|\t%18lld(%07.2f%)|\n", PEAT_RT_Remark, mpi_function_names[f], overall_entries[f], overall_durations[f], fratio, fratio_ompt_par, overall_tool_overhead[f], ratio);
-                    }
-                }
+                fratio_base = overall_durations[OMPT_PARALLEL_ID_THROUGH] > 0 ? ((double)(overall_durations[f] * 100.0)) / ((double)(overall_durations[OMPT_PARALLEL_ID_THROUGH]) * t_tid_counter) : 0.0;
             }
+            gzprintf(fps_com, "%d:%34s|\t%19lld|\t%19lld(%06.2f%)(%06.2f%)|\t%18lld(%07.2f%)|\n", PEAT_RT_Remark, mpi_function_names[f], overall_entries[f], overall_durations[f], fratio, fratio_base, overall_tool_overhead[f], ratio);
         }
     }
     gzprintf(fps_com, "%d:%34s|\t%19s|\t%37s|\t%28lld|\n", PEAT_RT_Remark, "Total", " ", " ", total);
@@ -3084,8 +3038,8 @@ void tractor::write_com_file(const num_processed_events &num_of_events, /*user_r
     gzprintf(fps_com, "%d:end.\n", PEAT_RT_Remark);
 
     // Frame table currently has 1 record
-    PEAT_Clock app_start = 0, app_end = 0, app_start_parallel = 0, app_end_parallel = 0, overall_tool_overhead = 0, overall_MPI = 0, overall_GPU = 0;
-    get_rank_time(&app_start, &app_start_parallel, &app_end_parallel, &app_end, &overall_tool_overhead, &overall_MPI, &overall_GPU);
+    PEAT_Clock app_start = 0, app_end = 0, app_start_parallel = 0, app_end_parallel = 0, overall_tool_overhead = 0, overall_MPI = 0;
+    get_rank_time(&app_start, &app_start_parallel, &app_end_parallel, &app_end, &overall_tool_overhead, &overall_MPI);
 
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_App_Start_Stop_Info, app_start, app_end, app_end - app_start, t_tsc_init);
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_MPM_Rank_Time_Stamp, app_start, app_start_parallel, app_end_parallel, app_end);
@@ -3098,7 +3052,7 @@ void tractor::write_com_file(const num_processed_events &num_of_events, /*user_r
     // gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld:%lld:%d:%d\n", peat_rt_collector_frame_info, 0,0,num_of_events,app_start_parallel,app_end_parallel,0,0);
     // frame0.offset, frame0.idx_start, frame0.idx_stop, frame0.tsc_start, frame0.tsc_stop, frame0.size_tsc_block, frame0.size_hw_block);
 
-    print_function_report(PEAT_RT_MPI_Functions, app_start, app_end, overall_tool_overhead, overall_MPI, overall_GPU);
+    print_function_report(PEAT_RT_MPI_Functions, app_start, app_end, overall_tool_overhead, overall_MPI);
     print_modules(PEAT_RT_Modules_Files_Definition);
     print_address_map(PEAT_RT_User_Addresses);
     gzprintf(fps_com, "%d:Overall intrusion into application rank(%%):%f\n", PEAT_RT_Remark, 100 * PEAT_Ratio(overall_tool_overhead) / PEAT_Ratio(app_end - app_start));
@@ -3138,7 +3092,7 @@ void tractor::print_address_map(const PEAT_Record_Type line_prefix)
     }
 }
 
-void tractor::print_function_report(const PEAT_Record_Type line_prefix, const PEAT_Clock app_start, const PEAT_Clock app_end, const PEAT_Clock overall_tool_overhead, const PEAT_Clock overall_MPI, const PEAT_Clock overall_GPU)
+void tractor::print_function_report(const PEAT_Record_Type line_prefix, const PEAT_Clock app_start, const PEAT_Clock app_end, const PEAT_Clock overall_tool_overhead, const PEAT_Clock overall_MPI)
 {
 }
 void tractor::print_modules(const PEAT_Record_Type line_prefix)
@@ -3530,15 +3484,15 @@ static void t_shim_ptpd_finalize(void) {}
 static const struct t_shim_class *t_shim_classes[T_SHIM_MAX_CLASSES];
 static int t_shim_num_classes = 0;
 static int t_shim_classes_ready = 0; /* t_shim_init_classes() ran: a class registered later is initialized at once */
-static int t_shim_classes_lock = 0;  /* a spin lock: usable before any constructor has run */
+/* static initialization: usable before any constructor has run (a shim registers from its own constructor) */
+static pthread_mutex_t t_shim_classes_lock = PTHREAD_MUTEX_INITIALIZER;
 static void t_shim_lock(void)
 {
-    while (__atomic_exchange_n(&t_shim_classes_lock, 1, __ATOMIC_ACQUIRE))
-        ;
+    pthread_mutex_lock(&t_shim_classes_lock);
 }
 static void t_shim_unlock(void)
 {
-    __atomic_store_n(&t_shim_classes_lock, 0, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&t_shim_classes_lock);
 }
 static int t_shim_register_class(const struct t_shim_class *cls)
 {
@@ -3584,8 +3538,55 @@ static void t_shim_finalize_classes(void)
 static void t_shim_class_names(std::ostringstream &m)
 {
     const int n = __atomic_load_n(&t_shim_num_classes, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < n; i++) {
+        const char *name = t_shim_classes[i]->info ? t_shim_classes[i]->info() : t_shim_classes[i]->name;
+        if (name[0])
+            m << " " << name;
+    }
+}
+static const char *t_shim_time_group_of(const struct t_shim_class *cls)
+{
+    return cls->time_group ? cls->time_group : cls->name;
+}
+static long long t_shim_group_time(const char *group)
+{
+    long long sum = 0;
+    const int n = __atomic_load_n(&t_shim_num_classes, __ATOMIC_ACQUIRE);
     for (int i = 0; i < n; i++)
-        m << " " << (t_shim_classes[i]->info ? t_shim_classes[i]->info() : t_shim_classes[i]->name);
+        if (t_shim_classes[i]->time && strcmp(t_shim_time_group_of(t_shim_classes[i]), group) == 0)
+            sum += *t_shim_classes[i]->time;
+    return sum;
+}
+/* NULL: f is no function of a class with a time */
+static const char *t_shim_function_group(int f)
+{
+    const int n = __atomic_load_n(&t_shim_num_classes, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < n; i++) {
+        const struct t_shim_class *cls = t_shim_classes[i];
+        if (cls->time && cls->first_id <= f && f <= cls->last_id)
+            return t_shim_time_group_of(cls);
+    }
+    return NULL;
+}
+/* one line per group, in the order the first class of each group was registered (MPI has a line of its own, with
+   another base of the percentage); parallel: the time the percentage is of */
+static void t_shim_write_group_times(gzFile out, double parallel)
+{
+    const int n = __atomic_load_n(&t_shim_num_classes, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < n; i++) {
+        if (!t_shim_classes[i]->time)
+            continue;
+        const char *group = t_shim_time_group_of(t_shim_classes[i]);
+        if (strcmp(group, T_MPI_TIME_GROUP) == 0)
+            continue;
+        int seen = 0;
+        for (int j = 0; j < i && !seen; j++)
+            seen = t_shim_classes[j]->time && strcmp(t_shim_time_group_of(t_shim_classes[j]), group) == 0;
+        if (seen)
+            continue;
+        const long long time = t_shim_group_time(group);
+        gzprintf(out, "%d:%s Time: %lld(%.2lf%).\n", PEAT_RT_Remark, group, time, ((double)(time * 100.0)) / parallel);
+    }
 }
 
 static int t_shim_enter_call(int tid)
@@ -3628,10 +3629,41 @@ static void t_shim_sync(const tractor *t)
 }
 
 struct t_shim_state t_shared = {
-    T_SHIM_STATE_VERSION,
     (int)sizeof(t_shim_state),
-    0, /* t_permit_collect_transport: set once transport collection is set up (PEAT_TRACTOR_COLLECT_TRANSPORT) */
+    /* values of the core: set by t_shim_sync, except the timer */
+    0, /* tractor_initialized */
+    T_SHIM_TIMER,
+    0, /* t_max_threads, t_max_nesting_levels */
+    0,
+    0, /* t_pid, t_max_tid_num */
+    0,
+    0, /* max_ret_level, ret_levels, num_addrs, full_ompt_unwind */
+    NULL,
+    0,
+    0,
+    NULL, /* lowval, highval, binval, lowfort, highfort */
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    0,   /* counters_size */
+    0,   /* compress_events */
+    300, /* abort_sleep */
+    0,   /* t_permit_collect_transport: set once transport collection is set up (PEAT_TRACTOR_COLLECT_TRANSPORT) */
+    /* event classes */
+    t_shim_register_class,
+    NULL, /* cuda_kernel_name: set by the CUDA class */
+    /* records of the event classes */
     t_shim_get_tid,
+    t_shim_current_level,
+    t_shim_allocate_event,
+    t_shim_write_record,
+    t_shim_write_records,
+    t_shim_enter_call,
+    t_shim_leave_call,
+    t_shim_child_base,
+    t_shim_check_chain,
+    /* transport records */
 #ifdef _TRANSPORT_PROFILE_
     t_shim_transport_allocate_event,
     t_shim_transport_reuse_event,
@@ -3639,45 +3671,22 @@ struct t_shim_state t_shared = {
     NULL, /* a core without transport support: the shims stay inert */
     NULL,
 #endif
-    0,    /* tractor_initialized ... highfort: set by t_shim_sync */
-    0,
-    0,
-    0,
-    NULL,
-    0,
-    0,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    1, /* parse_openmp: no effect, kept for the layout */
-    t_shim_current_level,
-    t_shim_allocate_event,
-    t_shim_register_class,
-    t_shim_write_records,
-    1, /* parse_openacc: no effect, kept for the layout */
-    t_shim_enter_call,
-    t_shim_leave_call,
-    t_shim_child_base,
-    t_shim_check_chain,
-    0, /* t_pid, t_max_tid_num: set by t_shim_sync */
-    0,
-    NULL, /* cuda_kernel_name: set by the CUDA class */
-    t_shim_write_record,
-    T_SHIM_TIMER,
+    /* MPI records */
     t_shim_allocate_record,
     t_shim_reuse_record,
     t_shim_discard_record,
     t_shim_uncount_record,
     t_shim_last_record,
-    0, /* counters_size: set by t_shim_sync */
     t_shim_counters_read,
     t_shim_counters_entry,
     t_shim_counters_store,
     t_shim_counters_copy,
-    0, /* compress_events, abort_sleep: set by t_shim_sync */
-    300,
+#ifdef _TRACTOR_VIRT2PHYS_
+    t_shim_virt2phys,
+#else
+    NULL,
+#endif
+    /* MPI life cycle */
     t_shim_post_mpi_init,
     t_shim_ptpd_init,
     t_shim_post_ptpd_init,
@@ -3686,12 +3695,7 @@ struct t_shim_state t_shared = {
     t_shim_finalize,
     t_shim_abort,
     t_shim_pc_change_state,
-#ifdef _TRACTOR_VIRT2PHYS_
-    t_shim_virt2phys,
-#else
-    NULL,
-#endif
-    /* the globals the MPI layer reaches through t_shared */
+    /* the core's globals */
     &counting_permit,
     counting_permission,
     counting_permission_pcontrol,
@@ -3710,9 +3714,6 @@ struct t_shim_state t_shared = {
     &t_mpi_rank,
     &t_nano_init,
     &default_timer,
-    &global_gpu_time,
-    &global_llama_time,
-    &global_cuda_time,
     &tractor_finished,
     mpi_function_names,
 };

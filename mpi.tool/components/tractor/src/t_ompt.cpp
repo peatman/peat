@@ -26,7 +26,7 @@
 extern "C" {
 
 #include "t_class_shim.h" /* the core through t_shared: built as libtractor.ompt.so only (TARGET=class_layers) */
-static const bool t_ompt_core_ok = T_CLASS_CORE_CHECK("OpenMP (OMPT)", p_mpi_function_names);
+static const bool t_ompt_core_ok = T_CLASS_CORE_CHECK("OpenMP (OMPT)");
 
 #define ompt_data_value(x) x == NULL ? -1 : x->value
 

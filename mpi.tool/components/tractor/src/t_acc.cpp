@@ -35,7 +35,7 @@ extern "C" {
 /* on first use: t_acc_autoload is a constructor, its order to the static initializers of this file is not fixed */
 static bool t_acc_core_ok()
 {
-    static const bool ok = T_CLASS_CORE_CHECK("OpenACC", p_mpi_function_names);
+    static const bool ok = T_CLASS_CORE_CHECK("OpenACC");
     return ok;
 }
 
@@ -189,12 +189,14 @@ static msl_event *record_acc_event(short func1, const long long *params)
 }
 
 
+static long long t_acc_time = 0; /* the time of the class (t_shim_class::time) */
+
 // only the events that do not contain other ones count into the GPU time, otherwise it would be counted twice
 static void count_acc_event(msl_event *event, const t_acc_event_desc *desc)
 {
     const short through = desc->through;
     if (desc->id == ACC_ENQUEUE_LAUNCH_ID || desc->id == ACC_ENQUEUE_UPLOAD_ID || desc->id == ACC_ENQUEUE_DOWNLOAD_ID || desc->id == ACC_WAIT_ID)
-        global_gpu_time += event->tscs[2] - event->tscs[1];
+        t_acc_time += event->tscs[2] - event->tscs[1];
 #ifdef _TRACTOR_COLLECT_STAT_
     overall_durations[through] += event->tscs[2] - event->tscs[1];
     overall_entries[through]++;
@@ -256,7 +258,7 @@ static void t_acc_register_all(acc_prof_reg reg, acc_prof_reg unreg)
 {
     if (t_acc_unreg != NULL) // already registered, the runtime must not get the callbacks twice
         return;
-    static const struct t_shim_class t_acc_class = {"OpenACC", NULL, t_acc_finalize, NULL};
+    static const struct t_shim_class t_acc_class = {"OpenACC", NULL, t_acc_finalize, NULL, &t_acc_time, "GPU", ACC_START_GROUP_THROUGH, ACC_END_GROUP_THROUGH};
     if (!T_CORE_REGISTER_CLASS(&t_acc_class)) // another copy of the shim has registered its callbacks
         return;
     t_acc_unreg = unreg;

@@ -47,14 +47,12 @@
 
 extern "C" {
 #include "t_class_shim.h" /* the core through t_shared: built as libtractor.cuda.so only (TARGET=class_layers) */
-/* the core's globals (counting_permit, global_gpu_time, global_tool_overhead, global_cuda_time: CUDA records were taken,
-   the trace of a non-MPI process is written) are reached through t_shared (t_shim_state.h) */
+/* the core's globals (counting_permit, global_tool_overhead, ...) are reached through t_shared (t_shim_state.h) */
 /* this copy of the CUDA class is not the registered one (another library has it set up): it records nothing, its cuBLAS
    wrappers (generated, mpi_layer.pl) pass the calls through. Hidden: each copy has its own. */
 __attribute__((visibility("hidden"))) bool t_cuda_inert = false;
-/* the core looks for it (dlsym) to raise its thread and nesting defaults for the CUDA records */
-__attribute__((visibility("default"))) extern const int t_shim_cuda;
-const int t_shim_cuda = 1;
+/* the time of the class (t_shim_class::time): the device activities that count into the GPU time */
+static long long t_cuda_time = 0;
 }
 
 #define T_CUPTI_CHECK(call)                                                                    \
@@ -234,7 +232,6 @@ static void t_cupti_api_exit(const CUpti_CallbackData *cb)
     __msl_check_chain(f.tid, f.level);
     const long long overhead = f.tsc_mpi_entry - f.tsc_entry + tsc_exit - tsc_mpi_exit;
     global_tool_overhead += overhead;
-    global_cuda_time += tsc_mpi_exit - f.tsc_mpi_entry;
 #ifdef _TRACTOR_COLLECT_STAT_
     overall_durations[fidc] += tsc_mpi_exit - f.tsc_mpi_entry;
     overall_entries[fidc]++;
@@ -314,8 +311,7 @@ static void t_cupti_device_record(short fidc, unsigned int context, unsigned int
     __msl_leave_call(tid);
     __msl_check_chain(tid, level);
     if (gpu_time)
-        global_gpu_time += end - start;
-    global_cuda_time += end - start;
+        t_cuda_time += end - start;
 #ifdef _TRACTOR_COLLECT_STAT_
     overall_durations[fidc] += end - start;
     overall_entries[fidc]++;
@@ -487,7 +483,7 @@ static const char *t_cupti_info(void)
    already. A second copy of the shim stays inert. */
 __attribute__((constructor)) static void t_cupti_register(void)
 {
-    static const struct t_shim_class t_cuda_class = {"CUDA", t_cupti_init, t_cupti_finalize, t_cupti_info};
-    if (!T_CLASS_CORE_CHECK("CUDA (CUPTI, cuBLAS)", p_mpi_function_names) || !T_CORE_REGISTER_CLASS(&t_cuda_class))
+    static const struct t_shim_class t_cuda_class = {"CUDA", t_cupti_init, t_cupti_finalize, t_cupti_info, &t_cuda_time, "GPU", CUDA_START_GROUP_THROUGH, CUDA_END_GROUP_THROUGH};
+    if (!T_CLASS_CORE_CHECK("CUDA (CUPTI, cuBLAS)") || !T_CORE_REGISTER_CLASS(&t_cuda_class))
         t_cuda_inert = true; /* no core, or the other copy records (CUPTI and cuBLAS) */
 }

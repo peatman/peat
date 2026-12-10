@@ -74,7 +74,7 @@ T_COUNTERS_EXIT(counters);
         t_event->tscs[3] = tsc_exit;
         __msl_check_chain(tid,level);
         local_tool_overhead=tsc_mpi_entry-tsc_entry+tsc_exit-tsc_mpi_exit;
-        global_gpu_time+=tsc_mpi_exit-tsc_mpi_entry;
+        $gpu_time+=tsc_mpi_exit-tsc_mpi_entry;
         global_tool_overhead += local_tool_overhead;
 #ifdef _TRACTOR_COLLECT_STAT_
         overall_durations[$funcid_through]+=tsc_mpi_exit-tsc_mpi_entry;

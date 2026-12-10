@@ -29,13 +29,17 @@
  * hooks and wrappers an engineering MPI reaches with them, e.g. MPIC_*, included), and nothing before MPI_Init or after
  * MPI_Finalize; the core has no part in that (mpi_skip_parse is the MPI layer's, t_mpi.cpp).
  *
- * Rules as for t_shim_state.h: members are only appended, plain C types only, no #ifdef'd members. */
+ * Rules as for t_shim_state.h: built from the same sources as the core, plain C types only, no #ifdef'd members. */
 #ifndef __T_MPI_IFACE_H__
 #define __T_MPI_IFACE_H__
 
 #include "addr_entry.h"
 
 #define T_MPI_IFACE_VERSION 1
+
+/* the event class the MPI layer registers (t_shim_class) for the time of the application's MPI calls; the core
+   prints it in a line of its own (MPI Time, PEAT_RT_MPI_Time) */
+#define T_MPI_TIME_GROUP "MPI"
 
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
 extern "C" {
@@ -137,8 +141,6 @@ struct t_mpi {
     const char *ptpd_name;
     /* 1: no hwloc topology in the com file (Intel MPI ships its own hwloc) */
     int skip_topology;
-    /* time spent in the application's MPI calls so far (the MPI layer's counter) */
-    const long long *mpi_time;
 };
 
 /* defined by the MPI layer; NULL without one */

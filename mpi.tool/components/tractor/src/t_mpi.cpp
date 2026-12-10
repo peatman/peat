@@ -64,7 +64,7 @@ extern "C" {
 /* 1: the MPI calls reaching the wrappers are not recorded - before MPI_Init, after MPI_Finalize/MPI_Abort (set by
    them, mpi_layer.cpp.in) and while the core makes its own MPI calls through this table (t_own_mpi_calls) */
 int mpi_skip_parse = 1;
-/* time spent in the MPI calls of the application (the wrappers add to it), for the core's report: t_mpi_layer.mpi_time */
+/* time spent in the MPI calls of the application (the wrappers add to it): the time of the class T_MPI_TIME_GROUP */
 PEAT_Clock global_mpi_time = 0;
 /* a table function the core calls: its MPI calls are tractor's own, so the hooks and wrappers an engineering MPI reaches
    with them (MPIC_*, internal communicators) record nothing meanwhile */
@@ -588,8 +588,20 @@ const struct t_mpi t_mpi_layer = {
 #else
     0,
 #endif
-    &global_mpi_time,
 };
+
+/* not listed in the build information by the class (the core lists t_mpi_layer.modules) */
+static const char *t_mpi_class_info(void)
+{
+    return "";
+}
+/* the time of the MPI calls, like that of any event class (t_shim_class); the core is loaded before this library */
+__attribute__((constructor)) static void t_mpi_register_class(void)
+{
+    static const struct t_shim_class t_mpi_class = {T_MPI_TIME_GROUP, NULL, NULL, t_mpi_class_info, &global_mpi_time,
+                                                    T_MPI_TIME_GROUP, MPI_P2P_TRANSFER_START_THROUGH, MPI_END_LOCAL_GROUP_THROUGH};
+    t_shared.register_class(&t_mpi_class);
+}
 
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
 }

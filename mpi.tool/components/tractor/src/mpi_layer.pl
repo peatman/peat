@@ -857,7 +857,7 @@ my $funcretcode=t_comm_func::remove_typenames_retcode($retcode);
 (my $ptr_retcode=$retcode) =~ s/\bZE_APIEXPORT\s+//g;
 my $t_func_pointer="static $ptr_retcode (*t_$funcname)($funcpars) = 0;";
 my $rtdl="if(!t_$funcname) { t_$funcname = reinterpret_cast<$ptr_retcode (*)($funcpars)>(dlsym(RTLD_NEXT, \"$funcname\")); }\n" ;
-my $gpu_inert=($properties =~ /CLASS_CL/) ? "t_cl_inert" : "t_ze_inert"; # gpu_general.code.inc
+my ($gpu_inert,$gpu_time)=($properties =~ /CLASS_CL/) ? ("t_cl_inert","t_cl_time") : ("t_ze_inert","t_ze_time"); # gpu_general.code.inc
 #print STDERR "Include written\n";
 
 #if ($funcname =~/clCreateContext/) {
@@ -1219,14 +1219,17 @@ sub gpu_section {
   # each copy of a class has its own: the wrappers of a copy that is not the registered one pass the calls through
   print "__attribute__((visibility(\"hidden\"))) bool t_cl_inert = false;\n" if $parse_gpu_cl;
   print "__attribute__((visibility(\"hidden\"))) bool t_ze_inert = false;\n" if $parse_gpu_ze;
+  # the time of the class (t_shim_class::time), summed into the GPU time by the core
+  print "static long long t_cl_time = 0;\n" if $parse_gpu_cl;
+  print "static long long t_ze_time = 0;\n" if $parse_gpu_ze;
   print "__attribute__((constructor)) static void t_gpu_register(void)\n{\n";
-  print "    const bool core_ok = t_shim_state_check(&t_shared, T_SHIM_STATE_NEED_ALL, \"OpenCL/LevelZero\");\n";
+  print "    const bool core_ok = t_shim_state_check(&t_shared, \"OpenCL/LevelZero\");\n";
   if ($parse_gpu_cl) {
-    print "    static const struct t_shim_class t_cl_class = {\"OpenCL\", NULL, NULL, NULL};\n";
+    print "    static const struct t_shim_class t_cl_class = {\"OpenCL\", NULL, NULL, NULL, &t_cl_time, \"GPU\", CL_START_GROUP_THROUGH, CL_END_GROUP_THROUGH};\n";
     print "    if (!core_ok || !t_shared.register_class(&t_cl_class))\n        t_cl_inert = true; /* no core, or another copy records */\n";
   }
   if ($parse_gpu_ze) {
-    print "    static const struct t_shim_class t_ze_class = {\"LevelZero\", NULL, NULL, NULL};\n";
+    print "    static const struct t_shim_class t_ze_class = {\"LevelZero\", NULL, NULL, NULL, &t_ze_time, \"GPU\", ZE_START_GROUP_THROUGH, ZE_END_GROUP_THROUGH};\n";
     print "    if (!core_ok || !t_shared.register_class(&t_ze_class))\n        t_ze_inert = true;\n";
   }
   print "}\n";
@@ -1264,7 +1267,7 @@ sub gpu_shim_file {
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  # the core's globals (counting_permit, global_gpu_time, ...) are t_shared's (t_shim_state.h, -D_T_CLASS_SHIM_)
+  # the core's globals (counting_permit, global_tool_overhead, ...) are t_shared's (t_shim_state.h, -D_T_CLASS_SHIM_)
   my $count=gpu_section();
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   select($old);
@@ -1297,22 +1300,11 @@ __attribute__((visibility("hidden"))) bool $inert = false;
 __attribute__((constructor)) static void ${inert}_register(void)
 {
     static const struct t_shim_class t_class = {"$class", NULL, NULL, NULL};
-    if (!t_shim_state_check(&t_shared, T_SHIM_STATE_NEED_ALL, "$check") || !t_shared.register_class(&t_class))
+    if (!t_shim_state_check(&t_shared, "$check") || !t_shared.register_class(&t_class))
         $inert = true; /* no core, or another copy records */
 }
 EOC
-  print <<'EOC' if $which eq "ggml";
-/* the core looks for it (dlsym) to raise its thread and nesting defaults for the kernel records */
-__attribute__((visibility("default"))) extern const int t_shim_ggml_cpu;
-const int t_shim_ggml_cpu = 1;
-EOC
   print "#include \"t_llama_batch.h\" /* batch token counts and other helpers of the argument values */\n" if $which eq "llama";
-  print <<'EOC' if $which eq "llama";
-/* the core looks for it (dlsym) to raise its nesting default: the stages nest deeper than the default 4 levels
-   (llama_opt_epoch > ggml_backend_sched_graph_compute > ..._graph_compute_async > ggml_backend_tensor_get_async > ..._get) */
-__attribute__((visibility("default"))) extern const int t_shim_llama;
-const int t_shim_llama = 1;
-EOC
   while( <IN> ) {
     chomp($_);
     my $line=$_;
@@ -1348,7 +1340,7 @@ sub llama_shim_file {
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\nextern \"C\" {\n#endif\n";
   print "#include \"t_extradef.h\"\n";
   print "#include \"t_class_shim.h\" /* -D_T_CLASS_SHIM_: gt_info and the __msl_ macros are t_shared */\n";
-  # the core's globals (counting_permit, global_llama_time, ...) are t_shared's (t_shim_state.h, -D_T_CLASS_SHIM_)
+  # the core's globals (counting_permit, global_tool_overhead, ...) are t_shared's (t_shim_state.h, -D_T_CLASS_SHIM_)
   my $count=llama_section($which);
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   ($parse_llama,$parse_ggml)=(0,0);
@@ -1408,16 +1400,15 @@ while( <IN> ) {
     print "extern \"C\" struct t_shim_state t_shared __attribute__((weak));\n";
   }
   # the dlsym-interceptable layers register as a class: two copies of a layer (a shim loaded twice, the psm2 layer of
-  # a TARGET=mvapich2 library next to the psm2 shim) would record every call twice, the second copy stays inert. A core
-  # older than register_class: no check. verbs/smpi are called directly by the patched MPI, there is no second copy.
+  # a TARGET=mvapich2 library next to the psm2 shim) would record every call twice, the second copy stays inert.
+  # verbs/smpi are called directly by the patched MPI, there is no second copy.
   if ($transport_layer=~/^(psm2|psm3|ucx|ofi)$/) {
     my $ok="t_transport_ok_$transport_layer";
     my $check = $is_shim ? "t_transport_shim_check(&t_shared, \"$transport_layer\")" : "true";
     print "static bool $ok = false; /* set by t_transport_register_$transport_layer, nothing is recorded before */\n";
     print "__attribute__((constructor)) static void t_transport_register_$transport_layer(void)\n{\n";
     print "    static const struct t_shim_class t_transport_class = {\"transport-$transport_layer\", NULL, NULL, NULL};\n";
-    print "    $ok = $check &&\n";
-    print "        (t_shared.size < T_SHIM_STATE_NEED(register_class) || t_shared.register_class(&t_transport_class));\n";
+    print "    $ok = $check && t_shared.register_class(&t_transport_class);\n";
     print "}\n";
     print "#undef T_TRANSPORT_SHIM_OK\n#define T_TRANSPORT_SHIM_OK $ok\n";
   } elsif ($is_shim) {

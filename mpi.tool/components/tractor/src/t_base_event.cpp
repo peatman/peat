@@ -116,7 +116,7 @@ int t_base_event::get_tid(pid_t tid_in)
     // if (tid2t_tid==NULL) return 0; // happens if t_transport_profiler won't count any events
     if (counting_permit) {
         if (tid >= t_max_tid_num) {
-            fprintf(stderr, "Rank %d. Thread ID=%d. is out of range (0..%d).\n", t_mpi_rank, tid, t_max_tid_num);
+            fprintf(stderr, "Rank %d. Thread ID=%d. is out of range (0..%d, PEAT_TRACTOR_MAX_TID_NUM).\n", t_mpi_rank, tid, t_max_tid_num);
             t_core_abort(911);
         }
         if (tid < 0) {
@@ -125,7 +125,7 @@ int t_base_event::get_tid(pid_t tid_in)
         }
         t_tid = tid2t_tid[tid];
         if (t_tid >= t_max_threads) {
-            fprintf(stderr, "Rank %d. Thread ID=%d. Tractor Thread ID=%d is out of range (0..%d).\n", t_mpi_rank, (int)(tid), t_tid, t_max_threads);
+            fprintf(stderr, "Rank %d. Thread ID=%d. Tractor Thread ID=%d is out of range (0..%d): more threads than PEAT_TRACTOR_MAX_THREADS.\n", t_mpi_rank, (int)(tid), t_tid, t_max_threads);
             t_core_abort(911);
         }
         if (t_tid < 0) {
@@ -134,7 +134,7 @@ int t_base_event::get_tid(pid_t tid_in)
             tid2t_tid[tid] = t_tid;
             thread_mutex.unlock();
             if (t_tid >= t_max_threads) {
-                fprintf(stderr, "Rank %d. Thread ID=%d. Tractor Thread ID=%d is out of range (0..%d).\n", t_mpi_rank, (int)(tid), t_tid, t_max_threads);
+                fprintf(stderr, "Rank %d. Thread ID=%d. Tractor Thread ID=%d is out of range (0..%d): more threads than PEAT_TRACTOR_MAX_THREADS.\n", t_mpi_rank, (int)(tid), t_tid, t_max_threads);
                 t_core_abort(911);
             }
             if (calls_limit > 0) /* no record is ever taken with calls_limit 0 (PEAT_TRACTOR_WRITE_TRACE=0) */

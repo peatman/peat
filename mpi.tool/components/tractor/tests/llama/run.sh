@@ -94,6 +94,10 @@ export PEAT_TRACTOR_PRINT_FUNC_NAMES=1
 export PEAT_TRACTOR_WRITE_TRACE=1
 export PEAT_TRACTOR_RETURN_LEVELS=0
 export PEAT_TRACTOR_TMP_DIR=/tmp
+# the llama.cpp stages, the ggml CPU kernels (a record per worker thread) and the CUDA stream lanes need more threads and
+# nesting levels than the defaults
+export PEAT_TRACTOR_MAX_THREADS=${PEAT_TRACTOR_MAX_THREADS:-$(( $(nproc) + 24 ))}
+export PEAT_TRACTOR_MAX_NESTING_LEVELS=${PEAT_TRACTOR_MAX_NESTING_LEVELS:-8}
 
 status=0
 fail() { echo "FAIL: $*"; status=1; }
