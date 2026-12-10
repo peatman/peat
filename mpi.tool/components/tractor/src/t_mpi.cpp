@@ -583,7 +583,7 @@ const struct t_mpi t_mpi_layer = {
     t_mpi_function_names,
     MPI_MAX_FUNCID_THROUGH,
     "ptpd" _TRACTOR_BIN_SUFFIX_,
-#ifdef I_MPI_BUILD
+#ifdef _T_IMPI_SKIP_TOPOLOGY_ /* no hwloc topology (may be useful when/if conficts with some MPI implementations ) */
     1,
 #else
     0,

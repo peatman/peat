@@ -654,7 +654,7 @@ set(_maxmpi 3)
 if(TRACTOR_TARGET STREQUAL "impi")
   # Intel MPI goes by _IMPI_ alone (no _MPICH_): its MPI-internal helpers differ from MPICH 3's
   list(APPEND _cpp_input -D_IMPI_)
-  list(APPEND TRACTOR_CONTROLS _IMPI_ _I_MPI_WEAK_EXPORTS_ I_MPI_BUILD)
+  list(APPEND TRACTOR_CONTROLS _IMPI_ _I_MPI_WEAK_EXPORTS_) # _T_IMPI_SKIP_TOPOLOGY_
   set(_maxmpi 4)
 elseif(TRACTOR_TARGET STREQUAL "mpich3")
   list(APPEND _cpp_input -D_MPICH_=3)
