@@ -40,7 +40,7 @@
 #endif
 
 #define heightPercent 1.0
-#define showElementsThreshold 1 // 0.3
+#define showElementsThreshold 1 
 
 // P2P and request functions called by the MPI library itself (PEAT_PROP_MPI_INTERNAL) have their own filter flags
 static bool mpi_func_shown(const TV_TraceParts &tp, const TV_Event *e, TV_MPI_Func_Group user_group)
