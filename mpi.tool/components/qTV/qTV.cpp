@@ -913,8 +913,6 @@ void TV::draw_view(double start)
     update();
 }
 
-#define MAX_L_DISTANCE 5
-
 void TV::handle_table_item_clicked(QTableWidgetItem *item)
 {
     if (!item)
@@ -929,7 +927,6 @@ void TV::handle_table_item_clicked(QTableWidgetItem *item)
         if (userData.contains(file_key) && userData.contains(line_key)) {
             QString sourceFile = userData[file_key].toString();
             int sourceLine = userData[line_key].toInt();
-            QString func = userData["func_name"].toString();
 
             if (!sourceFile.isEmpty()) {
                 // Create and show TextViewer with the source file
@@ -938,10 +935,6 @@ void TV::handle_table_item_clicked(QTableWidgetItem *item)
                     elements->update_src_dirs();
                     if (sourceLine > 0)
                         viewer->go_to_line(sourceLine);
-                    int found_line = viewer->search_text(func, false, TextViewer::SearchFromCurrent, false, false);
-                    if (found_line > 0 && sourceLine - found_line < MAX_L_DISTANCE) {
-                        viewer->go_to_line(found_line);
-                    }
                     viewer->show();
                 }
             }
@@ -971,7 +964,6 @@ void TV::handle_tree_item_clicked(QTreeWidgetItem *item)
         if (userData.contains(file_key) && userData.contains(line_key)) {
             QString sourceFile = userData[file_key].toString();
             int sourceLine = userData[line_key].toInt();
-            QString func = userData["func_name"].toString();
 
             if (!sourceFile.isEmpty()) {
                 // Create and show TextViewer with the source file
@@ -980,10 +972,6 @@ void TV::handle_tree_item_clicked(QTreeWidgetItem *item)
                     elements->update_src_dirs();
                     if (sourceLine > 0)
                         viewer->go_to_line(sourceLine);
-                    int found_line = viewer->search_text(func, false, TextViewer::SearchFromCurrent, false, false);
-                    if (found_line > 0 && sourceLine - found_line < MAX_L_DISTANCE) {
-                        viewer->go_to_line(found_line);
-                    }
                     viewer->show();
                 }
             }
