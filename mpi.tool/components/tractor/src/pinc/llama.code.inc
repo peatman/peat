@@ -64,7 +64,7 @@ T_COUNTERS_ENTRY();
     if (level>=0) __msl_leave_call(tid);
     if(__builtin_expect(l_record,1)) {
         tsc_mpi_exit = peat_get_time();
-        stack_unwind(gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
+        stack_unwind_class($unwind_flag,gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
         t_event->func_id = fidc;
         t_event->num_children += (short)(__msl_child_base(tid,level) - children_base);
         $record_out

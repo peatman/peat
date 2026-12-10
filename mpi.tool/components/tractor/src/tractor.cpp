@@ -181,7 +181,6 @@ tractor::tractor(void)
     last_par_tsc = 0;
     last_tsc = 0;
     max_ret_level = 0;
-    full_ompt_unwind = 0;
     abort_sleep = 300;
     resolve_comms_and_ranks = 1;
     highval = (void *)0x7FFFFFFFFFFFFFFF;
@@ -714,9 +713,6 @@ void tractor::parse_env_vars(void)
     if (temp)
         t_max_nesting_levels = atoi(temp);
 
-    temp = __msl_getenv("PEAT_TRACTOR_FULL_OMPT_UNWIND");
-    if (temp)
-        full_ompt_unwind = atoi(temp);
     temp = __msl_getenv("PEAT_TRACTOR_ABORT_SLEEP");
     if (temp)
         abort_sleep = atoi(temp);
@@ -3494,8 +3490,23 @@ static void t_shim_unlock(void)
 {
     pthread_mutex_unlock(&t_shim_classes_lock);
 }
+/* the stack unwinding of a class: PEAT_TRACTOR_FULL_<unwind_key>_UNWIND, else its default (t_shim_class::full_unwind) */
+static void t_shim_class_unwind(const struct t_shim_class *cls)
+{
+    if (!cls->full_unwind)
+        return;
+    *cls->full_unwind = cls->unwind_default;
+    if (!cls->unwind_key)
+        return;
+    char name[128];
+    snprintf(name, sizeof(name), "PEAT_TRACTOR_FULL_%s_UNWIND", cls->unwind_key);
+    const char *value = getenv(name);
+    if (value)
+        *cls->full_unwind = atoi(value);
+}
 static int t_shim_register_class(const struct t_shim_class *cls)
 {
+    t_shim_class_unwind(cls); /* before its first record: the class may record as soon as it is registered */
     t_shim_lock();
     int ok = 1;
     const int n = t_shim_num_classes;
@@ -3614,7 +3625,6 @@ static void t_shim_sync(const tractor *t)
     t_shared.max_ret_level = t->max_ret_level;
     t_shared.ret_levels = t->ret_levels;
     t_shared.num_addrs = t->num_addrs;
-    t_shared.full_ompt_unwind = t->full_ompt_unwind;
     t_shared.lowval = t->lowval;
     t_shared.highval = t->highval;
     t_shared.binval = t->binval;
@@ -3637,9 +3647,8 @@ struct t_shim_state t_shared = {
     0,
     0, /* t_pid, t_max_tid_num */
     0,
-    0, /* max_ret_level, ret_levels, num_addrs, full_ompt_unwind */
+    0, /* max_ret_level, ret_levels, num_addrs */
     NULL,
-    0,
     0,
     NULL, /* lowval, highval, binval, lowfort, highfort */
     NULL,

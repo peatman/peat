@@ -255,6 +255,17 @@ int t_addr_in_fortran_lib(const void *addr); /* tractor.cpp: in any of the MPI F
         }                                               \
     } while (0)
 
+/* in an event class: full (the frame chain, as stack_unwind) only when the class allows it, full_unwind
+   (t_shim_class::full_unwind), else the first return address on every level */
+#define stack_unwind_class(full_unwind, lev_num, store_addr, levels) \
+    do {                                                              \
+        if ((full_unwind) && fullstack_permission[fidc]) {            \
+            stack_unwind_x(lev_num, store_addr, levels)               \
+        } else {                                                      \
+            stack_unwind0(lev_num, store_addr, levels)                \
+        }                                                             \
+    } while (0)
+
 /*
 #define stack_unwind(lev_num,store_addr,levels) {                                                                                    \
     int  start_frame=0;                                                                                                              \
@@ -269,6 +280,7 @@ int t_addr_in_fortran_lib(const void *addr); /* tractor.cpp: in any of the MPI F
 
 #else
 #define stack_unwind(lev_num, store_addr, levels)
+#define stack_unwind_class(full_unwind, lev_num, store_addr, levels)
 #define mpi_internal_stack_unwind(lev_num, store_addr, levels)
 #endif
 

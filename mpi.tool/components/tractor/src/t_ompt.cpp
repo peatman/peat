@@ -33,6 +33,9 @@ static const bool t_ompt_core_ok = T_CLASS_CORE_CHECK("OpenMP (OMPT)");
 T_CLASS_STATIC msl_event stored_section_events;
 static int begins = 0;
 static long long uniq_id = 0;
+/* the frame chain of the OMPT records (PEAT_TRACTOR_FULL_OMPT_UNWIND): off by default, the callbacks are called by the
+   OpenMP runtime, which may have no frame pointers (t_shim_class::full_unwind) */
+static int t_ompt_full_unwind = 0;
 #if 0 /* explicit tasks take their ids from uniq_implicit_task_id (one id space for task_schedule) */
 static long long uniq_task_id = 0;
 #endif
@@ -59,11 +62,7 @@ static msl_event *record_ompt_event(short func0, short func1, const void *pcode)
         return NULL;
     PEAT_Addr *t_addrs;
     T_CORE_ALLOCATE(tid, level, &t_event, &t_addrs);
-    if (T_CORE(full_ompt_unwind)) {
-        stack_unwind(T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
-    } else {
-        stack_unwind0(T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
-    }
+    stack_unwind_class(t_ompt_full_unwind, T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
     t_event->func_id = func1;
     t_event->tscs[0] = tsc_entry;
     t_event->tscs[2] = tid;
@@ -605,7 +604,7 @@ T_CLASS_STATIC int t_ompt_init(ompt_function_lookup_t lookup, int initial_device
     __DEBUG_PROLOG_OMPT_LAYER__
     int successes = 0;
     debug_printf("ompt_init started...\n");
-    static const struct t_shim_class t_ompt_class = {"OMPT", NULL, t_ompt_finalize_class, NULL};
+    static const struct t_shim_class t_ompt_class = {"OMPT", NULL, t_ompt_finalize_class, NULL, NULL, NULL, 0, 0, "OMPT", 0, &t_ompt_full_unwind};
     if (!T_CORE_REGISTER_CLASS(&t_ompt_class)) /* another copy of OMPT is set up already */
         return 0;
 

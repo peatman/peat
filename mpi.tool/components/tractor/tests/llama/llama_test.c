@@ -15,7 +15,10 @@
  *   calls <rank>: <function>=<count> ...
  * and the sums of the tokens and outputs of its llama_process batches:
  *   batches <rank>: tokens=<n> outputs=<n>
- * run.sh compares them with the records of the rank's trace and their arguments. Exits non-zero on any failure. */
+ * run.sh compares them with the records of the rank's trace and their arguments. Exits non-zero on any failure.
+ * main runs the test NEST_LEVELS calls deep (nest4 .. nest1, then run_test, all noinline): the stack of every record of
+ * the program, MPI_Init included, has NEST_LEVELS + 1 frames with frame pointers above main, so tractor can unwind
+ * PEAT_TRACTOR_RETURN_LEVELS=4 levels (run.sh) without reaching main and the C library start code (no frame pointers). */
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
@@ -110,7 +113,7 @@ static void append_piece(const struct llama_vocab *vocab, llama_token id, char *
     text[len + n] = 0;
 }
 
-int main(int argc, char **argv)
+static __attribute__((noinline)) int run_test(int argc, char **argv)
 {
 #ifdef USE_MPI
     int size;
@@ -276,4 +279,23 @@ int main(int argc, char **argv)
     int status = 0;
 #endif
     return status;
+}
+
+/* the chain main -> nest4 -> nest3 -> nest2 -> nest1 -> run_test; the asm keeps the calls out of tail position */
+#define NEST_LEVELS 4
+#define NEST(name, next)                                              \
+    static __attribute__((noinline)) int name(int argc, char **argv) \
+    {                                                                 \
+        int rc = next(argc, argv);                                    \
+        __asm__ volatile("" ::: "memory");                            \
+        return rc;                                                    \
+    }
+NEST(nest1, run_test)
+NEST(nest2, nest1)
+NEST(nest3, nest2)
+NEST(nest4, nest3)
+
+int main(int argc, char **argv)
+{
+    return nest4(argc, argv);
 }

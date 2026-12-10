@@ -60,7 +60,6 @@ struct t_shim_state {
     int max_ret_level;           /* stack unwinding, see stack_unwind in t_defines.h */
     int *ret_levels;
     int num_addrs;
-    int full_ompt_unwind;
     void *lowval, *highval, *binval, *lowfort, *highfort;
     int counters_size;   /* bytes of a counter sample (hardware counters, memory), 0 without */
     int compress_events; /* PEAT_TRACTOR_COMPRESS_EVENTS */
@@ -153,6 +152,14 @@ struct t_shim_class {
     const long long *time;     /* the time of the class (timer ticks), NULL: the class has none */
     const char *time_group;    /* the group its time is summed into ("GPU"), NULL: name */
     int first_id, last_id;     /* its functions (*_THROUGH ids, both included), 0, 0: none */
+    /* the stack of its records: the frame chain is walked (PEAT_TRACTOR_RETURN_LEVELS) only if *full_unwind is set;
+       otherwise every level gets the first return address. The core sets it when the class registers, from
+       PEAT_TRACTOR_FULL_<unwind_key>_UNWIND, else unwind_default. Off for the classes whose functions are called by
+       code that may have no frame pointers (a runtime that cannot be rebuilt, the start of its worker threads).
+       full_unwind NULL: the class records no stacks. */
+    const char *unwind_key;
+    int unwind_default;
+    int *full_unwind;
 };
 
 extern struct t_shim_state t_shared; /* defined by the core library (tractor.cpp) */

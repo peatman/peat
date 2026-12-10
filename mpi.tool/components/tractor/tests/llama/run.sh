@@ -19,12 +19,18 @@
 # Environment:
 #   LLAMA_ROOT=<llama.cpp tree>   default ~/llama.cpp; libraries from $LLAMA_ROOT/build-linux/bin (LLAMA_LIB=<dir>),
 #                                 built with shared libraries and GCC (the wrappers need the calls to go through the PLT)
+#                                 and frame pointers (CMAKE_C_FLAGS/CMAKE_CXX_FLAGS="-fno-omit-frame-pointer
+#                                 -mno-omit-leaf-frame-pointer": tractor unwinds the stack along them)
 #   LLAMA_MODEL=<model.gguf>      default $LLAMA_ROOT/models/7B/ggml-model-q4_0.gguf
 #   TRACTOR_CORE=<lib>            serial: the core, default lib/gnu/libtractor.core.so
 #   TRACTOR_MPI=<lib>             mpi: the MPI layer, default lib/gnu/libtractor.mpich5.eng.so
 #   TRACTOR_LLAMA=<lib>           the llama.cpp shim, default lib/gnu/libtractor.llama.so
 #   TRACTOR_GGML=<lib>            the ggml CPU kernel shim, default lib/gnu/libtractor.ggml.so
 #   TRACTOR=0                     only the plain runs
+#   PEAT_TRACTOR_RETURN_LEVELS=<list>  the stack levels of every record, default 0,1,2,3,4 (llama_test runs its calls 4
+#                                 levels below main, llama.cpp and llama_test are built with frame pointers);
+#                                 the ggml CPU records get the first return address only (PEAT_TRACTOR_FULL_GGML_UNWIND=0,
+#                                 the default: they also run in the OpenMP worker threads)
 #   MAT=<path to mat>             also run mat on every trace
 #   CLEAN=1                       remove the trace dirs when all checks pass
 #   OMPT=1                        also preload the OpenMP shim (lib/gnu/libtractor.ompt.so): the ggml CPU backend's
@@ -54,7 +60,7 @@ model=${LLAMA_MODEL:-$llama_root/models/7B/ggml-model-q4_0.gguf}
 [ -f "$llama_lib/libllama.so" ] || { echo "no libllama.so in $llama_lib"; exit 2; }
 [ -f "$model" ] || { echo "no model: $model"; exit 2; }
 
-llama_flags="-O1 -g -Wall -I$llama_root/include -I$llama_root/ggml/include"
+llama_flags="-O1 -g -fno-omit-frame-pointer -Wall -I$llama_root/include -I$llama_root/ggml/include"
 llama_link="-L$llama_lib -Wl,-rpath,$llama_lib -lllama -lggml-base"
 mpi_root=$(dirname $(dirname $(which mpiexec)))
 gcc $llama_flags llama_test.c -o llama_test $llama_link || exit 1
@@ -92,7 +98,7 @@ fi
 export FI_PROVIDER=shm
 export PEAT_TRACTOR_PRINT_FUNC_NAMES=1
 export PEAT_TRACTOR_WRITE_TRACE=1
-export PEAT_TRACTOR_RETURN_LEVELS=0
+export PEAT_TRACTOR_RETURN_LEVELS=${PEAT_TRACTOR_RETURN_LEVELS:-0,1,2,3,4}
 export PEAT_TRACTOR_TMP_DIR=/tmp
 # the llama.cpp stages, the ggml CPU kernels (a record per worker thread) and the CUDA stream lanes need more threads and
 # nesting levels than the defaults

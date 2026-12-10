@@ -133,7 +133,10 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_PRINT_FUNC_NAMES=1|0        - print MPI function names during the run (default: off)
        export PEAT_TRACTOR_USE_SIGNALS=1|0             - install signal handlers for clean trace flushing on crash/termination (default: off)
        export PEAT_TRACTOR_PARSE_OPENMP                - removed, no effect: OpenMP (OMPT) events are recorded when the OMPT shim libtractor.ompt.so is preloaded
-       export PEAT_TRACTOR_FULL_OMPT_UNWIND=<value>    - depth of OMPT call-stack unwinding (default: 0)
+       export PEAT_TRACTOR_FULL_<CLASS>_UNWIND=1|0     - full (1) or first-caller-only (0) stack unwinding of the records of an event class,
+                                                        CLASS: OMPT, ACC, OPENCL, LEVELZERO, CUDA, GGML (default: 0, called by runtimes or in
+                                                        their worker threads, possibly without frame pointers) and LLAMA (default: 1). Combined
+                                                        with PEAT_TRACTOR_INCLUDE/EXCLUDE_FULL_STACK_EVENTS: full only if both allow it
        export PEAT_TRACTOR_ABORT_SLEEP=<seconds>       - seconds to sleep before aborting on fatal error, to allow ranks to flush their files (default: 300)
        export PEAT_TRACTOR_COLLECT_TRANSPORT=1|0             - collect transport-API (PSM2/PSM3/Verbs/UCX/OFI) events, when PEAT_TRACTOR_WRITE_TRACE is on
        export PEAT_TRACTOR_TRANSPORT_LAYER=ucx|ofi|psm2|psm3 - collect transport-API (PSM2/PSM3/Verbs/UCX/OFI) events, when PEAT_TRACTOR_COLLECT_TRANSPORT is on (only for libraries with .eng suffix)

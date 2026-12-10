@@ -88,6 +88,9 @@ static const int t_acc_events_num = sizeof(t_acc_events) / sizeof(t_acc_events[0
 // the *_start record waiting for its *_end, one per function and thread
 static msl_event **volatile stored_acc_events[ACC_SLOTS];
 static acc_prof_reg t_acc_unreg = NULL;
+/* the frame chain of the OpenACC records (PEAT_TRACTOR_FULL_ACC_UNWIND): off by default, the callbacks are called by the
+   OpenACC runtime, which may have no frame pointers (t_shim_class::full_unwind) */
+static int t_acc_full_unwind = 0;
 T_CLASS_STATIC void t_acc_finalize();
 
 #define ACC_HAS_FIELD(info, type, field) ((info)->valid_bytes >= (int)(offsetof(type, field) + sizeof(((type *)0)->field)))
@@ -159,7 +162,7 @@ static msl_event *record_acc_event(short func1, const long long *params)
     long long tsc_entry;
     pid_t tid_in;
     int tid;
-    const PEAT_MPI_Func_ID_Through fidc = (PEAT_MPI_Func_ID_Through)func1; // used by stack_unwind()
+    const PEAT_MPI_Func_ID_Through fidc = (PEAT_MPI_Func_ID_Through)func1; // used by stack_unwind_class()
     PEAT_Proc core_id;
     PEAT_Addr *t_addrs;
     if (T_CORE(tractor_initialized) < 1)
@@ -174,11 +177,7 @@ static msl_event *record_acc_event(short func1, const long long *params)
     t_event->gpu.num_out_arguments = 0;
     t_event->gpu.num_extra_arguments = 0;
     T_CORE_WRITE_RECORDS(tid, level, params, ACC_PARAMS_NUM);
-    if (T_CORE(full_ompt_unwind)) {
-        stack_unwind(T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
-    } else {
-        stack_unwind0(T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
-    }
+    stack_unwind_class(t_acc_full_unwind, T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
     t_event->func_id = func1;
     t_event->tscs[0] = tsc_entry;
     t_event->tscs[2] = tid;
@@ -258,7 +257,7 @@ static void t_acc_register_all(acc_prof_reg reg, acc_prof_reg unreg)
 {
     if (t_acc_unreg != NULL) // already registered, the runtime must not get the callbacks twice
         return;
-    static const struct t_shim_class t_acc_class = {"OpenACC", NULL, t_acc_finalize, NULL, &t_acc_time, "GPU", ACC_START_GROUP_THROUGH, ACC_END_GROUP_THROUGH};
+    static const struct t_shim_class t_acc_class = {"OpenACC", NULL, t_acc_finalize, NULL, &t_acc_time, "GPU", ACC_START_GROUP_THROUGH, ACC_END_GROUP_THROUGH, "ACC", 0, &t_acc_full_unwind};
     if (!T_CORE_REGISTER_CLASS(&t_acc_class)) // another copy of the shim has registered its callbacks
         return;
     t_acc_unreg = unreg;

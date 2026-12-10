@@ -857,7 +857,7 @@ my $funcretcode=t_comm_func::remove_typenames_retcode($retcode);
 (my $ptr_retcode=$retcode) =~ s/\bZE_APIEXPORT\s+//g;
 my $t_func_pointer="static $ptr_retcode (*t_$funcname)($funcpars) = 0;";
 my $rtdl="if(!t_$funcname) { t_$funcname = reinterpret_cast<$ptr_retcode (*)($funcpars)>(dlsym(RTLD_NEXT, \"$funcname\")); }\n" ;
-my ($gpu_inert,$gpu_time)=($properties =~ /CLASS_CL/) ? ("t_cl_inert","t_cl_time") : ("t_ze_inert","t_ze_time"); # gpu_general.code.inc
+my ($gpu_inert,$gpu_time,$gpu_unwind)=($properties =~ /CLASS_CL/) ? ("t_cl_inert","t_cl_time","t_cl_full_unwind") : ("t_ze_inert","t_ze_time","t_ze_full_unwind"); # gpu_general.code.inc
 #print STDERR "Include written\n";
 
 #if ($funcname =~/clCreateContext/) {
@@ -960,6 +960,7 @@ print STDERR "Function $prototype:$@ generated\n";
 sub make_class_llama {
 my $line=shift;
 my $skip_flag=shift; # the inert flag of this copy of the class: t_llama_inert, t_ggml_inert or t_cuda_inert
+(my $unwind_flag=$skip_flag) =~ s/_inert$/_full_unwind/; # its t_shim_class::full_unwind: t_llama_full_unwind, ...
 my @line=@$line;
 my $retcode=t_comm_func::purify_val($line[1]);
 my $funcname=$line[2];
@@ -1174,6 +1175,7 @@ sub cuda_section {
   print "#include <dlfcn.h>\n";
   # each copy of the CUDA class has its own (t_cupti.cpp): the wrappers of a copy that is not the registered one pass through
   print "extern bool t_cuda_inert __attribute__((visibility(\"hidden\")));\n";
+  print "extern int t_cuda_full_unwind __attribute__((visibility(\"hidden\")));\n";
   # the cuBLAS headers bring C++ (cuda_fp16.h operators): included outside the extern "C" block of mpi_layer.cpp.in
   print "#if defined(__CPLUSPLUS__) || defined(__cplusplus)\n}\n#endif\n";
   print "#include <cublas_v2.h>\n";
@@ -1222,14 +1224,18 @@ sub gpu_section {
   # the time of the class (t_shim_class::time), summed into the GPU time by the core
   print "static long long t_cl_time = 0;\n" if $parse_gpu_cl;
   print "static long long t_ze_time = 0;\n" if $parse_gpu_ze;
+  # the frame chain of the records (t_shim_class::full_unwind): off by default, the API may be called by a runtime or
+  # library without frame pointers (SYCL, oneDNN, ...)
+  print "__attribute__((visibility(\"hidden\"))) int t_cl_full_unwind = 0;\n" if $parse_gpu_cl;
+  print "__attribute__((visibility(\"hidden\"))) int t_ze_full_unwind = 0;\n" if $parse_gpu_ze;
   print "__attribute__((constructor)) static void t_gpu_register(void)\n{\n";
   print "    const bool core_ok = t_shim_state_check(&t_shared, \"OpenCL/LevelZero\");\n";
   if ($parse_gpu_cl) {
-    print "    static const struct t_shim_class t_cl_class = {\"OpenCL\", NULL, NULL, NULL, &t_cl_time, \"GPU\", CL_START_GROUP_THROUGH, CL_END_GROUP_THROUGH};\n";
+    print "    static const struct t_shim_class t_cl_class = {\"OpenCL\", NULL, NULL, NULL, &t_cl_time, \"GPU\", CL_START_GROUP_THROUGH, CL_END_GROUP_THROUGH, \"OPENCL\", 0, &t_cl_full_unwind};\n";
     print "    if (!core_ok || !t_shared.register_class(&t_cl_class))\n        t_cl_inert = true; /* no core, or another copy records */\n";
   }
   if ($parse_gpu_ze) {
-    print "    static const struct t_shim_class t_ze_class = {\"LevelZero\", NULL, NULL, NULL, &t_ze_time, \"GPU\", ZE_START_GROUP_THROUGH, ZE_END_GROUP_THROUGH};\n";
+    print "    static const struct t_shim_class t_ze_class = {\"LevelZero\", NULL, NULL, NULL, &t_ze_time, \"GPU\", ZE_START_GROUP_THROUGH, ZE_END_GROUP_THROUGH, \"LEVELZERO\", 0, &t_ze_full_unwind};\n";
     print "    if (!core_ok || !t_shared.register_class(&t_ze_class))\n        t_ze_inert = true;\n";
   }
   print "}\n";
@@ -1288,6 +1294,10 @@ sub llama_section {
     last if (/llama_layer_starts_here/);
   }
   my ($inert,$class,$check)=$which eq "ggml" ? ("t_ggml_inert","ggml CPU","ggml CPU kernels") : ("t_llama_inert","llama.cpp","llama.cpp");
+  # ggml: its functions also run in the OpenMP worker threads, whose stack starts in the runtime (no frame pointers)
+  my ($key,$unwind_flag,$unwind_default,$unwind_why)=$which eq "ggml"
+      ? ("GGML","t_ggml_full_unwind",0,"off by default, the functions also run in the OpenMP worker threads, whose stack starts in\n   the runtime (no frame pointers)")
+      : ("LLAMA","t_llama_full_unwind",1,"on by default, called by the application");
   print "#ifdef _T_LLAMA_\n";
   print "#include <dlfcn.h>\n";
   print "#include \"llama.h\" /* by-value parameters (llama_model_params, llama_context_params) need the real layouts */\n";
@@ -1297,9 +1307,11 @@ sub llama_section {
 /* this copy of the $class class is not the registered one (another library has it set up): its wrappers pass the
    calls through. Hidden: each copy has its own. */
 __attribute__((visibility("hidden"))) bool $inert = false;
+/* the frame chain of the records (t_shim_class::full_unwind, PEAT_TRACTOR_FULL_${key}_UNWIND): $unwind_why */
+__attribute__((visibility("hidden"))) int $unwind_flag = $unwind_default;
 __attribute__((constructor)) static void ${inert}_register(void)
 {
-    static const struct t_shim_class t_class = {"$class", NULL, NULL, NULL};
+    static const struct t_shim_class t_class = {"$class", NULL, NULL, NULL, NULL, NULL, 0, 0, "$key", $unwind_default, &$unwind_flag};
     if (!t_shim_state_check(&t_shared, "$check") || !t_shared.register_class(&t_class))
         $inert = true; /* no core, or another copy records */
 }

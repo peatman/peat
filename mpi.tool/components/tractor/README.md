@@ -202,7 +202,11 @@ export PEAT_TRACTOR_MAX_ADDRESS=<max_adress>
     are system specific. Usualy user should leave them blank.
 export PEAT_TRACTOR_USE_SIGNALS=1 - Install handlers for some system signals to catch exceptions or MPI daemon termination signals
 export PEAT_TRACTOR_MAX_THREADS=<value> maximum allowed threads (default 6, safe selection is OMP_NUM_THREADS+5)
-export PEAT_TRACTOR_FULL_OMPT_UNWIND full (1) or partial (1st caller) (0) unwind of OpenMP events
+export PEAT_TRACTOR_FULL_<CLASS>_UNWIND full (1) or partial (1st caller on every level) (0) stack unwind of the records of an
+    event class, CLASS: OMPT, ACC, OPENCL, LEVELZERO, CUDA, GGML (default 0: their functions are called by runtimes or
+    run in runtime worker threads, which may have no frame pointers, a full unwind can crash there) and LLAMA (default 1,
+    called by the application). A record gets the full stack only if its class allows it and the
+    PEAT_TRACTOR_INCLUDE/EXCLUDE_FULL_STACK_EVENTS selection includes it; the MPI records follow the selection only.
 Removed, no effect: PEAT_TRACTOR_PARSE_OPENMP, PEAT_TRACTOR_PARSE_OPENACC, PEAT_TRACTOR_PARSE_LLAMA,
     PEAT_TRACTOR_PARSE_GGML_CPU, PEAT_TRACTOR_PARSE_CUDA. An event class records when its shim is preloaded and not
     otherwise: libtractor.ompt.so (OpenMP), libtractor.acc.so (OpenACC; it registers itself with the OpenACC runtime and

@@ -51,6 +51,9 @@ extern "C" {
 /* this copy of the CUDA class is not the registered one (another library has it set up): it records nothing, its cuBLAS
    wrappers (generated, mpi_layer.pl) pass the calls through. Hidden: each copy has its own. */
 __attribute__((visibility("hidden"))) bool t_cuda_inert = false;
+/* the frame chain of the CUDA records (the cuBLAS wrappers; PEAT_TRACTOR_FULL_CUDA_UNWIND): off by default, cuBLAS is
+   called by libraries that may have no frame pointers (t_shim_class::full_unwind). Hidden, as t_cuda_inert. */
+__attribute__((visibility("hidden"))) int t_cuda_full_unwind = 0;
 /* the time of the class (t_shim_class::time): the device activities that count into the GPU time */
 static long long t_cuda_time = 0;
 }
@@ -483,7 +486,7 @@ static const char *t_cupti_info(void)
    already. A second copy of the shim stays inert. */
 __attribute__((constructor)) static void t_cupti_register(void)
 {
-    static const struct t_shim_class t_cuda_class = {"CUDA", t_cupti_init, t_cupti_finalize, t_cupti_info, &t_cuda_time, "GPU", CUDA_START_GROUP_THROUGH, CUDA_END_GROUP_THROUGH};
+    static const struct t_shim_class t_cuda_class = {"CUDA", t_cupti_init, t_cupti_finalize, t_cupti_info, &t_cuda_time, "GPU", CUDA_START_GROUP_THROUGH, CUDA_END_GROUP_THROUGH, "CUDA", 0, &t_cuda_full_unwind};
     if (!T_CLASS_CORE_CHECK("CUDA (CUPTI, cuBLAS)") || !T_CORE_REGISTER_CLASS(&t_cuda_class))
         t_cuda_inert = true; /* no core, or the other copy records (CUPTI and cuBLAS) */
 }

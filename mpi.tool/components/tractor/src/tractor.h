@@ -133,7 +133,6 @@ struct tractor : t_base_event {
 
     int abort_sleep;
     int max_ret_level;
-    int full_ompt_unwind;
     int resolve_comms_and_ranks;
     int *ret_levels;
     int t_o_levels;

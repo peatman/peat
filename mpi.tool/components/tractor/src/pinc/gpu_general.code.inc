@@ -60,7 +60,7 @@ T_COUNTERS_ENTRY();
     if (level>=0) __msl_leave_call(tid); /* also when the record was discarded */
     if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
         tsc_mpi_exit = peat_get_time();
-        stack_unwind(gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
+        stack_unwind_class($gpu_unwind,gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
         t_event->func_id = $funcid_through;
         t_event->num_children += (short)(__msl_child_base(tid,level) - children_base);
         $record_out_params
