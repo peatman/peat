@@ -1369,8 +1369,6 @@ void TV::draw_view(double start)
     update();
 }
 
-#define MAX_L_DISTANCE 5
-
 // Opens the source locations stored with a clicked item (see the "src_file<N>"/"src_line<N>" keys). When the
 // item belongs to a function but none of its locations is resolved (no debug information: the file is empty
 // or "??"), this is told at once instead of offering to search for a file with no name.
@@ -1392,10 +1390,6 @@ void TV::open_item_sources(const QVariantMap &userData, QWidget *parent)
             elements->update_src_dirs();
             if (sourceLine > 0)
                 viewer->go_to_line(sourceLine);
-            int found_line = viewer->search_text(func, false, TextViewer::SearchFromCurrent, false, false);
-            if (found_line > 0 && sourceLine - found_line < MAX_L_DISTANCE) {
-                viewer->go_to_line(found_line);
-            }
             viewer->show();
         }
     }
