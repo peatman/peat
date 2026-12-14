@@ -48,15 +48,9 @@ PEAT_Bool Coll_Storage::update_release()
 {
     if (!assembled)
         return false;
-#ifdef PEAT_OMP
-    coll_mutex.lock();
-#endif
     for (std::map<PEAT_Rank, PET_Coll_Event *>::iterator evt_it = events.begin(); evt_it != events.end(); ++evt_it) {
         evt_it->second->update_pending();
     }
-#ifdef PEAT_OMP
-    coll_mutex.unlock();
-#endif
     return true;
 }
 

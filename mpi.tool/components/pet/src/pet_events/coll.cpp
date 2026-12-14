@@ -75,6 +75,8 @@ PEAT_Bool PET_Coll_Event::safe_to_delete()
 }
 PEAT_Bool PET_Coll_Event::can_be_destroyed()
 {
+    if (!PET_Local_Event::can_be_destroyed())
+        return false;
     const std::vector<PET_Event *> &kids = child_iteration_list();
     PEAT_Num size = kids.size();
     for (PEAT_Num i = 0; i < size; i++) {

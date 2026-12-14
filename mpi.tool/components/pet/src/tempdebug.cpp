@@ -73,6 +73,7 @@ void pet_throw_error(const void *pet_core_ptr, const void *event_ptr, const void
     const TE_Event *te_event = static_cast<const TE_Event *>(aux_event_ptr);
     const Estimation_Event *ee_event = static_cast<const Estimation_Event *>(aux_event_ptr);
     perror(str);
+    abort();
 }
 void pet_warning(const void *pet_core_ptr, const void *event_ptr, const char *str)
 {

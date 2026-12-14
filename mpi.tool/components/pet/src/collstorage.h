@@ -59,11 +59,6 @@ struct Coll_Storage {
         func_id = s.func_id;
         assembled = s.assembled;
     }
-
-  private:
-#ifdef PEAT_OMP
-    PEAT_Mutex coll_mutex;
-#endif
 };
 std::ostream &operator<<(std::ostream &dbg, const Coll_Storage &rec);
 #endif

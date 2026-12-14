@@ -112,6 +112,9 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
     for (std::vector<PET_Node>::iterator node_it = nodes.begin(); node_it != nodes.end(); ++node_it) {
         node_it->create_transenvs(transport);
     }
+    // all ranks exist before any parallel phase: the node maps are only read from then on, without a lock
+    for (std::map<PEAT_Rank, std::string>::const_iterator it = globals.pe_MPI_files_in_rank.begin(); it != globals.pe_MPI_files_in_rank.end(); ++it)
+        nodes[ptp->get_tgt_node(it->first)].ranks[it->first];
     if (0 == globals.comm_rank) {
         PCCOUT << "CPU frequency is set to " << get_trace_freq() << "\n";
         PCCOUT << "Target CPU frequency is set to " << get_target_freq() << "\n";
@@ -129,6 +132,17 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
     }
 
     return;
+}
+
+PET_Rank *PET_Core::find_pet_rank(PEAT_Node node, PEAT_Rank rank)
+{
+    std::map<PEAT_Rank, PET_Rank>::iterator it = nodes[node].ranks.find(rank);
+    if (it == nodes[node].ranks.end()) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "Rank %d (node %d) is not in the trace.\n", (int)rank, (int)node);
+        pet_throw_error(this, NULL, NULL, buf);
+    }
+    return &it->second;
 }
 
 PET_Core::~PET_Core()
@@ -262,10 +276,11 @@ PEAT_Bool PET_Core::handle_coll(PET_Coll_Event *event)
         if (collective->events.size() == collective->size) {
             collective->assembled = true;
         }
+        const PEAT_Bool released = collective->update_release(); // reads assembled and events: still under coll_mutex
 #ifdef PEAT_OMP
         coll_mutex.unlock();
 #endif
-        return (collective->update_release());
+        return released;
     }
 #ifdef PEAT_OMP
     coll_mutex.unlock();

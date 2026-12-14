@@ -117,40 +117,8 @@ class PET_Core
         return nodes[node].ranks[rank].threads[thread];
     }
 
-    PET_Rank *get_pet_rank(PEAT_Rank rank)
-    {
-        PEAT_Node node = ptp->get_tgt_node(rank);
-#ifdef PEAT_OMP
-        if (nodes[node].ranks.count(rank) == 1) { // nothing to create just get the pointer
-            return &nodes[node].ranks[rank];
-        }
-        PET_Rank *pet_rank;
-        rank_mutex.lock(); // structure is changed use lock/unlock
-        pet_rank = &nodes[node].ranks[rank];
-        rank_mutex.unlock();
-        return pet_rank;
-#else
-        return &nodes[node].ranks[rank];
-#endif
-    }
-
-    PET_Rank *get_pet_rank(PET_Event *evt)
-    {
-        PEAT_Node node = evt->node;
-        PEAT_Rank rank = evt->rank;
-#ifdef PEAT_OMP
-        if (nodes[node].ranks.count(rank) == 1) {
-            return &nodes[node].ranks[rank]; // nothing to create just get the pointer
-        }
-        PET_Rank *pet_rank;
-        rank_mutex.lock(); // structure is changed use lock/unlock
-        pet_rank = &nodes[node].ranks[rank];
-        rank_mutex.unlock();
-        return pet_rank;
-#else
-        return &nodes[node].ranks[rank];
-#endif
-    }
+    PET_Rank *get_pet_rank(PEAT_Rank rank) { return find_pet_rank(ptp->get_tgt_node(rank), rank); }
+    PET_Rank *get_pet_rank(PET_Event *evt) { return find_pet_rank(evt->node, evt->rank); }
 
     PET_Node *get_pet_node(PET_Event *evt)
     {
@@ -430,12 +398,12 @@ class PET_Core
 
   protected:
     std::vector<PET_Node> nodes; // events in ranks
+    PET_Rank *find_pet_rank(PEAT_Node node, PEAT_Rank rank); // every rank is created in the constructor; an unknown one is fatal
 #ifdef PEAT_OMP
     // PEAT_Mutex* ins_rem_mutexes;
     PEAT_Mutex *read_mutexes;
     // PEAT_Mutex* match_mutexes;
     PEAT_Mutex coll_mutex;
-    PEAT_Mutex rank_mutex;
     String_Split *trace_line_MPIs;
     String_Split *trace_line_TRCs;
 #else
