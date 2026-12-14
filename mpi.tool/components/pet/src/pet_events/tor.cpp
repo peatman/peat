@@ -117,9 +117,9 @@ PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
     if (check_tx()) {
         gz_bind->printf(rank, "%d:%s:%d:%s:%s:%d:%s:%lld\n", PEAT_RT_Bind_Peer,
                         global_func_id.name_by_idx(func_id),
-                        rank, ids_str().c_str(),
+                        rank, bind_ids_str().c_str(),
                         global_func_id.name_by_idx(peer_completion_func_id),
-                        peer_rank, peat_ids_string(peer_completion_ids).c_str(), t_bytes);
+                        peer_rank, peat_bind_ids_string(peer_completion_ids, peer_completion_init_ids).c_str(), t_bytes);
         get_core()->messages_bound[rank]++;
 
     } /*else {
@@ -136,9 +136,9 @@ PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
     if (request > 0 && get_completion() != NULL) { // check for orphanity
         gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                         global_func_id.name_by_idx(func_id),
-                        ids_str().c_str(),
+                        bind_ids_str().c_str(),
                         global_func_id.name_by_idx(get_completion()->func_id),
-                        get_completion()->ids_str().c_str());
+                        get_completion()->bind_ids_str().c_str());
         get_core()->messages_bound[rank]++;
     }
     return true;
@@ -243,10 +243,10 @@ PEAT_Bool PET_ToR_Event::bind()
     if (!ready_to_bind())
         return false;
     const PET_Bind_Store &bind_store = get_core()->get_bind_store();
-    const PET_Bind_Key *peer_key = check_tx() ? bind_store.find_send_peer(rank, ids) : bind_store.find_recv_peer(rank, ids);
+    const PET_Bind_Key *peer_key = check_tx() ? bind_store.find_send_peer(bind_key()) : bind_store.find_recv_peer(bind_key());
     if (!peer_key)
         return false;
-    PET_Event *peer_event = get_core()->get_pet_rank(peer_key->rank)->find_event_by_ids(peer_key->ids);
+    PET_Event *peer_event = get_core()->find_bound_event(*peer_key);
     if (!peer_event)
         return false; // the peer record hasn't been read yet; bind() is retried later as estimation progresses
     PET_ToR_Event *event = static_cast<PET_ToR_Event *>(peer_event);
@@ -870,6 +870,8 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             put_transport_event_stat();
         if (get_completion_target()) {
             submit(event->start, EET_CHILD_COMPLETED, get_completion_target(), this, NULL);
+        } else if (!init_ids.empty() && parent_event) { // started by MPI_Start(all), which waits for all it started
+            submit(event->start, EET_NOTIFY, parent_event, this, NULL);
         }
         break;
     case EET_CHILD_COMPLETED:
@@ -1288,19 +1290,20 @@ PEAT_Bool PET_Probe_Event::bind()
 #ifdef _PET_USE_BIND_STORE_
     const PET_Bind_Store &bind_store = get_core()->get_bind_store();
     PEAT_MPI_Func_ID bound_recv_func = TMPI_FUNC_ID_NONE;
-    const PET_Bind_Key *recv_key = host_event == NULL ? bind_store.find_probe_recv(rank, ids, &bound_recv_func) : NULL;
+    const PET_Bind_Key *recv_key = host_event == NULL ? bind_store.find_probe_recv(bind_key(), &bound_recv_func) : NULL;
     if (recv_key == NULL) { // no message found or never received, or a probe inside a collective (its container models it)
         set_treat_as_local();
         return true;
     }
     recv_ids = recv_key->ids; // passed on to the output bind file whatever the model does with the probe
+    recv_init_ids = recv_key->init_ids;
     recv_func_id = bound_recv_func;
     // eager or rendezvous, as the sender decides it (PET_ToR_Event::is_rdv(TX)) - from mat's binding of the receive: the
     // send itself may be estimated and gone by now
-    const PET_Bind_Key *send_key = bind_store.find_recv_peer(rank, recv_key->ids);
+    const PET_Bind_Key *send_key = bind_store.find_recv_peer(*recv_key);
     PEAT_MPI_Func_ID send_func_id = TMPI_FUNC_ID_NONE;
     PEAT_LNum size = -1;
-    if (send_key == NULL || !bind_store.find_send_info(rank, recv_key->ids, send_func_id, size) || send_func_id == TMPI_FUNC_ID_NONE) {
+    if (send_key == NULL || !bind_store.find_send_info(*recv_key, send_func_id, size) || send_func_id == TMPI_FUNC_ID_NONE) {
         set_treat_as_local();
         return true;
     }
@@ -1311,7 +1314,7 @@ PEAT_Bool PET_Probe_Event::bind()
         set_treat_as_local();
         return true;
     }
-    PET_Event *recv = get_core()->get_pet_rank(rank)->find_event_by_ids(recv_key->ids);
+    PET_Event *recv = get_core()->find_bound_event(*recv_key);
     if (recv == NULL) {
         wait_rank = rank; // the receive follows the probe: read on
         return false;
@@ -1376,8 +1379,8 @@ PET_Event *PET_Probe_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
     write_trace_line(gz_MPI, annotation);
     if (!recv_ids.empty()) {
         gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Probe,
-                        global_func_id.name_by_idx(func_id), ids_str().c_str(),
-                        global_func_id.name_by_idx(recv_func_id), peat_ids_string(recv_ids).c_str());
+                        global_func_id.name_by_idx(func_id), bind_ids_str().c_str(),
+                        global_func_id.name_by_idx(recv_func_id), peat_bind_ids_string(recv_ids, recv_init_ids).c_str());
     }
     write_nested_records(gz_MPI, gz_bind);
     return this;

@@ -295,6 +295,28 @@ int peat_ids_parse(const String_Split &line, int pos, int columns, PEAT_Event_ID
     return pos + columns;
 }
 
+std::string peat_bind_ids_string(const PEAT_Event_IDs &ids, const PEAT_Event_IDs &init_ids)
+{
+    std::string out = peat_ids_string(ids);
+    if (init_ids.empty()) {
+        for (size_t i = 0; i < ids.size(); i++)
+            out += ":-1";
+    } else {
+        out += ":";
+        out += peat_ids_string(init_ids);
+    }
+    return out;
+}
+
+int peat_bind_ids_parse(const String_Split &line, int pos, int columns, PEAT_Event_IDs &ids, PEAT_Event_IDs &init_ids)
+{
+    pos = peat_ids_parse(line, pos, columns, ids);
+    pos = peat_ids_parse(line, pos, columns, init_ids);
+    if (init_ids[0] < 0)
+        init_ids.clear();
+    return pos;
+}
+
 int peat_ids_level(const PEAT_Event_IDs &ids)
 {
     int level = 0;

@@ -22,6 +22,7 @@
 #include "common_types.h"
 #include "func_id.h"
 #include "func_split.h"
+#include "pet_bind.h"
 #include "pet_defines.h"
 #include "pet_transport_event.h"
 #include "stat.h"
@@ -80,6 +81,8 @@ struct PET_Event : public PET_Time_Event {
     PEAT_MPI_Func_ID func_id;
     PEAT_MPI_Func_ID parent_func_id;
     PEAT_Event_IDs ids; // id path as written in the trace, padded to the rank's id columns (2 in the legacy format); ids[0] is the top-level id
+    PEAT_Event_IDs start_ids; // an operation started by MPI_Start(all) (a copy of its init): the start's ids; ids are [start, index]
+    PEAT_Event_IDs init_ids;  // such an operation: the ids of the MPI_*_init it was started from; empty for any other record
     PEAT_Time_Parts event_parts, o_event_parts;
     PEAT_Rank rank;
     PEAT_Node node;
@@ -148,6 +151,10 @@ struct PET_Event : public PET_Time_Event {
         ids[1] = index;
     }
     std::string ids_str() const { return peat_ids_string(ids); }
+    const PEAT_Event_IDs &bind_ids() const { return init_ids.empty() ? ids : start_ids; } // what bind files name this record by, with init_ids
+    PET_Bind_Key bind_key() const { return PET_Bind_Key(rank, bind_ids(), init_ids); }
+    std::string bind_ids_str() const { return peat_bind_ids_string(bind_ids(), init_ids); }
+    virtual PET_Event *find_started_event(const PEAT_Event_IDs & /*init*/) { return NULL; } // an MPI_Start(all): its operation started from init
     virtual PEAT_Bool put_t_event(PET_Event *event) // legacy format: place a colt record at its index (ids[1])
     {
         PEAT_UID index = event->sub_index();
@@ -462,6 +469,7 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Event_IDs peer_ids; // id path of the peer record (bind output)
     PEAT_MPI_Func_ID peer_func_id, peer_completion_func_id;
     PEAT_Event_IDs peer_completion_ids; // id path of the record completing the peer (bind output)
+    PEAT_Event_IDs peer_completion_init_ids; // and its init ids: the peer itself when nothing completes it may be a started operation
     PET_Event *peer_event, *comp_event;
     PEAT_Bool block_override;
     PEAT_Bool rs_created;
@@ -479,7 +487,7 @@ struct PET_ToR_Event : public PET_Local_Event {
     }
     PET_ToR_Event(const PET_ToR_Event &s) : PET_Local_Event(s.pet_core), comm(s.comm), t_bytes(s.t_bytes), tag(s.tag), peer_rank(s.peer_rank), request(s.request), message(s.message),
                                             peer_ids(s.peer_ids), peer_func_id(s.peer_func_id), peer_completion_func_id(s.peer_completion_func_id),
-                                            peer_completion_ids(s.peer_completion_ids),
+                                            peer_completion_ids(s.peer_completion_ids), peer_completion_init_ids(s.peer_completion_init_ids),
                                             peer_event(s.peer_event), comp_event(s.comp_event),
                                             block_override(s.block_override), rs_created(s.rs_created),
                                             rts(s.rts), cts(s.cts), tx_message(s.tx_message), ack(s.ack),
@@ -666,9 +674,10 @@ struct PET_ToR_Event : public PET_Local_Event {
     {
         if (check_tx()) {
             peer_event = event;
-            peer_ids = event->ids;
+            peer_ids = event->bind_ids();
             peer_completion_func_id = event->get_completion() ? event->get_completion()->func_id : event->func_id;
-            peer_completion_ids = event->get_completion() ? event->get_completion()->ids : event->ids;
+            peer_completion_ids = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
+            peer_completion_init_ids = event->get_completion() ? event->get_completion()->init_ids : event->init_ids;
             peer_func_id = event->func_id;
         }
     }
@@ -676,10 +685,11 @@ struct PET_ToR_Event : public PET_Local_Event {
     {
         if (check_rx()) {
             peer_event = event;
-            peer_ids = event->ids;
+            peer_ids = event->bind_ids();
             peer_completion_func_id = event->get_completion() ? event->get_completion()->func_id : event->func_id;
             // not used actually but set anyway
-            peer_completion_ids = event->get_completion() ? event->get_completion()->ids : event->ids;
+            peer_completion_ids = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
+            peer_completion_init_ids = event->get_completion() ? event->get_completion()->init_ids : event->init_ids;
             peer_func_id = event->func_id;
         }
     }
@@ -901,17 +911,18 @@ struct PET_TaR_Event : public PET_ToR_Event {
     {
         peer_event = event;
         peer_completion_func_id = event->get_completion() ? event->get_completion()->func_id : event->func_id;
-        peer_completion_ids = event->get_completion() ? event->get_completion()->ids : event->ids;
+        peer_completion_ids = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
+        peer_completion_init_ids = event->get_completion() ? event->get_completion()->init_ids : event->init_ids;
         peer_func_id = event->func_id;
-        peer_ids = event->ids;
+        peer_ids = event->bind_ids();
     }
     virtual void set_peer_for_recv(PET_ToR_Event *event)
     {
         comp_event = event;
         peer_completion_func_id_2 = event->get_completion() ? event->get_completion()->func_id : event->func_id;
-        peer_completion_ids_2 = event->get_completion() ? event->get_completion()->ids : event->ids;
+        peer_completion_ids_2 = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
         peer_func_id_2 = event->func_id;
-        peer_ids_2 = event->ids;
+        peer_ids_2 = event->bind_ids();
     }
     virtual PEAT_Bool is_bound() const
     {
@@ -939,6 +950,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
 struct PET_Probe_Event : public PET_ToR_Event {
     PET_ToR_Event *probe_recv;    // the receive that got the message (same rank), rendezvous only
     PEAT_Event_IDs recv_ids;      // its id path (bind output)
+    PEAT_Event_IDs recv_init_ids; // and its init ids (a started receive)
     PEAT_MPI_Func_ID recv_func_id;
     PEAT_Rank wait_rank;          // rank to read until the receive and its send are there
 
@@ -1192,6 +1204,7 @@ struct PET_Start_Event : public PET_Coll_Event {
     PET_Start_Event(PET_Core *p) : PET_Coll_Event(p), input_request_num(0), triggered_request_num(0), flag(-1), is_all_bound(false), shutdown_initiated(false), addr(NULL) {}
     virtual ~PET_Start_Event();
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_START; }
+    virtual PET_Event *find_started_event(const PEAT_Event_IDs &init);
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual void scale_event();
     void set_times();

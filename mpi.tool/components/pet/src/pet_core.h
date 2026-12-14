@@ -119,6 +119,13 @@ class PET_Core
 
     PET_Rank *get_pet_rank(PEAT_Rank rank) { return find_pet_rank(ptp->get_tgt_node(rank), rank); }
     PET_Rank *get_pet_rank(PET_Event *evt) { return find_pet_rank(evt->node, evt->rank); }
+    PET_Event *find_bound_event(const PET_Bind_Key &key) // what a bind line names: a started operation is found inside its start
+    {
+        PET_Event *event = get_pet_rank(key.rank)->find_event_by_ids(key.ids);
+        if (event && !key.init_ids.empty())
+            event = event->find_started_event(key.init_ids);
+        return event;
+    }
 
     PET_Node *get_pet_node(PET_Event *evt)
     {

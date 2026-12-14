@@ -41,52 +41,57 @@ void PET_Bind_Store::parse_rank_file(const Global_Parameters &globals, PEAT_Rank
         PEAT_Record_Type type = PEAT_RT_Remark;
         extract(type, line.at(0));
         switch (type) {
-        case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:func_B:rank_B:idsB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
+        // every record named in a line is its ids followed by its init ids (peat_bind_ids_string)
+        case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:initA:func_B:rank_B:idsB:initB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
             PEAT_Rank rank_a = -1;
             extract(rank_a, line.at(2));
-            PEAT_Event_IDs ids_a;
-            int pos = peat_ids_parse(line, 3, id_columns, ids_a);
+            PEAT_Event_IDs ids_a, init_a;
+            int pos = peat_bind_ids_parse(line, 3, id_columns, ids_a, init_a);
             PEAT_Rank rank_b = -1;
             extract(rank_b, line.at(pos + 1));
-            PEAT_Event_IDs ids_b;
-            int pos_b = peat_ids_parse(line, pos + 2, id_columns, ids_b);
-            // the line is always sender-half:receiver-half (see P2PAL::print_P2PF); never symmetric
-            send_peer_map[PET_Bind_Key(rank_a, ids_a)] = PET_Bind_Key(rank_b, ids_b);
-            recv_peer_map[PET_Bind_Key(rank_b, ids_b)] = PET_Bind_Key(rank_a, ids_a);
+            PEAT_Event_IDs ids_b, init_b;
+            int pos_b = peat_bind_ids_parse(line, pos + 2, id_columns, ids_b, init_b);
+            const PET_Bind_Key key_a(rank_a, ids_a, init_a), key_b(rank_b, ids_b, init_b);
+            // the line is always sender-half:receiver-half (see P2PAL::print_bind); never symmetric
+            send_peer_map[key_a] = key_b;
+            recv_peer_map[key_b] = key_a;
             PEAT_LNum size = -1;
-            if (pos_b < (int)line.size()) // pos_b: the field after ids_b
+            if (pos_b < (int)line.size()) // pos_b: the field after init_b
                 extract(size, line.at(pos_b));
-            recv_send_info[PET_Bind_Key(rank_b, ids_b)] = std::make_pair(global_func_id.idx_by_name(line.at(1)), size);
+            recv_send_info[key_b] = std::make_pair(global_func_id.idx_by_name(line.at(1)), size);
             peer_count++;
         } break;
+        case PEAT_RT_Bind_Initiation: // init -> a start of it: the started operations are named by (start, init) themselves
+            initiation_count++;
+            break;
         case PEAT_RT_Bind_Completion:
-        case PEAT_RT_Bind_Initiation:
-        case PEAT_RT_Bind_Destroying: { // func_A:idsA:func_B:idsB (both records belong to this rank)
-            PEAT_Event_IDs ids_a;
-            int pos = peat_ids_parse(line, 2, id_columns, ids_a);
-            PEAT_Event_IDs ids_b;
-            peat_ids_parse(line, pos + 1, id_columns, ids_b);
-            PET_Bind_Key key_a(rank, ids_a), key_b(rank, ids_b);
+        case PEAT_RT_Bind_Destroying: { // func_A:idsA:initA:func_B:idsB:initB (both records belong to this rank)
+            PEAT_Event_IDs ids_a, init_a;
+            int pos = peat_bind_ids_parse(line, 2, id_columns, ids_a, init_a);
+            PEAT_Event_IDs ids_b, init_b;
+            peat_bind_ids_parse(line, pos + 1, id_columns, ids_b, init_b);
+            const PET_Bind_Key key_a(rank, ids_a, init_a), key_b(rank, ids_b, init_b);
             completion_map[key_a] = key_b; // A is the initiator/request: B completes it
             completed_map[key_b] = key_a;  // B is the completion: it completes A
             completion_count++;
         } break;
-        case PEAT_RT_Bind_Probe: { // func_P:idsP:func_R:idsR (both records belong to this rank)
-            PEAT_Event_IDs ids_p;
-            int pos = peat_ids_parse(line, 2, id_columns, ids_p);
-            PEAT_Event_IDs ids_r;
-            peat_ids_parse(line, pos + 1, id_columns, ids_r);
-            probe_map[PET_Bind_Key(rank, ids_p)] = PET_Bind_Key(rank, ids_r);
-            probe_recv_func[PET_Bind_Key(rank, ids_p)] = global_func_id.idx_by_name(line.at(pos)); // pos: the field after ids_p
+        case PEAT_RT_Bind_Probe: { // func_P:idsP:initP:func_R:idsR:initR (both records belong to this rank)
+            PEAT_Event_IDs ids_p, init_p;
+            int pos = peat_bind_ids_parse(line, 2, id_columns, ids_p, init_p);
+            PEAT_Event_IDs ids_r, init_r;
+            peat_bind_ids_parse(line, pos + 1, id_columns, ids_r, init_r);
+            const PET_Bind_Key key_p(rank, ids_p, init_p);
+            probe_map[key_p] = PET_Bind_Key(rank, ids_r, init_r);
+            probe_recv_func[key_p] = global_func_id.idx_by_name(line.at(pos)); // pos: the field after init_p
         } break;
-        case PEAT_RT_Bind_Collective: { // func:(rank:ids)*
+        case PEAT_RT_Bind_Collective: { // func:(rank:ids:init)*
             std::vector<PET_Bind_Key> members;
-            for (int i = 2; i + id_columns < (int)line.size();) {
+            for (int i = 2; i + 2 * id_columns < (int)line.size();) {
                 PEAT_Rank member_rank = -1;
                 extract(member_rank, line.at(i));
-                PEAT_Event_IDs member_ids;
-                i = peat_ids_parse(line, i + 1, id_columns, member_ids);
-                members.push_back(PET_Bind_Key(member_rank, member_ids));
+                PEAT_Event_IDs member_ids, member_init;
+                i = peat_bind_ids_parse(line, i + 1, id_columns, member_ids, member_init);
+                members.push_back(PET_Bind_Key(member_rank, member_ids, member_init));
             }
             for (size_t i = 0; i < members.size(); i++)
                 collective_map[members[i]] = members;
@@ -114,43 +119,43 @@ void PET_Bind_Store::load(const Global_Parameters &globals, const Address_File_S
 
 void PET_Bind_Store::print_stats(FILE *fp) const
 {
-    fprintf(fp, "Bind store: loaded=%d peers=%lld completions=%lld collectives=%lld parse_errors=%lld\n",
-            (int)loaded, (long long)peer_count, (long long)completion_count, (long long)collective_count, (long long)parse_errors);
+    fprintf(fp, "Bind store: loaded=%d peers=%lld completions=%lld initiations=%lld collectives=%lld parse_errors=%lld\n",
+            (int)loaded, (long long)peer_count, (long long)completion_count, (long long)initiation_count, (long long)collective_count, (long long)parse_errors);
 }
 
-const PET_Bind_Key *PET_Bind_Store::find_send_peer(PEAT_Rank rank, const PEAT_Event_IDs &ids) const
+const PET_Bind_Key *PET_Bind_Store::find_send_peer(const PET_Bind_Key &key) const
 {
-    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = send_peer_map.find(PET_Bind_Key(rank, ids));
+    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = send_peer_map.find(key);
     return it == send_peer_map.end() ? NULL : &it->second;
 }
 
-const PET_Bind_Key *PET_Bind_Store::find_recv_peer(PEAT_Rank rank, const PEAT_Event_IDs &ids) const
+const PET_Bind_Key *PET_Bind_Store::find_recv_peer(const PET_Bind_Key &key) const
 {
-    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = recv_peer_map.find(PET_Bind_Key(rank, ids));
+    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = recv_peer_map.find(key);
     return it == recv_peer_map.end() ? NULL : &it->second;
 }
 
-const PET_Bind_Key *PET_Bind_Store::find_completion(PEAT_Rank rank, const PEAT_Event_IDs &ids) const
+const PET_Bind_Key *PET_Bind_Store::find_completion(const PET_Bind_Key &key) const
 {
-    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = completion_map.find(PET_Bind_Key(rank, ids));
+    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = completion_map.find(key);
     return it == completion_map.end() ? NULL : &it->second;
 }
 
-const PET_Bind_Key *PET_Bind_Store::find_completed_event(PEAT_Rank rank, const PEAT_Event_IDs &ids) const
+const PET_Bind_Key *PET_Bind_Store::find_completed_event(const PET_Bind_Key &key) const
 {
-    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = completed_map.find(PET_Bind_Key(rank, ids));
+    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = completed_map.find(key);
     return it == completed_map.end() ? NULL : &it->second;
 }
 
-const std::vector<PET_Bind_Key> *PET_Bind_Store::find_collective(PEAT_Rank rank, const PEAT_Event_IDs &ids) const
+const std::vector<PET_Bind_Key> *PET_Bind_Store::find_collective(const PET_Bind_Key &key) const
 {
-    std::map<PET_Bind_Key, std::vector<PET_Bind_Key>>::const_iterator it = collective_map.find(PET_Bind_Key(rank, ids));
+    std::map<PET_Bind_Key, std::vector<PET_Bind_Key>>::const_iterator it = collective_map.find(key);
     return it == collective_map.end() ? NULL : &it->second;
 }
 
-const PET_Bind_Key *PET_Bind_Store::find_probe_recv(PEAT_Rank rank, const PEAT_Event_IDs &ids, PEAT_MPI_Func_ID *recv_func_id) const
+const PET_Bind_Key *PET_Bind_Store::find_probe_recv(const PET_Bind_Key &key, PEAT_MPI_Func_ID *recv_func_id) const
 {
-    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = probe_map.find(PET_Bind_Key(rank, ids));
+    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = probe_map.find(key);
     if (it == probe_map.end())
         return NULL;
     if (recv_func_id)
@@ -158,9 +163,9 @@ const PET_Bind_Key *PET_Bind_Store::find_probe_recv(PEAT_Rank rank, const PEAT_E
     return &it->second;
 }
 
-PEAT_Bool PET_Bind_Store::find_send_info(PEAT_Rank rank, const PEAT_Event_IDs &ids, PEAT_MPI_Func_ID &send_func_id, PEAT_LNum &size) const
+PEAT_Bool PET_Bind_Store::find_send_info(const PET_Bind_Key &key, PEAT_MPI_Func_ID &send_func_id, PEAT_LNum &size) const
 {
-    std::map<PET_Bind_Key, std::pair<PEAT_MPI_Func_ID, PEAT_LNum>>::const_iterator it = recv_send_info.find(PET_Bind_Key(rank, ids));
+    std::map<PET_Bind_Key, std::pair<PEAT_MPI_Func_ID, PEAT_LNum>>::const_iterator it = recv_send_info.find(key);
     if (it == recv_send_info.end())
         return false;
     send_func_id = it->second.first;

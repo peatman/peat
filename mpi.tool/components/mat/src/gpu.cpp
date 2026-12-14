@@ -76,9 +76,9 @@ void GPU::print_GPU_bind(const Tractor_Event &event)
     if (cur_transfer) {
         output_bind->printf(event.rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                             global_func_id.name_by_idx(cur_transfer->init.func_id),
-                            peat_ids_string(cur_transfer->init.ids).c_str(),
+                            peat_bind_ids_string(cur_transfer->init.ids).c_str(),
                             global_func_id.name_by_idx(cur_transfer->completion.func_id),
-                            peat_ids_string(cur_transfer->completion.ids).c_str());
+                            peat_bind_ids_string(cur_transfer->completion.ids).c_str());
         PEAT_Handle handle = cur_transfer->handle;
         transfers[event.rank].erase(handle);
         cur_transfer = NULL;
@@ -86,9 +86,9 @@ void GPU::print_GPU_bind(const Tractor_Event &event)
     if (cur_exec) {
         output_bind->printf(event.rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                             global_func_id.name_by_idx(cur_exec->init.func_id),
-                            peat_ids_string(cur_exec->init.ids).c_str(),
+                            peat_bind_ids_string(cur_exec->init.ids).c_str(),
                             global_func_id.name_by_idx(cur_exec->completion.func_id),
-                            peat_ids_string(cur_exec->completion.ids).c_str());
+                            peat_bind_ids_string(cur_exec->completion.ids).c_str());
         PEAT_Handle handle = cur_exec->handle;
         executions[event.rank].erase(handle);
         cur_exec = NULL;
@@ -191,9 +191,9 @@ void GPU::finish_cl(const PEAT_Rank rank, const CL_Command &cmd, const PEAT_Redu
     if (by) {
         output_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                             global_func_id.name_by_idx(cmd.init.func_id),
-                            peat_ids_string(cmd.init.ids).c_str(),
+                            peat_bind_ids_string(cmd.init.ids).c_str(),
                             global_func_id.name_by_idx(completion.func_id),
-                            peat_ids_string(completion.ids).c_str());
+                            peat_bind_ids_string(completion.ids).c_str());
     }
 }
 
@@ -340,9 +340,9 @@ void GPU::bind_cuda(const PEAT_Rank rank, const PEAT_Reduced_Event_Info &call, c
     if (has_call) {
         output_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                             global_func_id.name_by_idx(call.func_id),
-                            peat_ids_string(call.ids).c_str(),
+                            peat_bind_ids_string(call.ids).c_str(),
                             global_func_id.name_by_idx(gpu.info.func_id),
-                            peat_ids_string(gpu.info.ids).c_str());
+                            peat_bind_ids_string(gpu.info.ids).c_str());
     }
 }
 

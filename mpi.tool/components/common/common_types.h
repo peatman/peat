@@ -769,6 +769,11 @@ typedef std::vector<PEAT_UID> PEAT_Event_IDs;
 std::string peat_ids_string(const PEAT_Event_IDs &ids);                                        // "id_0:...:id_{n-1}"
 int peat_ids_parse(const String_Split &line, int pos, int columns, PEAT_Event_IDs &ids); // reads columns fields from pos, returns the next position
 int peat_ids_level(const PEAT_Event_IDs &ids);                                                 // nesting depth, 0 for a top-level record
+/* A record in a bind line is its id path followed by the id path of the persistent request (MPI_*_init) it was
+   started from: an operation started by MPI_Start(all) is named by the start's ids and its init's ids, one start may
+   start several. Any other record has no init: that half is written as -1 in every id column. */
+std::string peat_bind_ids_string(const PEAT_Event_IDs &ids, const PEAT_Event_IDs &init_ids = PEAT_Event_IDs()); // "ids:init_ids"
+int peat_bind_ids_parse(const String_Split &line, int pos, int columns, PEAT_Event_IDs &ids, PEAT_Event_IDs &init_ids); // init_ids empty when -1
 inline PEAT_Bool peat_ids_nested(const PEAT_Event_IDs &ids) { return peat_ids_level(ids) > 0; }
 
 /* A trace record is two lines of the .mpi file: the function-specific line (the function name, or its id, and the

@@ -103,7 +103,7 @@ PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
         if (coll_it->first == rank) { // only write collectives once (for 1st rank)
             gz_bind->printf(rank, "%d:%s", PEAT_RT_Bind_Collective, global_func_id.name_by_idx(func_id));
             for (; coll_it != collective->coll_uids.end(); ++coll_it) {
-                gz_bind->printf(rank, ":%d:%s", coll_it->first, peat_ids_string(coll_it->second).c_str());
+                gz_bind->printf(rank, ":%d:%s", coll_it->first, peat_bind_ids_string(coll_it->second).c_str());
             }
             gz_bind->printf(rank, "\n");
             get_core()->collectives_bound++;

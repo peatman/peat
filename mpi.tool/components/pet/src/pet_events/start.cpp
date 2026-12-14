@@ -346,6 +346,14 @@ void PET_Start_Event::concatenate_event()
 #endif
     return;
 }
+PET_Event *PET_Start_Event::find_started_event(const PEAT_Event_IDs &init)
+{
+    for (size_t i = 0; i < p_events.size(); i++) {
+        if (p_events[i] && p_events[i]->init_ids == init)
+            return p_events[i];
+    }
+    return NULL;
+}
 PET_Event *PET_Start_Event::get_first_child_event()
 {
     if (p_events.empty())
@@ -434,8 +442,12 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 evt->set_parent_event(this);
                 // evt->event_parts=event_parts;
                 // evt->o_event_parts = o_event_parts;
+                evt->init_ids = evt_t->ids; // the persistent request's init: bind files name it (this start, its init)
+                evt->start_ids = ids;
                 evt->ids = ids;
                 evt->set_sub_index(i);
+                evt->thread_id = thread_id; // started on this call's thread, wherever its init ran
+                evt->assign_cache_pointers();
                 evt->is_written = true;
                 p_events.push_back(evt);
             } break;

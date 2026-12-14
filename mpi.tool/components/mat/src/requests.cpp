@@ -495,9 +495,9 @@ void Requests::print_req_bind(PEAT_Rank rank, PEAT_MPI_Request /*req*/, const Ph
         const int tag = req_bind_tag(phase, bind);
         sprintf(&tbuf[4], "%d:%s:%s:%s:%s\n", tag,
                 global_func_id.name_by_idx(phase.func_id),
-                peat_ids_string(phase.ids).c_str(),
+                peat_bind_ids_string(phase.ids, phase.init_ids).c_str(),
                 global_func_id.name_by_idx(bind.func_id),
-                peat_ids_string(bind.ids).c_str());
+                peat_bind_ids_string(bind.ids, bind.init_ids).c_str());
         delivery.receiver = mat_peer;
         delivery.func = phase.func_id;
         PEAT_Signed_Num size = (PEAT_Signed_Num)strlen(&tbuf[4]) + 5;
@@ -510,9 +510,9 @@ void Requests::print_req_bind(PEAT_Rank rank, PEAT_MPI_Request /*req*/, const Ph
         const int tag = req_bind_tag(phase, bind);
         output_bind->printf(rank, "%d:%s:%s:%s:%s\n", tag,
                             global_func_id.name_by_idx(phase.func_id),
-                            peat_ids_string(phase.ids).c_str(),
+                            peat_bind_ids_string(phase.ids, phase.init_ids).c_str(),
                             global_func_id.name_by_idx(bind.func_id),
-                            peat_ids_string(bind.ids).c_str());
+                            peat_bind_ids_string(bind.ids, bind.init_ids).c_str());
         PEAT_OMP_PRAGMA(omp atomic)
         p2p_func_store->messages_bound[rank]++;
     }
@@ -532,9 +532,9 @@ void Requests::print_req_bind(PEAT_Rank rank, const Collective_Entry &coll, cons
         delivery.func = coll.func_id;
         sprintf(&tbuf[4], "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                 global_func_id.name_by_idx(coll.func_id),
-                peat_ids_string(coll.coll_events_list.at(rank)->ph.ids).c_str(),
+                peat_bind_ids_string(coll.coll_events_list.at(rank)->ph.ids, coll.coll_events_list.at(rank)->ph.init_ids).c_str(),
                 global_func_id.name_by_idx(phase.func_id),
-                peat_ids_string(phase.ids).c_str());
+                peat_bind_ids_string(phase.ids, phase.init_ids).c_str());
         PEAT_Signed_Num size = (PEAT_Signed_Num)strlen(&tbuf[4]) + 5;
         MPI_Isend(delivery.buffer, size, MPI_CHAR, mat_peer, TRACTOR_REQ_PRINT_STRING_TAG, mat_compute_comm, &delivery.request);
         active_deliveries->push_back(delivery);
@@ -542,9 +542,9 @@ void Requests::print_req_bind(PEAT_Rank rank, const Collective_Entry &coll, cons
     } else {
         output_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                             global_func_id.name_by_idx(coll.func_id),
-                            peat_ids_string(coll.coll_events_list.at(rank)->ph.ids).c_str(),
+                            peat_bind_ids_string(coll.coll_events_list.at(rank)->ph.ids, coll.coll_events_list.at(rank)->ph.init_ids).c_str(),
                             global_func_id.name_by_idx(phase.func_id),
-                            peat_ids_string(phase.ids).c_str());
+                            peat_bind_ids_string(phase.ids, phase.init_ids).c_str());
         PEAT_OMP_PRAGMA(omp atomic)
         p2p_func_store->messages_bound[rank]++;
     }
@@ -580,6 +580,7 @@ void Requests::parse_P2P_start_phase(const PEAT_Rank rank, const Phase& phase, c
     print_req_bind(rank, request, record->get_ph(), phase, is_remote);
     PEAT_MPI_Func_ID init_func_id = record->get_ph().func_id;   
     record->ph = phase;
+    record->ph.init_ids = req->ph.ids;
     record->pc_level = pc_level;
     p2p_func_store->add_pers_req_start(rank, init_func_id, record);
 }
@@ -591,6 +592,7 @@ void Requests::parse_collective_start_phase(const PEAT_Rank rank, const Phase& p
     MAT_Collectives_Record* record = new MAT_Collectives_Record(*req);
     print_req_bind(rank, request, record->get_ph(), phase, is_remote);
     record->coll_event->ph = phase;
+    record->coll_event->ph.init_ids = req->coll_event->ph.ids;
     record->pc_level = pc_level;
     /*
     MAT_Request_Store_Record srec;

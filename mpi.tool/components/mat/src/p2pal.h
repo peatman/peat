@@ -220,9 +220,9 @@ class P2PAL : public Outputs
     void bind_pair(std::list<MAT_P2P_Record *>::iterator send_it, std::list<MAT_P2P_Record *>::iterator recv_it);
 
   public:
-    void print_P2PL(const Tractor_Event &event);
-    void print_P2PE(const MAT_P2P_Record &event);
-    void print_P2PF(const MAT_P2P_Record &left, const MAT_P2P_Record &right);
+    void print_func(const Tractor_Event &event);
+    void print_func_err(const MAT_P2P_Record &event);
+    void print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right);
     void add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &right, PEAT_Single_Event_Clock &left_clock, PEAT_Single_Event_Clock &right_clock);
     void print_Local(const Tractor_Event &event);
     PEAT_Bool update_request(const PEAT_Rank rank, const Request_Store_Record_Type type, const PEAT_MPI_Tag tag, const PEAT_Rank source, const PEAT_Message_Size size, PEAT_MPI_Request request, const Phase &phase, PEAT_Bool is_remote);

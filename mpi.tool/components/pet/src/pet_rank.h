@@ -367,8 +367,6 @@ class PET_Rank
     {
         assert(pers_store.count(event.request) == 0);
         pers_store.emplace(event.request, event);
-        PET_ToR_Event &event_pers = pers_store.at(event.request);
-        event_pers.ids.assign(2, -1); // template of a persistent request: no record of its own
         return true;
     };
     PEAT_Bool remove_persistent_request(PEAT_MPI_Request request)

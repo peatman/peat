@@ -321,17 +321,16 @@ struct TV_TaR_Event : public TV_ToR_Event {
     PEAT_Bool process_second_line;
     // for RX part
     PEAT_Rank peer_rank_2;
-    PEAT_UID peer_primary_id_2;
     PEAT_MPI_Func_ID peer_func_id_2, peer_parent_func_id_2;
 
   public:
     TV_TaR_Event() : TV_ToR_Event(), t_bytes_2(0),
                      tag_2(-1), process_second_line(false), peer_rank_2(-1),
-                     peer_primary_id_2(-1), peer_func_id_2(TMPI_FUNC_ID_NONE), peer_parent_func_id_2(TMPI_FUNC_ID_NONE)
+                     peer_func_id_2(TMPI_FUNC_ID_NONE), peer_parent_func_id_2(TMPI_FUNC_ID_NONE)
     {
     }
     TV_TaR_Event(const TV_TaR_Event &s) : TV_ToR_Event(), t_bytes_2(s.t_bytes_2),
-                                          tag_2(s.tag_2), process_second_line(s.process_second_line), peer_rank_2(s.peer_rank_2), peer_primary_id_2(s.peer_primary_id_2), peer_func_id_2(s.peer_func_id_2), peer_parent_func_id_2(s.peer_parent_func_id_2)
+                                          tag_2(s.tag_2), process_second_line(s.process_second_line), peer_rank_2(s.peer_rank_2), peer_func_id_2(s.peer_func_id_2), peer_parent_func_id_2(s.peer_parent_func_id_2)
     {
     }
     virtual TV_Event_Type get_event_type() const { return TV_EVENT_TYPE_TAR; }

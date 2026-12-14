@@ -82,7 +82,7 @@ P2PAL::~P2PAL()
     comm_store = 0;
 }
 
-void P2PAL::print_P2PL(const Tractor_Event &event)
+void P2PAL::print_func(const Tractor_Event &event)
 {
 #ifdef MAT_PROCESS_MPI_OUTPUT
     output_MPI->printf(event.rank, "%s:%x:%d:%llx:%llx:%d:%lld\n", global_func_id.name_by_idx(event.func_id),
@@ -91,7 +91,7 @@ void P2PAL::print_P2PL(const Tractor_Event &event)
     event.write_trace_line(output_MPI);
 #endif
 }
-void P2PAL::print_P2PE(const MAT_P2P_Record &event)
+void P2PAL::print_func_err(const MAT_P2P_Record &event)
 {
     // gzFile Bind = output_bind->get_file_ptr(rec.rank);
     fprintf(stderr, "%d:%s:%s\n",
@@ -120,7 +120,7 @@ void P2PAL::add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &righ
     }
 }
 #define PRINT_STAT
-void P2PAL::print_P2PF(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
+void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
 {
 #if 0 //_DEBUG
     if (right.ph.tsc_time.func.out < left.ph.tsc_time.func.in) {
@@ -141,8 +141,8 @@ void P2PAL::print_P2PF(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
     // same-rank PEAT_RT_Bind_Completion line (post -> completion), which always precedes this line in the
     // same file, so qTV chases that instead of carrying a second copy of it in every peer line.
     sprintf(&tbuf[4], "%d:%s:%d:%s:%s:%d:%s:%lld\n", PEAT_RT_Bind_Peer,
-            global_func_id.name_by_idx(left.ph.func_id), left.rank, peat_ids_string(left.ph.ids).c_str(),
-            global_func_id.name_by_idx(right.ph.func_id), right.rank, peat_ids_string(right.ph.ids).c_str(),
+            global_func_id.name_by_idx(left.ph.func_id), left.rank, peat_bind_ids_string(left.ph.ids, left.ph.init_ids).c_str(),
+            global_func_id.name_by_idx(right.ph.func_id), right.rank, peat_bind_ids_string(right.ph.ids, right.ph.init_ids).c_str(),
             left.size);
     // assert(left.size == right.size);
     if (print_on_send) {
@@ -447,7 +447,7 @@ void P2PAL::bind_pair(std::list<MAT_P2P_Record *>::iterator send_it, std::list<M
     MAT_P2P_Record *rP = *recv_it;
     P2P_Event_Key send_key(*lP), recv_key(*rP);
     lP->peer_assigned = rP->peer_assigned = true;
-    print_P2PF(*lP, *rP);
+    print_bind(*lP, *rP);
     bind_probes(*lP, *rP);
     matching_queues[qt_send][lP->rank][send_key].erase(send_it);
     matching_queues[qt_recv][rP->rank][recv_key].erase(recv_it);
@@ -467,8 +467,8 @@ void P2PAL::bind_probes(const MAT_P2P_Record &send, const MAT_P2P_Record &recv)
         // envelope of the message: the sender, its tag, the receiver's communicator; posted before the receive
         if (it->peer == send.rank && it->tag == send.tag && it->comm == recv.comm && it->ids < recv.ph.ids) {
             output_bind->printf(recv.rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Probe,
-                                global_func_id.name_by_idx(it->func_id), peat_ids_string(it->ids).c_str(),
-                                global_func_id.name_by_idx(recv.ph.func_id), peat_ids_string(recv.ph.ids).c_str());
+                                global_func_id.name_by_idx(it->func_id), peat_bind_ids_string(it->ids).c_str(),
+                                global_func_id.name_by_idx(recv.ph.func_id), peat_bind_ids_string(recv.ph.ids, recv.ph.init_ids).c_str());
             it = probes.erase(it);
         } else {
             ++it;
@@ -544,7 +544,7 @@ void P2PAL::parse_P2PTx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool pr
         }
         record->ph = event;
         if (print_out)
-            print_P2PL(event);
+            print_func(event);
         if (global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) { // add persistent request to queue and finish
             MAT_Request_Store_Record tmp;
             tmp.request_type = REQUEST_TYPE_PERSISTENT;
@@ -570,7 +570,7 @@ void P2PAL::parse_P2PTx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool pr
         }
     } else {
         if (print_out)
-            print_P2PL(event);
+            print_func(event);
 #ifdef PEAT_MPI
         if (event.P2P.request > 0) {
             if (global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
@@ -621,7 +621,7 @@ void P2PAL::parse_P2PRx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool in
             record->request = event.P2P.request;
         }
         record->ph = event;
-        print_P2PL(event);
+        print_func(event);
         if(global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) { // add persistent request to queue and finish
             MAT_Request_Store_Record tmp;
             tmp.request_type = REQUEST_TYPE_PERSISTENT;
@@ -650,7 +650,7 @@ void P2PAL::parse_P2PRx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool in
             }
         }
     } else {
-        print_P2PL(event);
+        print_func(event);
 #if 0//def PEAT_MPI
         if (event.P2P.request > 0) {
             if (global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
@@ -745,7 +745,7 @@ void P2PAL::parse_P2PPb(PEAT_Rank rank, const Tractor_Event &event)
     ph_pb.uniq_id = event.uniq_id;
     record.ph[0] = record.ph[1] = record.ph[2] = ph_pb;
 #endif
-    print_P2PL(event);
+    print_func(event);
 }
 
 #ifdef PEAT_MPI
@@ -753,7 +753,7 @@ void P2PAL::send_P2PTx(PEAT_Rank rank, const Tractor_Event &event)
 {
     ptp->add_rank_MPI(rank, event.tsc_time.func.out - event.tsc_time.func.in);
     if (event.P2P.peer == comm_store->get_MPI_PROC_NULL()) {
-        print_P2PL(event);
+        print_func(event);
         // parse_Local(rank, event);
         if (event.P2P.request > 0) {
             if (global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
@@ -776,7 +776,7 @@ void P2PAL::send_P2PTx(PEAT_Rank rank, const Tractor_Event &event)
     // const PEAT_MPI_Comm comm = !global_func_id.check_property(event.func_id, PEAT_PROP_COMM) ? 2 : event.P2P.comm;
     PEAT_Rank peer = event.P2P.peer; // comm_store->get_rank_from_comm(comm, rank, event.P2P.peer, event.tsc_in);
     PEAT_Rank mat_peer = whole_ranks[peer];
-    print_P2PL(event);
+    print_func(event);
 #ifdef USE_LOCAL_PARSE
     if (mat_peer == my_rank) {
         parse_P2PTx(rank, event, false);
@@ -857,7 +857,7 @@ void P2PAL::process_unbound_events(PEAT_Rank /*my_rank*/)
                     event_it = next;
                 } else {
                     peat_throw_error("Unpaired Event Found\n");
-                    print_P2PE(**event_it);
+                    print_func_err(**event_it);
                     ++event_it;
                 }
             }
@@ -873,7 +873,7 @@ void P2PAL::process_unbound_events(PEAT_Rank /*my_rank*/)
                     event_it = next;
                 } else {
                     peat_throw_error("Unpaired Event Found\n");
-                    print_P2PE(**event_it);
+                    print_func_err(**event_it);
                     ++event_it;
                 }
             }
@@ -899,7 +899,7 @@ PEAT_Signed_Num P2PAL::check_unbound_events()
                     event_it = next;
                 } else {
                     // peat_throw_error("Unpaired Event Found\n");
-                    // print_P2PE(**event_it);
+                    // print_func_err(**event_it);
                     total_unpaired_events++;
                     ++event_it;
                 }
@@ -917,7 +917,7 @@ PEAT_Signed_Num P2PAL::check_unbound_events()
                     event_it = next;
                 } else {
                     // peat_throw_error("Unpaired Event Found\n");
-                    // print_P2PE(**event_it);
+                    // print_func_err(**event_it);
                     ++event_it;
                     total_unpaired_events++;
                 }

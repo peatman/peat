@@ -323,7 +323,7 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
                         pending_colls[rank].push_back(index);
                 }
             } break;
-            case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:func_B:rank_B:idsB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
+            case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:initA:func_B:rank_B:idsB:initB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
                 PEAT_Rank from_rank = -1;
                 extract(from_rank, trace_line_bind.at(2));
                 PEAT_Event_IDs from_ids;
@@ -1366,7 +1366,8 @@ TV_Event *Elements::find_event(PEAT_Rank rank, const PEAT_Event_IDs &ids) const
 
 int Elements::bind_ids(const String_Split &line, int pos, PEAT_Rank rank, PEAT_Event_IDs &ids) const
 {
-    return peat_ids_parse(line, pos, user_regions->get_id_columns(rank), ids);
+    PEAT_Event_IDs init_ids; // an operation started by MPI_Start(all) is drawn on its start (ids), whatever init it came from
+    return peat_bind_ids_parse(line, pos, user_regions->get_id_columns(rank), ids, init_ids);
 }
 
 // The records are in start order; a record covering clk starts in [clk - max_duration, clk]. Scanning that window

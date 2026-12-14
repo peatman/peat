@@ -180,9 +180,7 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
         for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
             const PEAT_Rank rank = it->first;
             const Collective_Event *prop = it->second;
-            char local_uids[128];
-            snprintf(local_uids, sizeof(local_uids), ":%d:%s", rank, peat_ids_string(prop->ph.ids).c_str());
-            uids = uids + local_uids;
+            uids += ":" + std::to_string(rank) + ":" + peat_bind_ids_string(prop->ph.ids, prop->ph.init_ids);
         }
         sprintf(header, "%d:%s", PEAT_RT_Bind_Collective, global_func_id.name_by_idx(record.func_id));
         std::string final = header;

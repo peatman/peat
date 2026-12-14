@@ -34,6 +34,7 @@ struct Phase {
     Phase(Tractor_Event& t);
     PEAT_MPI_Func_ID func_id;
     PEAT_Event_IDs ids; // id path as written in the trace: ids[0] is the top-level id (2 entries in the legacy format)
+    PEAT_Event_IDs init_ids; // operation started by MPI_Start(all) (ids are the start's): its MPI_*_init's ids, else empty
     PEAT_Thread thread_id;
     // std::vector<PEAT_Addr> addrs;
     std::vector<PEAT_UID> addrs;
@@ -44,6 +45,7 @@ struct Phase {
                tsc_time.pack_size() +
                sizeof(func_id) +
                pack_pod_size(ids) +
+               pack_pod_size(init_ids) +
                sizeof(thread_id) +
                pack_pod_size(addrs);
     }
@@ -56,6 +58,7 @@ struct Phase {
         memcpy(ptr + ptr_it, &func_id, ssize);
         ptr_it += ssize;
         ptr_it += pack_pod(ptr + ptr_it, ids);
+        ptr_it += pack_pod(ptr + ptr_it, init_ids);
         ssize = sizeof(thread_id);
         memcpy(ptr + ptr_it, &thread_id, ssize);
         ptr_it += ssize;
@@ -71,6 +74,7 @@ struct Phase {
         memcpy(&func_id, ptr + ptr_it, ssize);
         ptr_it += ssize;
         ptr_it += unpack_pod(ptr + ptr_it, ids);
+        ptr_it += unpack_pod(ptr + ptr_it, init_ids);
         ssize = sizeof(thread_id);
         memcpy(&thread_id, ptr + ptr_it, ssize);
         ptr_it += ssize;

@@ -89,7 +89,6 @@ PEAT_Bool PET_Completion_Event::override_children()
                     if (evt->get_parent_event() == NULL) {
                         if (evt->get_host_event() == NULL) {
                             get_core()->remove_entry(evt); // standalone mpi_i_xxx
-                            // evt->secondary_id = index++;
                         }
                     } else {
                         PET_Start_Event *event = static_cast<PET_Start_Event *>(evt->get_parent_event());
@@ -108,7 +107,6 @@ PEAT_Bool PET_Completion_Event::override_children()
                     if (evt->get_parent_event() == NULL) {
                         if (evt->get_host_event() == NULL) {
                             get_core()->remove_entry(evt);
-                            // evt->secondary_id = index++;
                         }
                     } else {
                         PET_Start_Event *event = static_cast<PET_Start_Event *>(evt->get_parent_event());
@@ -622,9 +620,9 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
 #ifdef _PET_USE_BIND_STORE_
         // single input request, so mat's 1:1 completed_map (built from the same-rank PEAT_RT_Bind_Completion
         // line mat writes for this exact release) is sufficient - no need for PET's own live request lookup.
-        const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(rank, ids);
+        const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(bind_key());
         if(post_key) {
-            event = get_core()->get_pet_rank(post_key->rank)->find_event_by_ids(post_key->ids);
+            event = get_core()->find_bound_event(*post_key);
         }
 #else
         event = get_core()->find_event_by_request(rank, input_requests.at(0));
@@ -643,9 +641,9 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
     if (func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID) { // OpenMPI's request-release equivalent
         PET_Event *event = NULL;
 #ifdef _PET_USE_BIND_STORE_
-        const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(rank, ids);
+        const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(bind_key());
         if (post_key)
-            event = get_core()->get_pet_rank(post_key->rank)->find_event_by_ids(post_key->ids);
+            event = get_core()->find_bound_event(*post_key);
 #else
         event = get_core()->find_event_by_request(rank, input_requests.at(0));
         if (event == NULL) {

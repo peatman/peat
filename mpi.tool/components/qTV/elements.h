@@ -118,7 +118,7 @@ class Elements
     bool find_idx(PEAT_Rank rank, PEAT_UID idx);
     TV_Event *find_event(PEAT_Rank rank, PEAT_UID top_id) const;             // top-level record by its id
     TV_Event *find_event(PEAT_Rank rank, const PEAT_Event_IDs &ids) const;    // any record by its id path
-    int bind_ids(const String_Split &line, int pos, PEAT_Rank rank, PEAT_Event_IDs &ids) const; // id columns of a bind record, returns the next field
+    int bind_ids(const String_Split &line, int pos, PEAT_Rank rank, PEAT_Event_IDs &ids) const; // id and init id columns of a bind record, returns the next field
     // the top-level records on the row (timeline, thread) of the rank that cover clk, appended to found in start order
     template <typename T>
     void events_at(const std::vector<T *> &v, PEAT_Clock max_duration, PEAT_Clock clk, int thread, int timeline, std::vector<TV_Event *> &found) const;
@@ -356,7 +356,7 @@ class Elements
     // rank -> (post ids -> completion ids), from PEAT_RT_Bind_Completion/Initiation/Destroying lines, filled
     // while reading that rank's own bind file. A PEAT_RT_Bind_Peer line's receiver side names the post
     // (phase[1]); this lets get_message substitute the completion event instead, without mat having to
-    // duplicate the completion's ids into every peer line (see P2PAL::print_P2PF).
+    // duplicate the completion's ids into every peer line (see P2PAL::print_bind).
     std::vector<std::map<PEAT_Event_IDs, PEAT_Event_IDs>> bind_completion_map;
 
     // rank -> (persistent init ids -> ids of the Start records that started it, in trace order), from

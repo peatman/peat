@@ -66,17 +66,17 @@ PEAT_Bool PET_TaR_Event::write_bind(File_Storage_GZ *gz_bind)
     if (check_tx()) {
         gz_bind->printf(rank, "%d:%s:%d:%s:%s:%d:%s:%lld\n", PEAT_RT_Bind_Peer,
                         global_func_id.name_by_idx(func_id),
-                        rank, ids_str().c_str(),
+                        rank, bind_ids_str().c_str(),
                         global_func_id.name_by_idx(peer_completion_func_id),
-                        peer_rank, peat_ids_string(peer_completion_ids).c_str(), t_bytes);
+                        peer_rank, peat_bind_ids_string(peer_completion_ids, peer_completion_init_ids).c_str(), t_bytes);
         get_core()->messages_bound[rank]++;
     }
     if (request > 0 && get_completion() != NULL) { // MPI_Isendrecv*
         gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                         global_func_id.name_by_idx(func_id),
-                        ids_str().c_str(),
+                        bind_ids_str().c_str(),
                         global_func_id.name_by_idx(get_completion()->func_id),
-                        get_completion()->ids_str().c_str());
+                        get_completion()->bind_ids_str().c_str());
         get_core()->messages_bound[rank]++;
     }
 
@@ -125,9 +125,9 @@ PEAT_Bool PET_TaR_Event::bind()
     const PET_Bind_Store &bind_store = get_core()->get_bind_store();
     PET_ToR_Event *recv_event = static_cast<PET_ToR_Event *>(get_peer_for_send());
     if (recv_event == NULL && check_tx()) {
-        const PET_Bind_Key *peer_key = bind_store.find_send_peer(rank, ids);
+        const PET_Bind_Key *peer_key = bind_store.find_send_peer(bind_key());
         if (peer_key) {
-            PET_Event *peer_event = get_core()->get_pet_rank(peer_key->rank)->find_event_by_ids(peer_key->ids);
+            PET_Event *peer_event = get_core()->find_bound_event(*peer_key);
             if (peer_event) {
                 recv_event = static_cast<PET_ToR_Event *>(peer_event);
                 set_peer_for_send(recv_event);
@@ -137,9 +137,9 @@ PEAT_Bool PET_TaR_Event::bind()
     }
     PET_ToR_Event *send_event = static_cast<PET_ToR_Event *>(get_peer_for_recv());
     if (send_event == NULL && check_rx()) {
-        const PET_Bind_Key *peer_key = bind_store.find_recv_peer(rank, ids);
+        const PET_Bind_Key *peer_key = bind_store.find_recv_peer(bind_key());
         if (peer_key) {
-            PET_Event *peer_event = get_core()->get_pet_rank(peer_key->rank)->find_event_by_ids(peer_key->ids);
+            PET_Event *peer_event = get_core()->find_bound_event(*peer_key);
             if (peer_event) {
                 send_event = static_cast<PET_ToR_Event *>(peer_event);
                 set_peer_for_recv(send_event);
