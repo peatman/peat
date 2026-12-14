@@ -980,6 +980,7 @@ struct PET_Coll_Event : public PET_Local_Event {
     }
     virtual PEAT_Bool bind();
     virtual void concatenate_event();
+    virtual PEAT_Clock nested_meat(PEAT_Clock span) const { return span; } // meat of a call with nested records; span: first in to last out of them
     virtual void scale_event();
 
     virtual PEAT_Bool destroy()
@@ -1302,10 +1303,11 @@ struct PET_Start_Event : public PET_Coll_Event {
 struct Completion_Chain;
 struct PET_Completion_Event : public PET_Start_Event {
     PEAT_Bool is_children_overridden, is_chained, end_submitted;
+    PEAT_Clock requests_finish; // when the last request of the call completes (estimate()), 0 until known
     std::list<PET_Request> triggered_requests;
 
   public:
-    PET_Completion_Event(PET_Core *p) : PET_Start_Event(p), is_children_overridden(false), is_chained(false), end_submitted(false), discarded(false) {}
+    PET_Completion_Event(PET_Core *p) : PET_Start_Event(p), is_children_overridden(false), is_chained(false), end_submitted(false), requests_finish(0), discarded(false) {}
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_COMPLETION; }
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
@@ -1329,6 +1331,7 @@ struct PET_Completion_Event : public PET_Start_Event {
     virtual PEAT_Clock get_overlap() const;
     virtual PEAT_Clock get_transport() const;
     virtual void concatenate_event();
+    virtual PEAT_Clock nested_meat(PEAT_Clock span) const;
     virtual PEAT_Rank get_rank_read_suggestion();
 
     virtual PEAT_Num check_for_outstanding_progress_messages(PEAT_Clock clk)

@@ -400,7 +400,7 @@ class PET_Rank
         };
         return NULL;
     }
-    PET_ToR_Event *find_event_by_request(PEAT_MPI_Request request)
+    PET_Event *find_event_by_request(PEAT_MPI_Request request)
     {
 #if 0
 		std::list <PET_Event*>::iterator event_it;
@@ -425,7 +425,7 @@ class PET_Rank
             PET_Event *evt = event->query_request(request);
             if (evt) {
                 if (!evt->is_persistent_init()) {
-                    return static_cast<PET_ToR_Event *>(evt);
+                    return evt;
                 }
             }
             r = get_prev_event(event_it);
@@ -437,7 +437,7 @@ class PET_Rank
             for (std::list<PET_Event *>::reverse_iterator evt_it = (*thread_it)->active_events.rbegin(); evt_it != (*thread_it)->active_events.rend(); ++evt_it) {
                 PET_Event *evt = (*evt_it)->query_request(request);
                 if (evt && !evt->is_persistent_init()) {
-                    return static_cast<PET_ToR_Event *>(evt);
+                    return evt;
                 }
             }
         }

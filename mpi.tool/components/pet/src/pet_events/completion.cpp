@@ -343,7 +343,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
     event_start = event->start;
     handle_event(event);
     // }
-    if (is_estimated() || finish_calculations || !estimation_started)
+    if (is_estimated() || finish_calculations || !estimation_started || discarded) // a discarded call only waits for its own EET_FUNC_END
         return true;
     PEAT_Bool is_estimation_finished = true;
     if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC) && !is_chained) {
@@ -407,7 +407,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             PEAT_Clock start = evt->get_message_start();
             PEAT_Clock finish = evt->get_message_finish();
             if (start > 0) {
-                min_start = __min__(min_start, finish);
+                min_start = __min__(min_start, start);
             }
             if (finish > 0) {
                 max_finish = __max__(max_finish, finish);
@@ -467,6 +467,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
                 */
             }
             // event_parts.prolog = o_event_parts.prolog;
+            requests_finish = max_finish;
             if (max_finish > e_time.mpi.in + event_parts.prolog) {
                 event_parts.meat = max_finish - e_time.mpi.in - event_parts.prolog;
             } /*else {
@@ -520,14 +521,14 @@ PEAT_Bool PET_Completion_Event::can_be_destroyed()
     PEAT_Bool is_safe = PET_Start_Event::can_be_destroyed() || discarded; // straight call to coll since we have to skip tor and collective queues check
     return is_safe;
 }
-PET_ToR_Event *find_event_by_request(PEAT_MPI_Request request, PET_Event *event)
+PET_Event *find_event_by_request(PEAT_MPI_Request request, PET_Event *event)
 {
     if (event == NULL)
         return NULL;
     const std::vector<PET_Event *> &kids = event->child_iteration_list(); // nested records included
     for (size_t i = 0; i < kids.size(); i++) {
         if (kids[i] && kids[i]->query_request(request))
-            return static_cast<PET_ToR_Event *>(kids[i]);
+            return kids[i];
     }
     return NULL;
 }
@@ -640,11 +641,11 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
     }
 
     if (func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID) { // OpenMPI's request-release equivalent
-        PET_ToR_Event *event = NULL;
+        PET_Event *event = NULL;
 #ifdef _PET_USE_BIND_STORE_
         const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(rank, ids);
         if (post_key)
-            event = static_cast<PET_ToR_Event *>(get_core()->get_pet_rank(post_key->rank)->find_event_by_ids(post_key->ids));
+            event = get_core()->get_pet_rank(post_key->rank)->find_event_by_ids(post_key->ids);
 #else
         event = get_core()->find_event_by_request(rank, input_requests.at(0));
         if (event == NULL) {
@@ -728,6 +729,14 @@ PEAT_Bool PET_Completion_Event::split_event()
     if (event_parts.duration() > 0)
         return true;
     return PET_Coll_Event::split_event();
+}
+/* nested records (the progress of nonblocking collectives driven by this wait) do not end the call: it ends no earlier
+   than its last request completes */
+PEAT_Clock PET_Completion_Event::nested_meat(PEAT_Clock span) const
+{
+    if (requests_finish > 0)
+        return __max__(span, requests_finish - e_time.mpi.in - event_parts.prolog);
+    return span;
 }
 void PET_Completion_Event::concatenate_event()
 {

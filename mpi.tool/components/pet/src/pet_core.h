@@ -322,7 +322,7 @@ class PET_Core
     {
         return get_pet_rank(rank)->find_event_by_id(uidx);
     };
-    PET_ToR_Event *find_event_by_request(PEAT_Rank rank, PEAT_MPI_Request request)
+    PET_Event *find_event_by_request(PEAT_Rank rank, PEAT_MPI_Request request)
     {
         return get_pet_rank(rank)->find_event_by_request(request);
     };

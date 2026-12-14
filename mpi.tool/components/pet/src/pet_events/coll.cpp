@@ -261,7 +261,7 @@ void PET_Coll_Event::concatenate_event()
         int size = (int)t_events.size();
         // e_time.func.in = e_time.mpi.in = entry->e_time.mpi.in;
         e_time.func.out = e_time.mpi.out = t_events[size - 1]->e_time.func.out + event_parts.epilog;
-        event_parts.meat = t_events[size - 1]->e_time.func.out - t_events[0]->e_time.func.in;
+        event_parts.meat = nested_meat(t_events[size - 1]->e_time.func.out - t_events[0]->e_time.func.in);
     }
     PET_Local_Event::concatenate_event();
     sub_t_ae = o_event_parts.duration() - event_parts.duration();
