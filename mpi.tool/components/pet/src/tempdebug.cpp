@@ -72,8 +72,8 @@ void pet_throw_error(const void *pet_core_ptr, const void *event_ptr, const void
     const PET_Event *event = static_cast<const PET_Event *>(event_ptr);
     const TE_Event *te_event = static_cast<const TE_Event *>(aux_event_ptr);
     const Estimation_Event *ee_event = static_cast<const Estimation_Event *>(aux_event_ptr);
-    perror(str);
-    abort();
+    fprintf(stderr, "%s", str);
+    exit(1);
 }
 void pet_warning(const void *pet_core_ptr, const void *event_ptr, const char *str)
 {
@@ -151,7 +151,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 	if (!profile_file.is_file_good(0)) {
 		std::ostringstream tmp;
 		tmp << "Can't open file (to write) " << name;
-		throw std::runtime_error(tmp.str());
+		pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
 	}
 	gzFile prof_file_ptr = profile_file.get_file_ptr(0);
 	PEAT_BW ideal_bw_corrected = -1;
@@ -704,7 +704,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
     if (!profile_file.is_file_good(0)) {
         std::ostringstream tmp;
         tmp << "Can't open file (to write) " << name;
-        throw std::runtime_error(tmp.str());
+        pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
     }
     profile_file.printf(0, "  0: ID:      Func:    Parent:         Size:Complete size: Transport:       min:    median:   average:       max:    ustdev:RDV:ACK: Effective BW:Ratio\n");
     for (PEAT_Transports t = PEAT_TRANSPORT_DDR; t < PEAT_TRANSPORT_MAX; t = t_inc(t)) {
@@ -1045,7 +1045,7 @@ void PET_Core::write_function_split_profile(const std::string &name)
     if (!profile_file.is_file_good(0)) {
         std::ostringstream tmp;
         tmp << "Can't open file (to write) " << name;
-        throw std::runtime_error(tmp.str());
+        pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
     }
     gzFile prof_file_ptr = profile_file.get_file_ptr(0);
 

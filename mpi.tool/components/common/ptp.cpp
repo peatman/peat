@@ -346,7 +346,7 @@ void PTP::make_initial_adjustments(void)
                 PTPD_proc_freq = MPM_proc_freq;
             sync_points_to_PTPD_records();
         } else {
-            throw std::runtime_error("Have no MPM ProcFreq in PTP::makeInitialAdjustments.");
+            peat_throw_error("Have no MPM ProcFreq in PTP::makeInitialAdjustments.\n");
         }
     }
     const std::map<PEAT_Num, Times_Sync> &record = PTPD_master_adjustments.begin()->second;
@@ -557,14 +557,14 @@ void PTP::consistency_check()
             }
             if (MPMMasterGrp.at(rank) != MPMMaster2CW.at(PTPDMasterGrp.at(rank))) {
                 // cerr << "DEBUG MPM " << MPMMasterGrp << "\n PTP " << MPMMaster2CW << "\nrank " << rank << "\nPTPDMasterGrp " << PTPDMasterGrp << "\n";
-                throw std::logic_error("Consistency check failed. Rank mismatch.");
+                peat_throw_error("Consistency check failed. Rank mismatch.\n");
             }
             if (MPM_host_names.at(MPMMaster2CW.at(rank)) != PTPD_host_names.at((rank))) {
-                throw std::logic_error("Consistency check failed. Hostnames mismatch.");
+                peat_throw_error("Consistency check failed. Hostnames mismatch.\n");
             }
             if (MPM_proc_freq.at(MPMMaster2CW.at(rank)) != PTPD_proc_freq.at((rank))) {
                 // cerr << "DEBUG MPM " << MPM_proc_freq << "\n PTP " << PTPD_proc_freq << "\n";
-                throw std::logic_error("Consistency check failed. Frequency mismatch.");
+                peat_throw_error("Consistency check failed. Frequency mismatch.\n");
             }
         }
         // remove "unhealthy" measurements.

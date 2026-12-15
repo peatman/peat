@@ -37,36 +37,6 @@
 #include <mpi.h>
 #endif
 
-/* A colt record issued by the progress engine while another MPI call was spinning belongs (in the trace) to that
-   other call, so the peer of a colt transfer may sit in any call of the peer rank: scan them all (nested included). */
-PET_Event *PET_Core::find_colt_peer_anywhere(PET_Event *event, PEAT_Rank peer, PEAT_Bool want_receiver)
-{
-    if (peer < 0)
-        return NULL;
-    PEAT_Node node = ptp->get_tgt_node(peer);
-    if (node < 0 || node >= (PEAT_Node)nodes.size() || nodes[node].ranks.count(peer) == 0)
-        return NULL;
-    PET_Rank &pet_rank = nodes[node].ranks.at(peer);
-    for (std::vector<PET_Thread *>::iterator thread_it = pet_rank.threads.begin(); thread_it != pet_rank.threads.end(); ++thread_it) {
-        for (std::list<PET_Event *>::iterator event_it = (*thread_it)->active_events.begin(); event_it != (*thread_it)->active_events.end(); ++event_it) {
-            PET_Event *main_event = *event_it;
-            if (main_event->is_written)
-                continue;
-            for (PET_Event *cand = main_event->get_first_child_event(); cand != main_event; cand = main_event->get_next_child_event()) {
-                if (want_receiver) {
-                    if (is_wild_card(cand))
-                        continue;
-                    if (check_peer(event, cand) && cand->ready_to_bind())
-                        return cand;
-                } else {
-                    if (check_peer(cand, event) && cand->ready_to_bind())
-                        return cand;
-                }
-            }
-        }
-    }
-    return NULL;
-}
 
 /* The progress engine, spun by a blocking call, executes the schedules of outstanding nonblocking collectives:
    their transfers show up as colt records of the spinning call. Match them by communicator and tag to the
@@ -89,7 +59,7 @@ void PET_Core::attribute_progress_records(PET_Event *host)
         } else if (type == PET_EVENT_TYPE_COMPLETION) {
             // an internal wait/release belongs to whoever owns the records it completes
             PET_Completion_Event *cevt = static_cast<PET_Completion_Event *>(evt);
-            for (std::list<PET_Request>::iterator req_it = cevt->triggered_requests.begin(); req_it != cevt->triggered_requests.end(); ++req_it) {
+            for (std::vector<PET_Request>::iterator req_it = cevt->started.begin(); req_it != cevt->started.end(); ++req_it) {
                 PET_Event *target = req_it->event;
                 if (target == NULL)
                     continue;
@@ -117,132 +87,7 @@ void PET_Core::attribute_progress_records(PET_Event *host)
     }
 }
 
-PET_Event *PET_Core::find_peer(PET_Event *event, PET_Event *host_evt, PEAT_Bool recv_part)
-{
-    std::list<Coll_Storage>::const_iterator collective;
-    const PET_Coll_Event *coll_host = dynamic_cast<const PET_Coll_Event *>(host_evt); // only collective calls have peers to match against
-    if (coll_host && get_coll_const(coll_host, collective)) {
-        if (global_func_id.check_property(event->func_id, PEAT_PROP_DATA_TX)) {
-        send_part:
-            PEAT_Rank dest = event->get_dest();
-            if (dest < 0)
-                return NULL;
-            if (collective->events.count(dest) < 1) return NULL; // receiver is not yet partsed
-            PET_Event *main_recv_event = collective->events.at(dest);
-            PET_Event *recv_event = main_recv_event->get_first_child_event();
-            while (recv_event != main_recv_event) {
-                if (is_wild_card(recv_event)) {
-                    return NULL; // we cannot resolve until we know for sure (until completion is received)
-                }
-                if (check_peer(event, recv_event) && recv_event->ready_to_bind()) {
-                    return recv_event;
-                }
-                recv_event = main_recv_event->get_next_child_event();
-            }
-            return find_colt_peer_anywhere(event, dest, true); // the receive may have been issued from progress inside another call
-        }
-        if (global_func_id.check_property(event->func_id, PEAT_PROP_DATA_RX)) {
-        recv_part:
-            // if (chain_has_unpaired_event(event, false)) return NULL;
-            if (is_wild_card(event))
-                return NULL; // we cannot resolve until we know for sure (until completion is received)
 
-            PEAT_Rank src = event->get_src();
-            if (collective->events.count(src) < 1)
-                return NULL; // sender is not yet partsed
-            PET_Event *main_send_event = collective->events.at(src);
-            PET_Event *send_event = main_send_event->get_first_child_event();
-            while (send_event != main_send_event) {
-                if (check_peer(send_event, event) && send_event->ready_to_bind()) {
-                    return send_event;
-                }
-                send_event = main_send_event->get_next_child_event();
-            }
-            return find_colt_peer_anywhere(event, src, false); // the send may have been issued from progress inside another call
-        }
-        if (global_func_id.check_property(event->func_id, PEAT_PROP_DATA_TXRX)) {
-            if (recv_part)
-                goto recv_part;
-            goto send_part;
-        }
-        return NULL;
-    } else {
-        pet_throw_error(this,event,NULL,"Host event is not found in the list of collectives.\n");
-    }
-    return NULL;
-}
-
-PET_Event *PET_Core::find_peer(PET_Event *event, PEAT_Bool recv_part)
-{
-    std::list<PET_Event *>::iterator event_it;
-    PEAT_Bool r;
-    if (event->get_host_event()) {
-        return find_peer(event, event->get_host_event(), recv_part);
-    }
-    if (global_func_id.check_property(event->func_id, PEAT_PROP_DATA_TX)) {
-    send_part:
-        PEAT_Rank dest = event->get_dest();
-        if (dest < 0)
-            return NULL;
-        PEAT_Node node = ptp->get_tgt_node(dest);
-        // if (chain_has_unpaired_event(event, true)) return NULL;
-        r = nodes[node].ranks[dest].get_head_event(event_it);
-        while (r) {
-            PET_Event *main_recv_event = *event_it;
-            if (is_wild_card(main_recv_event)) {
-                return NULL; // we cannot resolve until we know for sure (until completion is received)
-            }
-            if (check_peer(event, main_recv_event) && main_recv_event->ready_to_bind()) {
-                return main_recv_event;
-            }
-            PET_Event *recv_event = main_recv_event->get_first_child_event();
-            while (recv_event != main_recv_event) {
-                if (is_wild_card(recv_event)) {
-                    return NULL; // we cannot resolve until we know for sure (until completion is received)
-                }
-                if (check_peer(event, recv_event) && recv_event->ready_to_bind()) {
-                    return recv_event;
-                }
-                recv_event = main_recv_event->get_next_child_event();
-            }
-            r = nodes[node].ranks[dest].get_next_event(event_it);
-        }
-        return NULL;
-    }
-    if (global_func_id.check_property(event->func_id, PEAT_PROP_DATA_RX)) {
-    recv_part:
-        // if (chain_has_unpaired_event(event, false)) return NULL;
-        PEAT_Rank src = event->get_src();
-        PEAT_Node node = ptp->get_tgt_node(src);
-        if (is_wild_card(event))
-            return NULL; // we cannot resolve until we know for sure (until completion is received)
-        r = nodes[node].ranks[src].get_head_event(event_it);
-        while (r) {
-            PET_Event *main_send_event = *event_it;
-            if (is_wild_card(main_send_event)) {
-                return NULL; // we cannot resolve until we know for sure (until completion is received)
-            }
-            if (check_peer(main_send_event, event) && main_send_event->ready_to_bind()) {
-                return main_send_event;
-            }
-            PET_Event *send_event = main_send_event->get_first_child_event();
-            while (send_event != main_send_event) {
-                if (check_peer(send_event, event) && send_event->ready_to_bind()) {
-                    return send_event;
-                }
-                send_event = main_send_event->get_next_child_event();
-            }
-            r = nodes[node].ranks[src].get_next_event(event_it);
-        }
-        return NULL;
-    }
-    if (global_func_id.check_property(event->func_id, PEAT_PROP_DATA_TXRX)) {
-        if (recv_part)
-            goto recv_part;
-        goto send_part;
-    }
-    return NULL;
-}
 
 // fill_next_event
 PET_Event *PET_Core::get_next_event(PET_Event *event)
@@ -417,8 +262,10 @@ void PET_Core::fill_next_event(PET_Event *event)
     re_fill_queue = true;
 }
 
-PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MPI, String_Split &trace_line_TRC, PET_Event *host_evt, PET_Event *container)
+PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MPI, String_Split &trace_line_TRC, PET_Event *container)
 {
+    // the top-level call of a nested record (NULL for a top-level one): the container's host, or the container itself
+    PET_Event *host_evt = container ? (container->host_event ? container->host_event : container) : NULL;
     assert(com_store);
     assert(user_region_file);
     PET_Event *event = NULL;
@@ -442,9 +289,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     }
     if (trace_line_TRC.size() < 2) {
         if (!input_MPI->is_file_good(rank)) {
-            if (!ranks_read[rank]) {
-                ranks_read[rank] = true;
-            }
+            set_rank_read(rank);
         }
 #ifdef PET_OMPT_NEST_IN_SYNC_REGION
         close_open_sync_regions(rank);
@@ -462,10 +307,8 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         event = new PET_OSC_Event(this);
     } else if (func_id >= MPI_START_BUFFERED_LOCAL_GROUP && func_id < MPI_END_BUFFERED_LOCAL_GROUP) {
         event = new PET_Local_Buf_Event(this);
-    } else if ((func_id >= MPI_START_COMM_COLLECTIVE_GROUP &&
-                func_id < MPI_END_COMM_COLLECTIVE_GROUP) ||
-               func_id == MPI_COMM_FREE_ID) {
-        event = new PET_Comm_Event(this);
+    } else if (func_id >= MPI_START_COMM_COLLECTIVE_GROUP && func_id < MPI_END_COMM_COLLECTIVE_GROUP) {
+        event = new PET_Comm_Event(this); // MPI_Comm_free is local: a PET_Local_Event
     } else if ((func_id >= MPI_P2P_TRANSFER_START && func_id < MPI_P2P_TRANSFER_END) ||
                (func_id >= MPI_P2P_PERSISTENT_INIT_START && func_id < MPI_P2P_PERSISTENT_INIT_END) ||
                (func_id >= MPI_PROBE_START && func_id < MPI_PROBE_END) ||
@@ -528,8 +371,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         event->rank = 23;
     }*/
     // event->assign_cache_pointers();
-    // nested format: every record start is relative to the previous record at any level (the predictor follows every record);
-    // legacy format: colt records are relative to their host, which keeps the predictor
+    // every record start is relative to the previous record at any level (the predictor follows every record)
     update_time_predictor(tsc_corrector[rank], event, NULL );
     event->e_time.func.in = ptp->get_real_time(event->e_time.func.in, rank);
     event->e_time.mpi.in = ptp->get_real_time(event->e_time.mpi.in, rank);
@@ -546,10 +388,9 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         container->nested_events.push_back(event);
         host_evt->flat_events.push_back(event);
     }
-    PET_Event *top = host_evt ? host_evt : event;
     for (PEAT_Signed_Num i = 0; i < hdr.num_children; i++) {
         String_Split t_trace_line_MPI, t_trace_line_TRC;
-        PET_Event *child_event = get_event(rank, t_trace_line_MPI, t_trace_line_TRC, top, event);
+        PET_Event *child_event = get_event(rank, t_trace_line_MPI, t_trace_line_TRC, event);
         if (child_event == NULL)
             break; // truncated trace
     }
@@ -714,7 +555,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         const int lookahead = 2 * static_cast<int>(get_max_thread_id(rank) + 1) + 2;
         for (int i = 0; i < lookahead && !ompt_barrier->has_nested(); i++) {
             String_Split t_trace_line_MPI, t_trace_line_TRC;
-            if (get_event(rank, t_trace_line_MPI, t_trace_line_TRC, NULL) == NULL)
+            if (get_event(rank, t_trace_line_MPI, t_trace_line_TRC) == NULL)
                 break; // end of the trace
         }
         ompt_barrier->set_hold_for_child(false);

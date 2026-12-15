@@ -20,6 +20,9 @@ Available on Linux (GNU Makefile) and Windows (MSVC solution).
 - `-f`/`--full`: also rewrites the `.mpi` files with absolute times into `./out` (or `-o <dir>`), corrects negative times and
   calculates the imbalance statistics. Neither pet nor qTV reads the rewritten `.mpi` files: both read the raw trace with
   the `.bind` files and the `.trace.info` (qTV is built with `TV_IGNORE_PROCESSED_OUTPUT`).
+- `--check-trace` (with either mode): warnings about what is suspicious in the trace though not an error of the program.
+  Now: communicators that `MPI_Comm_free` was called for on some of their ranks only, or on none (`MPI_Comm_free` is
+  local, so pet treats it as a local call).
 
 
 ## Layout

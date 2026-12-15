@@ -94,7 +94,8 @@ void PET_Bind_Store::parse_rank_file(const Global_Parameters &globals, PEAT_Rank
                 members.push_back(PET_Bind_Key(member_rank, member_ids, member_init));
             }
             for (size_t i = 0; i < members.size(); i++)
-                collective_map[members[i]] = members;
+                collective_index[members[i]] = collectives.size();
+            collectives.push_back(members);
             collective_count++;
         } break;
         default:
@@ -149,8 +150,8 @@ const PET_Bind_Key *PET_Bind_Store::find_completed_event(const PET_Bind_Key &key
 
 const std::vector<PET_Bind_Key> *PET_Bind_Store::find_collective(const PET_Bind_Key &key) const
 {
-    std::map<PET_Bind_Key, std::vector<PET_Bind_Key>>::const_iterator it = collective_map.find(key);
-    return it == collective_map.end() ? NULL : &it->second;
+    std::map<PET_Bind_Key, size_t>::const_iterator it = collective_index.find(key);
+    return it == collective_index.end() ? NULL : &collectives[it->second]; // one list for all members: compared by address
 }
 
 const PET_Bind_Key *PET_Bind_Store::find_probe_recv(const PET_Bind_Key &key, PEAT_MPI_Func_ID *recv_func_id) const

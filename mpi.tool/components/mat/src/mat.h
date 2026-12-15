@@ -86,6 +86,7 @@ class Mat
     PEAT_Rank get_soonest_event(Mat_Worker &w, PEAT_Clock &tsc);
     std::map<PEAT_Num, std::map<PEAT_Property, Mat_Time>> timings;
     Mat(Global_Parameters &file_names, Model_ID &model_id_storage);
+    void check_trace(); // --check-trace: warnings about suspicious but legal things in the trace (collective over the mat processes)
     ~Mat();
     Mat(const Mat &) = delete;
     Mat &operator=(const Mat &) = delete;

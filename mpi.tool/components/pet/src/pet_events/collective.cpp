@@ -100,6 +100,7 @@ PEAT_Bool PET_Collective_Event::read_event(PEAT_Rank r_rank, const String_Split 
 PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
 {
     std::list<Coll_Storage>::iterator collective;
+    PET_Core::Coll_Write_Guard guard(get_core()); // leave_coll changes the storage
     if (get_core()->get_coll(this, collective)) {
         std::map<PEAT_Rank, PET_Bind_Key>::iterator coll_it = collective->coll_uids.begin();
         if (coll_it->first == rank) { // only write collectives once (for 1st rank)
@@ -136,10 +137,11 @@ PET_Event *PET_Collective_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
         write_bind(gz_bind);
     } else { // no Bind_Collective line for an MPI_*_init, but it leaves its collective's storage like any written member
         std::list<Coll_Storage>::iterator collective;
+        PET_Core::Coll_Write_Guard guard(get_core());
         if (get_core()->get_coll(this, collective))
             get_core()->leave_coll(collective, rank);
     }
-    PET_Coll_Event::write_event(gz_MPI, gz_bind);
+    write_nested_records(gz_MPI, gz_bind); // trace order, nested records included
 
     return this;
 }
@@ -238,7 +240,7 @@ void PET_Collective_Event::add_progress_event(PET_Event *event)
 
 void PET_Collective_Event::notify_before_destroy(PET_Event *event)
 {
-    PET_Coll_Event::notify_before_destroy(event);
+    PET_Event::notify_before_destroy(event); // drops it from nested_events and flat_events
     for (std::vector<PET_Event *>::iterator it = progress_events.begin(); it != progress_events.end(); ++it) {
         if (*it == event) {
             progress_events.erase(it);
@@ -269,7 +271,7 @@ PEAT_Num PET_Collective_Event::check_for_outstanding_progress_messages(PEAT_Cloc
 
 void PET_Collective_Event::post_read_event()
 {
-    PET_Coll_Event::post_read_event();
+    PET_Event::post_read_event();
     get_core()->handle_coll(this);
     if (is_nonblocking_collective()) {
         get_rank()->register_nb_collective(this); // later calls may progress it, see PET_Core::attribute_progress_records()
@@ -278,20 +280,74 @@ void PET_Collective_Event::post_read_event()
 
 PEAT_Bool PET_Collective_Event::is_assembled() const
 {
-    return PET_Coll_Event::is_assembled();
+    std::list<Coll_Storage>::const_iterator collective;
+    PET_Core::Coll_Read_Guard guard(get_core());
+    if (get_core()->get_coll_const(this, collective)) {
+        return (collective->assembled);
+    }
+    return false;
+}
+PEAT_Bool PET_Collective_Event::bind_peers()
+{
+    std::vector<PET_Collective_Event *> members; // bind() may read on and handle_coll: not under the lock
+    {
+        std::list<Coll_Storage>::iterator collective;
+        PET_Core::Coll_Read_Guard guard(get_core());
+        if (get_core()->get_coll(this, collective)) {
+            for (std::map<PEAT_Rank, PET_Collective_Event *>::iterator coll_it = collective->events.begin(); coll_it != collective->events.end(); ++coll_it)
+                members.push_back(coll_it->second);
+        }
+    }
+    for (size_t i = 0; i < members.size(); i++) {
+        if (!members[i]->is_bound()) {
+            if (!members[i]->bind()) {
+                return false; // binding
+            }
+        }
+    }
+    return true;
+}
+void PET_Collective_Event::scale_event()
+{
+    PET_Event::scale_event();
+    get_core()->handle_coll(this);
+}
+PEAT_Rank PET_Collective_Event::get_rank_read_suggestion()
+{
+    {
+        std::list<Coll_Storage>::const_iterator collective;
+        PET_Core::Coll_Read_Guard guard(get_core());
+        if (get_core()->get_coll_const(this, collective)) {
+            if (!collective->expected_ranks.empty())
+                return (collective->expected_ranks.begin()->first);
+            for (std::map<PEAT_Rank, PET_Collective_Event *>::const_iterator event_it = collective->events.cbegin(); event_it != collective->events.cend(); ++event_it) {
+                if (!event_it->second->ready_to_bind())
+                    return event_it->first;
+            }
+        }
+    }
+    return PET_Event::get_rank_read_suggestion(); // a record still to bind
 }
 PEAT_Bool PET_Collective_Event::is_bound() const
 {
     if (!ready_to_bind() || !is_assembled())
         return false;
-    return PET_Coll_Event::is_bound();
+    return PET_Event::is_bound();
 }
 
 PEAT_Bool PET_Collective_Event::safe_to_delete()
 {
     PEAT_Bool is_safe = is_written;
     is_safe = is_safe || global_func_id.check_property(func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT); // init functions are like locals
-    return is_safe && PET_Coll_Event::safe_to_delete();
+    is_safe = is_safe && PET_Local_Event::safe_to_delete();
+    std::list<Coll_Storage>::const_iterator collective;
+    PET_Core::Coll_Read_Guard guard(get_core());
+    if (is_safe && get_core()->get_coll_const(this, collective)) { // all members are written (gone from the storage: they were)
+        for (std::map<PEAT_Rank, PET_Collective_Event *>::const_iterator coll_it = collective->events.cbegin(); coll_it != collective->events.cend(); ++coll_it) {
+            is_safe = is_safe && coll_it->second->is_written;
+        }
+    }
+    return is_safe;
 }
 
 PEAT_Bool PET_Collective_Event::can_be_destroyed()
@@ -299,9 +355,9 @@ PEAT_Bool PET_Collective_Event::can_be_destroyed()
     // if (host_event) return false; // sub event... cannot be destroyed
     PET_Event *completion = get_completion();
     if (completion) {
-        return completion->is_written && PET_Coll_Event::can_be_destroyed();
+        return completion->is_written && PET_Event::can_be_destroyed();
     } else {
-        return PET_Coll_Event::can_be_destroyed();
+        return PET_Event::can_be_destroyed();
     }
 }
 PET_Collective_Event::~PET_Collective_Event()

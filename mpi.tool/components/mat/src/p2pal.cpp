@@ -856,7 +856,7 @@ void P2PAL::process_unbound_events(PEAT_Rank /*my_rank*/)
                     bind_pair(event_it, matching_rec_it);
                     event_it = next;
                 } else {
-                    peat_throw_error("Unpaired Event Found\n");
+                    peat_warning("Unpaired Event Found\n");
                     print_func_err(**event_it);
                     ++event_it;
                 }
@@ -872,7 +872,7 @@ void P2PAL::process_unbound_events(PEAT_Rank /*my_rank*/)
                     bind_pair(matching_rec_it, event_it);
                     event_it = next;
                 } else {
-                    peat_throw_error("Unpaired Event Found\n");
+                    peat_warning("Unpaired Event Found\n");
                     print_func_err(**event_it);
                     ++event_it;
                 }
@@ -898,7 +898,7 @@ PEAT_Signed_Num P2PAL::check_unbound_events()
                     bind_pair(event_it, matching_rec_it);
                     event_it = next;
                 } else {
-                    // peat_throw_error("Unpaired Event Found\n");
+                    // peat_warning("Unpaired Event Found\n");
                     // print_func_err(**event_it);
                     total_unpaired_events++;
                     ++event_it;
@@ -916,7 +916,7 @@ PEAT_Signed_Num P2PAL::check_unbound_events()
                     bind_pair(matching_rec_it, event_it);
                     event_it = next;
                 } else {
-                    // peat_throw_error("Unpaired Event Found\n");
+                    // peat_warning("Unpaired Event Found\n");
                     // print_func_err(**event_it);
                     ++event_it;
                     total_unpaired_events++;

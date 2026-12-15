@@ -37,7 +37,7 @@ PEAT_Bool Coll_Storage::query_release()
 {
     if (!assembled)
         return false;
-    for (std::map<PEAT_Rank, PET_Coll_Event *>::iterator coll_it = events.begin(); coll_it != events.end(); ++coll_it) {
+    for (std::map<PEAT_Rank, PET_Collective_Event *>::iterator coll_it = events.begin(); coll_it != events.end(); ++coll_it) {
         if (!coll_it->second->query_release())
             return false;
     }
@@ -48,14 +48,16 @@ PEAT_Bool Coll_Storage::update_release()
 {
     if (!assembled)
         return false;
-    for (std::map<PEAT_Rank, PET_Coll_Event *>::iterator evt_it = events.begin(); evt_it != events.end(); ++evt_it) {
+    for (std::map<PEAT_Rank, PET_Collective_Event *>::iterator evt_it = events.begin(); evt_it != events.end(); ++evt_it) {
         evt_it->second->update_pending();
     }
     return true;
 }
 
-PEAT_Bool Coll_Storage::check_coll(PET_Coll_Event *event)
+PEAT_Bool Coll_Storage::check_coll(PET_Collective_Event *event)
 {
+    if (members)
+        return false; // its members are mat's: find_coll looks for them
     if (func_id != event->func_id)
         return false;
     if (comm != event->comm)

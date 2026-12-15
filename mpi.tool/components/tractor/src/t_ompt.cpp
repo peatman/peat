@@ -41,7 +41,7 @@ static long long uniq_task_id = 0;
 #endif
 static long long uniq_implicit_task_id = 0;
 // static ompt_get_record_ompt ompt_get_record;
-static msl_event *record_ompt_event(short func0, short func1, const void *pcode)
+static msl_event *record_ompt_event(short func, const void *pcode)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
     msl_event *t_event = NULL;
@@ -49,9 +49,11 @@ static msl_event *record_ompt_event(short func0, short func1, const void *pcode)
     long long tsc_entry;
     pid_t tid_in;
     int tid;
-    const PEAT_MPI_Func_ID_Through fidc = (PEAT_MPI_Func_ID_Through)func1;
+    const PEAT_MPI_Func_ID_Through fidc = (PEAT_MPI_Func_ID_Through)func;
     PEAT_Proc core_id;
     if (T_CORE(tractor_initialized) < 1)
+        return NULL;
+    if (counting_permission[fidc] == 0) // excluded by PEAT_TRACTOR_INCLUDE_EVENTS/PEAT_TRACTOR_EXCLUDE_EVENTS
         return NULL;
     tsc_entry = peat_get_time_tid_core(&tid_in, &core_id);
     tid = T_CORE_GET_TID(tid_in);
@@ -63,7 +65,7 @@ static msl_event *record_ompt_event(short func0, short func1, const void *pcode)
     PEAT_Addr *t_addrs;
     T_CORE_ALLOCATE(tid, level, &t_event, &t_addrs);
     stack_unwind_class(t_ompt_full_unwind, T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
-    t_event->func_id = func1;
+    t_event->func_id = func;
     t_event->tscs[0] = tsc_entry;
     t_event->tscs[2] = tid;
     t_event->ompt.pcode = (PEAT_Addr)pcode;
@@ -81,7 +83,7 @@ static void t_ompt_callback_parallel_begin(ompt_data_t *encountering_task_data,
                                            const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_PARALLEL_BEGIN_ID, OMPT_PARALLEL_BEGIN_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_PARALLEL_BEGIN_ID_THROUGH, codeptr_ra);
     if (event && begins == 0) {
         stored_section_events = *event;
         debug_printf("New parallel section started. Event  %p\n", event);
@@ -106,7 +108,7 @@ static void t_ompt_callback_parallel_end(ompt_data_t *parallel_data,
                                          const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_PARALLEL_END_ID, OMPT_PARALLEL_END_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_PARALLEL_END_ID_THROUGH, codeptr_ra);
     --begins;
     if (event && begins == 0) {
         debug_printf("Parallel section ended. Event  %p \n", event);
@@ -129,7 +131,7 @@ static void t_ompt_callback_parallel_end(ompt_data_t *parallel_data,
 static void t_ompt_callback_thread_begin(ompt_thread_t thread_type, ompt_data_t *thread_data)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_THREAD_BEGIN_ID, OMPT_THREAD_BEGIN_ID_THROUGH, NULL);
+    msl_event *event = record_ompt_event(OMPT_THREAD_BEGIN_ID_THROUGH, NULL);
     if (event) {
         if (thread_data)
             thread_data->value = event->tscs[2]; // tid
@@ -147,7 +149,7 @@ static void t_ompt_callback_thread_begin(ompt_thread_t thread_type, ompt_data_t 
 static void t_ompt_callback_thread_end(ompt_data_t *thread_data)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_THREAD_END_ID, OMPT_THREAD_END_ID_THROUGH, NULL);
+    msl_event *event = record_ompt_event(OMPT_THREAD_END_ID_THROUGH, NULL);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.task_data = ompt_data_value(thread_data);
@@ -169,7 +171,7 @@ static void t_ompt_callback_target_data_op_emi(
     const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TARGET_DATA_OP_EMI_ID, OMPT_TARGET_DATA_OP_EMI_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_TARGET_DATA_OP_EMI_ID_THROUGH, codeptr_ra);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.endpoint = endpoint;
@@ -192,7 +194,7 @@ static void t_ompt_callback_target_data_op(
     const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TARGET_DATA_OP_ID, OMPT_TARGET_DATA_OP_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_TARGET_DATA_OP_ID_THROUGH, codeptr_ra);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
 #ifdef _TRACTOR_COLLECT_STAT_
@@ -211,7 +213,7 @@ static void t_ompt_callback_target_emi(
     const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TARGET_EMI_ID, OMPT_TARGET_EMI_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_TARGET_EMI_ID_THROUGH, codeptr_ra);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.kind = kind;
@@ -233,7 +235,7 @@ static void t_ompt_callback_target(
     ompt_id_t target_id, const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TARGET_ID, OMPT_TARGET_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_TARGET_ID_THROUGH, codeptr_ra);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.kind = kind;
@@ -256,7 +258,7 @@ static void t_ompt_callback_target_map_emi(
     const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TARGET_MAP_EMI_ID, OMPT_TARGET_MAP_EMI_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_TARGET_MAP_EMI_ID_THROUGH, codeptr_ra);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.task_data = ompt_data_value(target_data);
@@ -277,7 +279,7 @@ static void t_ompt_callback_target_map(
     const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TARGET_MAP_ID, OMPT_TARGET_MAP_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_TARGET_MAP_ID_THROUGH, codeptr_ra);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
 #ifdef _TRACTOR_COLLECT_STAT_
@@ -340,7 +342,7 @@ static void t_ompt_callback_sync_region(
         }
 #else
     if (endpoint == ompt_scope_begin || endpoint == ompt_scope_beginend) {
-        event = record_ompt_event(OMPT_SYNC_REGION_ID, OMPT_SYNC_REGION_ID_THROUGH, codeptr_ra);
+        event = record_ompt_event(OMPT_SYNC_REGION_ID_THROUGH, codeptr_ra);
         if (event) {
             event->ompt.kind = kind;
             event->ompt.endpoint = endpoint;
@@ -460,7 +462,7 @@ static void t_ompt_callback_task_create(
     const void *codeptr_ra)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TASK_CREATE_ID, OMPT_TASK_CREATE_ID_THROUGH, codeptr_ra);
+    msl_event *event = record_ompt_event(OMPT_TASK_CREATE_ID_THROUGH, codeptr_ra);
     /* one id space with the implicit tasks (task_schedule names both), taken atomically: tasks are created on any thread */
     if (new_task_data)
         new_task_data->value = __atomic_fetch_add(&uniq_implicit_task_id, 1, __ATOMIC_RELAXED);
@@ -484,7 +486,7 @@ static void t_ompt_callback_dependences(
     int ndeps)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_DEPENDENCES_ID, OMPT_DEPENDENCES_ID_THROUGH, NULL);
+    msl_event *event = record_ompt_event(OMPT_DEPENDENCES_ID_THROUGH, NULL);
     /* task_data is the new task of task_create, which has given it its id already: not overwritten here */
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
@@ -505,7 +507,7 @@ static void t_ompt_callback_task_dependence(
 
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TASK_DEPENDENCE_ID, OMPT_TASK_DEPENDENCE_ID_THROUGH, NULL);
+    msl_event *event = record_ompt_event(OMPT_TASK_DEPENDENCE_ID_THROUGH, NULL);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.task_data = ompt_data_value(src_task_data);
@@ -525,7 +527,7 @@ static void t_ompt_callback_task_schedule(
     ompt_data_t *next_task_data)
 {
     __DEBUG_PROLOG_OMPT_LAYER__
-    msl_event *event = record_ompt_event(OMPT_TASK_SCHEDULE_ID, OMPT_TASK_SCHEDULE_ID_THROUGH, NULL);
+    msl_event *event = record_ompt_event(OMPT_TASK_SCHEDULE_ID_THROUGH, NULL);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.kind = prior_task_status; // ompt_task_complete = 1 ends the prior task; switch, yield, detach... suspend it
@@ -567,7 +569,7 @@ static void t_ompt_callback_implicit_task(
         __DEBUG_EPILOG_OMPT_LAYER__
         return;
     }
-    msl_event *event = record_ompt_event(OMPT_IMPLICIT_TASK_ID, OMPT_IMPLICIT_TASK_ID_THROUGH, NULL);
+    msl_event *event = record_ompt_event(OMPT_IMPLICIT_TASK_ID_THROUGH, NULL);
     if (event) {
         event->tscs[2] = event->tscs[3] = event->tscs[1];
         event->ompt.kind = actual_parallelism;

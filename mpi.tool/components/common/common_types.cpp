@@ -183,8 +183,8 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
     File_Storage_GZ com_ext(user_region_file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
     if (!com_ext.is_any_file_good()) {
         std::ostringstream errTxt;
-        errTxt << "Trace is not usable. Can't open file " << globals.user_region_file + globals.com_ext;
-        throw std::runtime_error(errTxt.str());
+        errTxt << "Trace is not usable. Can't open file " << globals.user_region_file + globals.com_ext << "\n";
+        peat_throw_error(errTxt.str().c_str());
     }
     lines.clear();
     PEAT_Num app_rank_num = com_ext.get_number_of_files();
@@ -213,8 +213,8 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
         File_Storage_GZ app_File(file_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
         if (!app_File.is_file_good(0)) {
             std::ostringstream tmp;
-            tmp << "Can't open Application file  " << file_names[0];
-            throw std::runtime_error(tmp.str());
+            tmp << "Can't open Application file  " << file_names[0] << "\n";
+            peat_throw_error(tmp.str().c_str());
         } else {
             PEAT_Bool hasMoreLines = true;
             while (hasMoreLines) {
@@ -724,6 +724,7 @@ std::ostream &operator<<(std::ostream &dbg, const User_Address_Info &/*addr*/)
 void peat_throw_error(const char *str)
 {
     fprintf(stderr, "%s", str);
+    exit(1);
 }
 void peat_warning(const char *str)
 {

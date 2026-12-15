@@ -819,7 +819,7 @@ void Collectives::process_unbound_events(PEAT_Rank my_rank)
 {
     for (std::map<collective_key, collective_list_struct>::iterator coll_it = coll_queues.begin(); coll_it != coll_queues.end(); ++coll_it) {
         if (!coll_it->second.collectives.empty()) {
-            peat_throw_error("Collective queue not empty\n");
+            peat_warning("Collective queue not empty\n");
             for (collective_list::iterator it = coll_it->second.collectives.begin(); it != coll_it->second.collectives.end(); ++it) {
                 print_collective_err(coll_get_record(it),my_rank);
             }

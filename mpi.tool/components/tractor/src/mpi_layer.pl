@@ -122,6 +122,8 @@ if ($properties =~/FLAG/) {
 } else {
    $skip_parse_update="l_skip_parse=(*onum!=MPI_UNDEFINED)  && ((gt_info(compress_events) & 2)!=0); if (l_skip_parse) l_skip_parse=__msl_discard_event(tid, level, &event, children_base);" if $properties =~/COMPRESSIBLE/ ;
 }
+# a traced call only (level>=0): the status (MPI_STATUS_IGNORE replaced on entry) and tid are set up there
+$skip_parse_update="if (level>=0) { $skip_parse_update }" if $skip_parse_update;
 
 if ($properties=~/INPUT_REQUEST_MULTIPLE/) { 
    $declare_input_request="MPI_Request t_req[inum];";
@@ -297,7 +299,7 @@ my $internal_comm_tracking;
 
 my $mpi_internal="mpi_internal_" if $properties =~/MPI_INTERNAL/; # MPI-internal helper variants
 my $reused="reused=__msl_reuse_event(tid,level,&event,&counters,$funcid_through); if (!reused) " if $properties =~/PEAT_PROP_COMPRESSIBLE/ ;
-my $skip_parse_update="l_skip_parse=(*flag==0) && ((gt_info(compress_events) & 2)!=0); if (l_skip_parse) l_skip_parse=__msl_discard_event(tid, level, &event, children_base);" if $properties =~/PEAT_PROP_COMPRESSIBLE/ ;
+my $skip_parse_update="if (level>=0) { l_skip_parse=(*flag==0) && ((gt_info(compress_events) & 2)!=0); if (l_skip_parse) l_skip_parse=__msl_discard_event(tid, level, &event, children_base); }" if $properties =~/PEAT_PROP_COMPRESSIBLE/ ; # a traced call only: tid is set up there
 my $global_mpi_time;
 $global_mpi_time="global_mpi_time+=tsc_mpi_exit-tsc_mpi_entry;" if !($properties=~/MPI_INTERNAL/);
 

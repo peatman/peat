@@ -28,9 +28,6 @@
     <ClCompile Include="..\pet\src\pet_events\base.cpp">
       <Filter>Sources\PET_Events</Filter>
     </ClCompile>
-    <ClCompile Include="..\pet\src\pet_events\coll.cpp">
-      <Filter>Sources\PET_Events</Filter>
-    </ClCompile>
     <ClCompile Include="..\pet\src\pet_events\collective.cpp">
       <Filter>Sources\PET_Events</Filter>
     </ClCompile>

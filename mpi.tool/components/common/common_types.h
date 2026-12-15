@@ -92,7 +92,7 @@ struct PEAT_Node_Desc {
     std::vector<PEAT_Rank> ranks;
 };
 
-void peat_throw_error(const char *str);
+[[noreturn]] void peat_throw_error(const char *str);
 void peat_warning(const char *str);
 
 struct PEAT_Func_ID_Pair {
@@ -479,7 +479,7 @@ struct Outputs {
 #define CLK_PER_SHMEM_CALL 0.0000006
 struct Global_Parameters {
     Global_Parameters() : model_output(0), pcontrol_mode(0), pcontrol_mode_rank(-1),
-                          source_freq(0), target_freq(0), target_ppn(0), target_numa_pp(0), estimate_read(false), progress_engine(0), use_up(0), matching_only(0), no_estimation(0), skip_processing(0), print_location(0),
+                          source_freq(0), target_freq(0), target_ppn(0), target_numa_pp(0), estimate_read(false), progress_engine(0), use_up(0), matching_only(0), no_estimation(0), check_trace(0), skip_processing(0), print_location(0),
                           nic_eager_threshold(GLOBAL_nic_EAGER_THRESHOLD), smp_eager_threshold(GLOBAL_SMP_EAGER_THRESHOLD),
                           HBM_enabled(false), MPI_CPI_ratio(1.0), user_regions_CPI_ratio(1.0),
                           ddr_bw_o(0.0), qpi_bw_o(0.0), nic_bw_o(0.0), ddr_bw_t(0.0), qpi_bw_t(0.0), nic_bw_t(0.0), ddr_pft(1.2), qpi_pft(1.5), nic_pft(1.5),
@@ -528,6 +528,7 @@ struct Global_Parameters {
     int use_up;
     int matching_only; // mat: binding only, the timestamps are not read
     int no_estimation; // pet: the whole pipeline without the time model (pipeline debugging)
+    int check_trace; // mat: warn about what is suspicious in the trace though not an error of the program (see mat --help)
     int skip_processing;
     int print_location;
     PEAT_Message_Size nic_eager_threshold;

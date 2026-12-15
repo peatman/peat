@@ -266,7 +266,7 @@ void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports c
     if (func == TMPI_FUNC_ID_NONE) {
         std::ostringstream tmp;
         tmp << "Empty MPI function ";
-        throw std::runtime_error(tmp.str());
+        pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
     }
     PEAT_Func_ID_Pair fid_pair(func, parent_func);
     if (send_size >= 0 && recv_size >= 0) {

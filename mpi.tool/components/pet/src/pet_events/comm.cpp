@@ -44,6 +44,7 @@ PEAT_Bool PET_Comm_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_s
     extract(newcomm, mpi_string.at(hdr.payload + 2), 16);
     extract(remotecomm, mpi_string.at(hdr.payload + 3), 16);
     extract(request, mpi_string.at(hdr.payload + 4), 16);
+    ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm); // the members of the collective
     return true;
 }
 
@@ -54,6 +55,7 @@ PET_Event *PET_Comm_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ 
     gz_MPI->printf(rank, "\n");
     write_trace_line(gz_MPI);
     std::list<Coll_Storage>::iterator collective;
+    PET_Core::Coll_Write_Guard guard(get_core()); // leave_coll changes the storage
     if (get_core()->get_coll(this, collective)) {
         std::map<PEAT_Rank, PET_Bind_Key>::iterator coll_it = collective->coll_uids.begin();
         if (coll_it->first == rank) { // only write collectives once (for 1st rank)
@@ -69,24 +71,13 @@ PET_Event *PET_Comm_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ 
         pet_throw_error(pet_core, this, NULL, "Unknown (comm) collective.\n");
         // assert(0);
     }
-    PET_Coll_Event::write_event(gz_MPI, gz_bind);
+    write_nested_records(gz_MPI, gz_bind); // trace order, nested records included
     return this;
 }
 
 void PET_Comm_Event::post_read_event()
 {
-    PET_Coll_Event::post_read_event();
+    PET_Event::post_read_event();
     get_core()->handle_coll(this);
 }
 
-PEAT_Bool PET_Comm_Event::is_assembled() const
-{
-    // if (func_id == MPI_COMM_FREE_ID) return true; // not collective operation
-    return PET_Coll_Event::is_assembled();
-}
-PEAT_Bool PET_Comm_Event::is_bound() const
-{
-    if (!ready_to_bind() || !is_assembled())
-        return false;
-    return PET_Coll_Event::is_bound();
-}

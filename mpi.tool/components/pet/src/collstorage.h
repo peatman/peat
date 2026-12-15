@@ -26,15 +26,16 @@
 #include "pet_event.h"
 
 struct Coll_Storage {
-    Coll_Storage() : size(0), comm(0), func_id(TMPI_FUNC_ID_NONE), assembled(false) {}
+    Coll_Storage() : size(0), comm(0), func_id(TMPI_FUNC_ID_NONE), assembled(false), members(NULL) {}
     std::map<PEAT_Rank, PEAT_Rank> expected_ranks;
-    std::map<PEAT_Rank, PET_Coll_Event *> events;
+    std::map<PEAT_Rank, PET_Collective_Event *> events;
     std::map<PEAT_Rank, PET_Bind_Key> coll_uids; // every member record, as bind files name it
     std::map<PEAT_Rank, PEAT_Bool> shutdown_ranks;
     PEAT_Num size; // known at the begining
     PEAT_MPI_Comm comm;
     PEAT_MPI_Func_ID func_id;
     PEAT_Bool assembled; // true is all events assembled
+    const std::vector<PET_Bind_Key> *members; // mat's members of this collective call (Bind_Collective); NULL: matched by comm and order
     PEAT_Bool query_release();
     PEAT_Bool update_release();
     PEAT_Bool shutdown_rank(PEAT_Rank rank)
@@ -48,7 +49,7 @@ struct Coll_Storage {
         return false;
     }
     // PEAT_Bool estimate();
-    PEAT_Bool check_coll(PET_Coll_Event *);
+    PEAT_Bool check_coll(PET_Collective_Event *);
     Coll_Storage(const Coll_Storage &s)
     {
         expected_ranks = s.expected_ranks;
@@ -58,6 +59,7 @@ struct Coll_Storage {
         size = s.size;
         comm = s.comm;
         func_id = s.func_id;
+        members = s.members;
         assembled = s.assembled;
     }
 };

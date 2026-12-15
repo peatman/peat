@@ -17,6 +17,11 @@
  */
 
 #include "comm.h"
+#include "mat_locks.h"
+#include <sstream>
+#ifdef PEAT_MPI
+#include <mpi.h>
+#endif
 #include "utils.h"
 #include <assert.h>
 #include <stdexcept>
@@ -32,7 +37,7 @@ Comm::Comm(
 						whole_ranks(wR), my_ranks(mRs), mat_compute_comm(mat_cc), my_rank(m_r),
 					#endif
 					*/
-					verbose(v)
+					track_free(false), verbose(v)
 {
 	comm_store = NULL;
 	ptp = NULL;
@@ -48,6 +53,15 @@ void Comm::initialize(PTP *p, Communicators *c, Request_Store *rs, Requests* r, 
 	Outputs::initialize(MPI, bind);
 }
 
+void Comm::track_free_of(const PEAT_Rank rank, const Tractor_Event &event)
+{
+    if (!track_free)
+        return;
+    if (event.func_id == MPI_COMM_FREE_ID)
+        freed_on[event.Comms.comm].insert(rank);
+    else if (event.Comms.newcomm != comm_store->get_MPI_COMM_NULL())
+        created_on[event.Comms.newcomm].insert(rank);
+}
 void Comm::parse_comm(const PEAT_Rank rank, Tractor_Event &event)
 {
     if(event.Comms.request > 0) {
@@ -79,6 +93,65 @@ PEAT_Bool Comm::update_request(const PEAT_Rank rank, PEAT_MPI_Request request, c
         }
     }
     return false;
+}
+
+void Comm::check_comm_free(const Global_Parameters &globals)
+{
+#ifdef PEAT_MPI
+    // every mat process handled some of the ranks: collect (kind, comm, rank) triples on process 0
+    std::vector<long long> mine;
+    for (std::map<PEAT_MPI_Comm, std::set<PEAT_Rank>>::const_iterator it = created_on.begin(); it != created_on.end(); ++it)
+        for (std::set<PEAT_Rank>::const_iterator r = it->second.begin(); r != it->second.end(); ++r) {
+            mine.push_back(0); mine.push_back((long long)it->first); mine.push_back(*r);
+        }
+    for (std::map<PEAT_MPI_Comm, std::set<PEAT_Rank>>::const_iterator it = freed_on.begin(); it != freed_on.end(); ++it)
+        for (std::set<PEAT_Rank>::const_iterator r = it->second.begin(); r != it->second.end(); ++r) {
+            mine.push_back(1); mine.push_back((long long)it->first); mine.push_back(*r);
+        }
+    int count = (int)mine.size();
+    std::vector<int> counts(globals.comm_size), displs(globals.comm_size);
+    MPI_Gather(&count, 1, MPI_INT, counts.data(), 1, MPI_INT, 0, globals.comm_compute);
+    std::vector<long long> all;
+    if (globals.comm_rank == 0) {
+        int total = 0;
+        for (int i = 0; i < globals.comm_size; i++) {
+            displs[i] = total;
+            total += counts[i];
+        }
+        all.resize(total);
+    }
+    MPI_Gatherv(mine.data(), count, MPI_LONG_LONG, all.data(), counts.data(), displs.data(), MPI_LONG_LONG, 0, globals.comm_compute);
+    if (globals.comm_rank != 0)
+        return;
+    created_on.clear();
+    freed_on.clear();
+    for (size_t i = 0; i + 2 < all.size(); i += 3)
+        (all[i] == 0 ? created_on : freed_on)[(PEAT_MPI_Comm)all[i + 1]].insert((PEAT_Rank)all[i + 2]);
+#endif
+    std::vector<PEAT_MPI_Comm> never_freed;
+    for (std::map<PEAT_MPI_Comm, std::set<PEAT_Rank>>::const_iterator it = created_on.begin(); it != created_on.end(); ++it) {
+        std::map<PEAT_MPI_Comm, std::set<PEAT_Rank>>::const_iterator f = freed_on.find(it->first);
+        if (f == freed_on.end()) {
+            never_freed.push_back(it->first);
+            continue;
+        }
+        std::ostringstream missing;
+        PEAT_Num n = 0;
+        for (std::set<PEAT_Rank>::const_iterator r = it->second.begin(); r != it->second.end(); ++r) {
+            if (f->second.count(*r) == 0) {
+                missing << (n++ ? "," : "") << *r;
+            }
+        }
+        if (n > 0)
+            fprintf(stderr, "Warning: communicator %llx was created on %zu ranks, but MPI_Comm_free was called on %zu of them; not on ranks %s\n",
+                    (unsigned long long)it->first, it->second.size(), f->second.size(), missing.str().c_str());
+    }
+    if (!never_freed.empty()) {
+        std::ostringstream list;
+        for (size_t i = 0; i < never_freed.size(); i++)
+            list << (i ? "," : "") << std::hex << (unsigned long long)never_freed[i];
+        fprintf(stderr, "Warning: %zu communicators were never freed with MPI_Comm_free: %s\n", never_freed.size(), list.str().c_str());
+    }
 }
 
 void Comm::print_comm_out(const Tractor_Event &event)

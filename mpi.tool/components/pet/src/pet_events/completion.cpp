@@ -64,55 +64,35 @@ PEAT_Bool PET_Completion_Event::get_bounds()
 PEAT_Bool PET_Completion_Event::override_children()
 {
     if (!is_children_overridden) {
-        for (std::list<PET_Request>::iterator req_it = triggered_requests.begin(); req_it != triggered_requests.end(); ++req_it) {
+        for (std::vector<PET_Request>::iterator req_it = started.begin(); req_it != started.end(); ++req_it) {
             PET_Event *event = req_it->event;
             if (!event->is_written && event->host_event == NULL)
                 return false;
         }
 
         // PEAT_Signed_Num index = 0;
-        for (std::list<PET_Request>::iterator req_it = triggered_requests.begin(); req_it != triggered_requests.end(); ++req_it) {
+        for (std::vector<PET_Request>::iterator req_it = started.begin(); req_it != started.end(); ++req_it) {
             PET_Event *event = req_it->event;
             if (event) {
                 // PET_Request& pet_req = *req_it;
                 // event->event_parts = 0;
                 switch (event->get_event_type()) {
                 case PET_EVENT_TYPE_TOR:
-                case PET_EVENT_TYPE_TAR: { // MPI_Isendrecv*
-                    PET_ToR_Event *evt = static_cast<PET_ToR_Event *>(event);
-                    tor_events[req_it->request] = evt;
-                    evt->set_block(true); // evt->set_verify();
-                    evt->clear_estimated();
-                    evt->ut_time = ut_time;
-                    // evt->transport_events = transport_events;
-                    p_events.push_back(evt);
-                    if (evt->get_parent_event() == NULL) {
-                        if (evt->get_host_event() == NULL) {
-                            get_core()->remove_entry(evt); // standalone mpi_i_xxx
-                        }
-                    } else {
-                        PET_Start_Event *event = static_cast<PET_Start_Event *>(evt->get_parent_event());
-                        event->remove_event(req_it->request);
-                    }
-                    evt->set_parent_event(this);
-                } break;
+                case PET_EVENT_TYPE_TAR: // MPI_Isendrecv*
                 case PET_EVENT_TYPE_COLLECTIVE: {
-                    PET_Collective_Event *evt = static_cast<PET_Collective_Event *>(event);
-                    collective_events[req_it->request] = evt;
-                    evt->set_block(true);
-                    evt->clear_estimated();
-                    evt->ut_time = ut_time;
-                    // evt->transport_events = transport_events;
-                    p_events.push_back(evt);
-                    if (evt->get_parent_event() == NULL) {
-                        if (evt->get_host_event() == NULL) {
-                            get_core()->remove_entry(evt);
+                    adopt_started(*req_it);
+                    event->set_block(true);
+                    event->clear_estimated();
+                    event->ut_time = ut_time;
+                    if (event->get_parent_event() == NULL) {
+                        if (event->get_host_event() == NULL) {
+                            get_core()->remove_entry(event); // standalone mpi_i_xxx
                         }
                     } else {
-                        PET_Start_Event *event = static_cast<PET_Start_Event *>(evt->get_parent_event());
-                        event->remove_event(req_it->request);
+                        PET_Start_Event *start = static_cast<PET_Start_Event *>(event->get_parent_event());
+                        start->remove_event(event);
                     }
-                    evt->set_parent_event(this);
+                    event->set_parent_event(this);
                 } break;
                 default:
                     pet_throw_error(pet_core, this, NULL, "Unknown Function Type.\n");
@@ -143,13 +123,13 @@ PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
         }
     }
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%d", input_request_num, triggered_requests.size(), flag);
+    gz_MPI->printf(rank, ":%d:%d:%d", input_request_num, started.size(), flag);
     gz_MPI->printf(rank, ":%llx", addr);
     for (int i = 0; i < input_request_num; i++) {
         gz_MPI->printf(rank, ":%llx", input_requests[i]);
     }
     // 4 - tuples(index, tag, source, transferred_bytes)
-    for (std::list<PET_Request>::const_iterator req_it = triggered_requests.cbegin(); req_it != triggered_requests.cend(); ++req_it) {
+    for (std::vector<PET_Request>::const_iterator req_it = started.cbegin(); req_it != started.cend(); ++req_it) {
         gz_MPI->printf(rank, ":%d:%d:%d:%lld", req_it->index,
                        req_it->tag,
                        req_it->src,
@@ -161,18 +141,13 @@ PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
     if (func_id == MPI_REQUEST_FREE_ID) {
         assert(0);//TODO: write handle
     }*/
-    PET_Coll_Event::write_event(gz_MPI, gz_bind);
+    write_nested_records(gz_MPI, gz_bind); // trace order, nested records included
     return this;
 }
 PEAT_Bool PET_Completion_Event::bind_own()
 {
-    return PET_Coll_Event::bind_own();
+    return PET_Event::bind_own();
 }
-PEAT_Bool PET_Completion_Event::is_assembled() const
-{
-    return true;
-}
-
 PEAT_Bool PET_Completion_Event::self_discard()
 {
     PEAT_Clock sub_t = e_time.func.duration();
@@ -219,8 +194,9 @@ PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
                 PET_Completion_Event *event = *event_it;
                 PET_Request *req = event->find_triggered_request(input_requests[i]);
                 if (req) {
-                    triggered_requests.push_back(*req);
-                    // triggered_requests[input_requests[i]] = event->triggered_requests.at(input_requests[i]);
+                    PET_Request entry = *req; // the other call's: not taken over by this one
+                    entry.adopted = entry.driven = false;
+                    started.push_back(entry);
                     bfound = true;
                     break;
                 }
@@ -242,7 +218,7 @@ void PET_Completion_Event::handle_event(Estimation_Event *event)
         end_submitted = false;
         handle_progress_messages(__max__(e_time.mpi.in + event_parts.prolog, event->start), false);
         initiate_nested(); // records issued from progress while this call was spinning run alongside it
-        PET_Coll_Event::estimate(event);
+        PET_Event::estimate(event);
         break;
     case EET_FUNC_END:
         // assert(estimation_started);
@@ -305,7 +281,7 @@ void PET_Completion_Event::handle_event(Estimation_Event *event)
         if (!finish_calculations && estimation_started) {
             handle_progress_messages(__max__(e_time.mpi.in + event_parts.prolog, event->start), false);
         }
-        PET_Coll_Event::estimate(event);
+        PET_Event::estimate(event);
         break;
     case EET_NOTIFY:
         if (!finish_calculations && estimation_started) {
@@ -323,7 +299,7 @@ void PET_Completion_Event::handle_event(Estimation_Event *event)
         if (!finish_calculations && estimation_started) {
             handle_progress_messages(__max__(e_time.mpi.in + event_parts.prolog, event->start), false);
         }
-        PET_Coll_Event::estimate(event); // advances the chain of contained records
+        PET_Event::estimate(event); // advances the chain of contained records
         break;
     default:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
@@ -344,7 +320,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
     // }
     if (is_estimated() || finish_calculations || !estimation_started || discarded) // a discarded call only waits for its own EET_FUNC_END
         return true;
-    if (get_core()->no_estimation()) // no chains and no messages: the call ends with its records (PET_Coll_Event::estimate)
+    if (get_core()->no_estimation()) // no chains and no messages: the call ends with its records (PET_Event::estimate)
         return true;
     PEAT_Bool is_estimation_finished = true;
     if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC) && !is_chained) {
@@ -380,47 +356,21 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
         }
     }
     if (override_children()) {
-        /*
-        TE_Event* max_evt = NULL;
-        TE_Event* min_evt = NULL;
-        for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-            PET_ToR_Event* evt = event_it->second;
-            TE_Event message = evt->get_highest_message_completion();
-            if (max_evt == NULL || message.finish > max_evt->finish) max_evt = &message;
-            message = evt->get_lowest_message_completion();
-            if (min_evt == NULL || (message.finish < min_evt->finish && message.finish>0)) min_evt = &message;
-        }
-        */
         PEAT_Clock max_finish = 0;
         PEAT_Clock min_start = LLONG_MAX;
-        for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-            PET_ToR_Event *evt = event_it->second;
-            PEAT_Clock start = evt->get_message_start(PEAT_DIRECTION_AUTO_SELECT);
-            PEAT_Clock finish = evt->get_ack_finish(PEAT_DIRECTION_AUTO_SELECT);
+        PET_Event *unfinished = find_started([&min_start, &max_finish](PET_Event *evt) { // all requests' transfers through
+            PEAT_Clock start = evt->get_transfer_start();
+            PEAT_Clock finish = evt->get_transfer_finish();
             if (start > 0) {
                 min_start = __min__(min_start, start);
             }
-            if (finish > 0) {
-                max_finish = __max__(max_finish, finish);
-            } else {
-                is_estimation_finished = false;
-                break;
-            }
-        }
-        for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-            PET_Collective_Event *evt = event_it->second;
-            PEAT_Clock start = evt->get_message_start();
-            PEAT_Clock finish = evt->get_message_finish();
-            if (start > 0) {
-                min_start = __min__(min_start, start);
-            }
-            if (finish > 0) {
-                max_finish = __max__(max_finish, finish);
-            } else {
-                is_estimation_finished = false;
-                break;
-            }
-        }
+            if (finish <= 0)
+                return true;
+            max_finish = __max__(max_finish, finish);
+            return false;
+        });
+        if (unfinished)
+            is_estimation_finished = false;
         PEAT_Clock start = get_event_start();
         PEAT_Clock finish = get_event_finish();
         if (start > 0) {
@@ -494,11 +444,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             }
             submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
             end_submitted = true;
-        } /* else {
-            if ( event == NULL ) {
-                PET_Coll_Event::estimate(NULL);
-            }
-        } */
+        }
     }
     return true;
 }
@@ -509,16 +455,12 @@ PEAT_Bool PET_Completion_Event::ready_to_estimate()
     if (func_id == MPI_REQUEST_FREE_ID || func_id == MPI_CANCEL_ID)
         return PET_Local_Event::ready_to_estimate(); // request free is actually local
     PEAT_Bool ready = true;
-    return ready && PET_Coll_Event::ready_to_estimate();
-}
-PEAT_Bool PET_Completion_Event::is_estimated() const
-{
-    return PET_Coll_Event::is_estimated();
+    return ready && PET_Event::ready_to_estimate();
 }
 
 PEAT_Bool PET_Completion_Event::safe_to_delete()
 {
-    PEAT_Bool is_safe = (is_written && PET_Coll_Event::safe_to_delete()) || discarded; // straight call to coll since we have to skip tor and collective queues check
+    PEAT_Bool is_safe = (is_written && PET_Event::safe_to_delete()) || discarded; // straight call to coll since we have to skip tor and collective queues check
     return is_safe;
 }
 PEAT_Bool PET_Completion_Event::can_be_destroyed()
@@ -619,23 +561,16 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
         event->set_t_bytes(req.t_bytes); // won't be updated if it's send function
         event->set_completion(this);
         req.request = input_requests.at(index);
-        triggered_requests.push_back(req);
-        // triggered_requests[input_requests.at( index )] = req;
+        started.push_back(req);
     }
     if (func_id == MPI_REQUEST_FREE_ID || func_id == MPI_CANCEL_ID) {
         PET_Event *event = NULL;
-#ifdef _PET_USE_BIND_STORE_
         // single input request, so mat's 1:1 completed_map (built from the same-rank PEAT_RT_Bind_Completion
         // line mat writes for this exact release) is sufficient - no need for PET's own live request lookup.
         const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(bind_key());
         if(post_key) {
             event = get_core()->find_bound_event(*post_key);
         }
-#else
-        event = get_core()->find_event_by_request(rank, input_requests.at(0));
-        if (event == NULL)
-            event = find_event_by_request(input_requests.at(0), host);
-#endif
         if (event) {
             event->set_completion(this);
             event->set_treat_as_local();
@@ -648,16 +583,9 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
 
     if (func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID) { // OpenMPI's request-release equivalent
         PET_Event *event = NULL;
-#ifdef _PET_USE_BIND_STORE_
         const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(bind_key());
         if (post_key)
             event = get_core()->find_bound_event(*post_key);
-#else
-        event = get_core()->find_event_by_request(rank, input_requests.at(0));
-        if (event == NULL) {
-            event = find_event_by_request(input_requests.at(0), host);
-        }
-#endif
         if (event) {
             event->set_completion(this);
             PET_Request req;
@@ -674,7 +602,7 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
                 req.src = event->get_src();
                 req.t_bytes = get_rx_bytes();
             }
-            triggered_requests.push_back(req);
+            started.push_back(req);
             // func_id = MPIC_WAIT_ID;// crutch !!!
 #ifdef _DEBUG
         } else {
@@ -688,7 +616,7 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
 }
 PEAT_Bool PET_Completion_Event::check_tx() const
 {
-    for (std::list<PET_Request>::const_iterator req_it = triggered_requests.cbegin(); req_it != triggered_requests.cend(); ++req_it) {
+    for (std::vector<PET_Request>::const_iterator req_it = started.cbegin(); req_it != started.cend(); ++req_it) {
         PET_Event *evt = req_it->event;
         if (evt->check_tx())
             return true;
@@ -697,7 +625,7 @@ PEAT_Bool PET_Completion_Event::check_tx() const
 }
 PEAT_Bool PET_Completion_Event::check_rx() const
 {
-    for (std::list<PET_Request>::const_iterator req_it = triggered_requests.cbegin(); req_it != triggered_requests.cend(); ++req_it) {
+    for (std::vector<PET_Request>::const_iterator req_it = started.cbegin(); req_it != started.cend(); ++req_it) {
         PET_Event *evt = req_it->event;
         if (evt->check_rx())
             return true;
@@ -707,34 +635,34 @@ PEAT_Bool PET_Completion_Event::check_rx() const
 PEAT_Clock PET_Completion_Event::get_overlap() const
 {
     PEAT_Clock total_overlap = 0;
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        total_overlap += evt->get_overlap();
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        total_overlap += evt->get_overlap();
-    }
+    for_each_started([&total_overlap](PET_Event *evt) { total_overlap += evt->get_overlap(); });
     return total_overlap;
 }
 PEAT_Clock PET_Completion_Event::get_transport() const
 {
     PEAT_Clock total_transport = 0;
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        total_transport += evt->get_transport();
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        total_transport += evt->get_transport();
-    }
+    for_each_started([&total_transport](PET_Event *evt) { total_transport += evt->get_transport(); });
     return total_transport;
+}
+PEAT_Clock PET_Completion_Event::get_event_start() const
+{
+    const size_t size = nested_events.size();
+    if (size)
+        return nested_events[0]->is_estimated() ? nested_events[0]->e_time.func.in : -1;
+    return e_time.func.in;
+}
+PEAT_Clock PET_Completion_Event::get_event_finish() const
+{
+    const size_t size = nested_events.size();
+    if (size)
+        return nested_events[size - 1]->is_estimated() ? nested_events[size - 1]->e_time.func.out : -1;
+    return e_time.func.in;
 }
 PEAT_Bool PET_Completion_Event::split_event()
 {
     if (event_parts.duration() > 0)
         return true;
-    return PET_Coll_Event::split_event();
+    return PET_Event::split_event();
 }
 /* nested records (the progress of nonblocking collectives driven by this wait) do not end the call: it ends no earlier
    than its last request completes */
@@ -744,15 +672,6 @@ PEAT_Clock PET_Completion_Event::nested_meat(PEAT_Clock span) const
         return __max__(span, requests_finish - e_time.mpi.in - event_parts.prolog);
     return span;
 }
-void PET_Completion_Event::concatenate_event()
-{
-    if (t_events.empty()) {
-        PET_Start_Event::concatenate_event();
-    } else {
-        PET_Coll_Event::concatenate_event();
-    }
-    return;
-}
 PEAT_Bool PET_Completion_Event::initiate()
 {
     if (is_initiated || is_estimated()) {
@@ -760,7 +679,7 @@ PEAT_Bool PET_Completion_Event::initiate()
     }
     if (func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID) { // OpenMPI's request-release equivalent
         PEAT_Clock max_finish = -1;
-        for (std::list<PET_Request>::iterator req_it = triggered_requests.begin(); req_it != triggered_requests.end(); ++req_it) {
+        for (std::vector<PET_Request>::iterator req_it = started.begin(); req_it != started.end(); ++req_it) {
             PET_ToR_Event *event = static_cast<PET_ToR_Event *>(req_it->event);
             PEAT_Clock finish = event->get_ack_finish(PEAT_DIRECTION_AUTO_SELECT);
             if (finish > 0) {
@@ -790,9 +709,9 @@ PEAT_Bool PET_Completion_Event::initiate()
         }
     }
 
-    return PET_Coll_Event::initiate();
+    return PET_Event::initiate();
 }
 PEAT_Rank PET_Completion_Event::get_rank_read_suggestion()
 {
-    return PET_Coll_Event::get_rank_read_suggestion();
+    return PET_Event::get_rank_read_suggestion();
 }

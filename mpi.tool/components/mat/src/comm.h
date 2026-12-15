@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+#include <map>
+#include <set>
 #include "common_types.h"
 #include "file_io.h"
 #include "ptp.h"
@@ -45,6 +47,12 @@ class Comm : public Outputs
     void parse_comm(const PEAT_Rank rank, Tractor_Event &event);
     void print_comm_out(const Tractor_Event &event);
     PEAT_Bool update_request(const PEAT_Rank rank, PEAT_MPI_Request request, const Phase& phase, PEAT_Bool is_remote);
+
+    /* --check-trace: the ranks each communicator was created on (constructors) and freed on (MPI_Comm_free) */
+    PEAT_Bool track_free;
+    std::map<PEAT_MPI_Comm, std::set<PEAT_Rank>> created_on, freed_on;
+    void track_free_of(const PEAT_Rank rank, const Tractor_Event &event); // a communicator record of the rank (constructor or MPI_Comm_free)
+    void check_comm_free(const Global_Parameters &globals); // collective over the mat processes (PEAT_MPI)
 
     PTP *ptp;
     Communicators *comm_store;

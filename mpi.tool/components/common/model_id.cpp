@@ -40,7 +40,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
     File_Storage_GZ appFile(fileSet, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, glob.verbose);
     if (!appFile.is_any_file_good()) {
         errTxt << "Trace is not usable. Can't open file " << file_name << " for reading" << std::endl;
-        throw std::runtime_error(errTxt.str());
+        peat_throw_error(errTxt.str().c_str());
     }
     String_Split line;
     PEAT_Bool definitionsEnd = false;
@@ -76,7 +76,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
                 estimatorId = model_main_tags.at(fr_type);
             } catch (const std::out_of_range &ex) {
                 errTxt << "Undefined tag (" << fr_type << ") provided in Model_ID::ctor(). Error: " << ex.what() << "\n";
-                throw std::runtime_error(errTxt.str());
+                peat_throw_error(errTxt.str().c_str());
             }
             switch (estimatorId) {
             case PEAT_RT_Frame_Marker: {
@@ -88,7 +88,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             case PEAT_RT_MPM_Nodes_Freq: {
                 if (7 != line.size()) {
                     errTxt << "MPM misc format changed. Expected 6 columns in app file, but " << line.size() << " exists\n";
-                    throw std::runtime_error(errTxt.str());
+                    peat_throw_error(errTxt.str().c_str());
                 }
                 PEAT_Rank nodeId = 0;
                 extract(nodeId, line.at(1)); // rank in master comm
@@ -210,7 +210,7 @@ PEAT_MPI_Func_ID Model_ID::find_estimator_function_id(const char *modelFunctionI
     }
     std::ostringstream errTxt;
     errTxt << "Model contains unsupported function name \"" << modelFunctionId << "\" which can't be processed\n";
-    // throw std::runtime_error(errTxt.str());
+    // peat_throw_error(errTxt.str().c_str());
     peat_warning(errTxt.str().c_str());
     return TMPI_FUNC_ID_NONE;
 }

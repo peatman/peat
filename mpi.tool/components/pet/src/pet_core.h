@@ -75,7 +75,8 @@ class PET_Core
     std::map<PEAT_Rank, PEAT_Clock> last_read_idx;
     PEAT_Bool e_timeline_state_changed;
     Estimation_Event global_min_event;
-    std::map<PEAT_Rank, PEAT_Bool> ranks_read;
+    std::map<PEAT_Rank, PEAT_Bool> ranks_read; // every rank from the constructor on: the threads only flip the flags
+    PEAT_Rank ranks_read_num;                 // ranks read to the end
 #ifdef _DEBUG_CURRENT_EVENTS_
     std::map<PEAT_Rank, std::map<PEAT_Thread, PET_Event *>> dbg_event_being_estimated;
     std::map<PEAT_Clock, PET_Event *> dbg_event_being_estimated_clock;
@@ -317,11 +318,11 @@ class PET_Core
         global_cpi_ratio = 1.0 / globals.MPI_CPI_ratio;
         global_freq_ratio = (PEAT_Ratio)get_trace_freq() / (PEAT_Ratio)get_target_freq();
     }
-    PEAT_Bool handle_coll(PET_Coll_Event *);
-    PEAT_Bool find_coll(PET_Coll_Event *, std::list<Coll_Storage>::iterator &);
-    PEAT_Bool get_coll(const PET_Coll_Event *, std::list<Coll_Storage>::iterator &);
-    PEAT_Bool get_coll_const(const PET_Coll_Event *, std::list<Coll_Storage>::const_iterator &) const;
-    PEAT_Bool new_coll(PET_Coll_Event *);
+    PEAT_Bool handle_coll(PET_Collective_Event *);
+    PEAT_Bool find_coll(PET_Collective_Event *, std::list<Coll_Storage>::iterator &);
+    PEAT_Bool get_coll(const PET_Collective_Event *, std::list<Coll_Storage>::iterator &);
+    PEAT_Bool get_coll_const(const PET_Collective_Event *, std::list<Coll_Storage>::const_iterator &) const;
+    PEAT_Bool new_coll(PET_Collective_Event *, const std::vector<PET_Bind_Key> *members);
     void leave_coll(std::list<Coll_Storage>::iterator collective, PEAT_Rank rank); // a written member leaves its collective's storage
 
     void update_active_event_chain(PEAT_Clock sub_t, PET_Event *event);
@@ -343,13 +344,28 @@ class PET_Core
     {
         return get_pet_rank(rank)->find_event_by_pers_request(request);
     };
-    PET_Event *find_peer(PET_Event *event, PEAT_Bool recv_part = false); // for sendrecv
-    PET_Event *find_colt_peer_anywhere(PET_Event *event, PEAT_Rank peer, PEAT_Bool want_receiver); // colt peer driven from progress inside another call
     void attribute_progress_records(PET_Event *host); // hand records issued for another nonblocking collective to it
-    PET_Event *find_peer(PET_Event *event, PET_Event *host_evt, PEAT_Bool recv_part);
     PEAT_Bool is_rank_read(PEAT_Rank rank)
     {
-        return ranks_read.count(rank) > 0;
+        PEAT_Bool &flag = ranks_read.at(rank);
+        PEAT_Bool read;
+#pragma omp atomic read
+        read = flag;
+        return read;
+    }
+    void set_rank_read(PEAT_Rank rank) // the trace of the rank is read to its end
+    {
+        PEAT_Bool &flag = ranks_read.at(rank);
+        PEAT_Bool was;
+#pragma omp atomic capture
+        {
+            was = flag;
+            flag = true;
+        }
+        if (!was) {
+#pragma omp atomic
+            ranks_read_num++;
+        }
     }
     PEAT_Bool is_rank_finished(PEAT_Rank rank)
     {
@@ -359,7 +375,10 @@ class PET_Core
     }
     PEAT_Bool is_all_read()
     {
-        return ranks_read.size() == globals.pe_MPI_files_in_rank.size();
+        PEAT_Rank read;
+#pragma omp atomic read
+        read = ranks_read_num;
+        return read == (PEAT_Rank)globals.pe_MPI_files_in_rank.size();
     }
     PEAT_Bool is_all_finished()
     {
@@ -408,6 +427,39 @@ class PET_Core
     void check_progress(PEAT_Bool, std::list<PET_Event *> &);
     long useless_iterations, useful_iterations;
     PEAT_UID event_processed, event_processed_delta;
+    PEAT_Bool iteration_stalled; // the last process_events() changed nothing although every rank is read: it never will
+    /* the collective storages are changed under coll_mutex (handle_coll, the writes of their members); the threads of
+       the other nodes read them under a shared lock of it */
+    struct Coll_Read_Guard {
+        PET_Core *core;
+        Coll_Read_Guard(PET_Core *c) : core(c)
+        {
+#ifdef PEAT_OMP
+            core->coll_mutex.lock_shared();
+#endif
+        }
+        ~Coll_Read_Guard()
+        {
+#ifdef PEAT_OMP
+            core->coll_mutex.unlock_shared();
+#endif
+        }
+    };
+    struct Coll_Write_Guard {
+        PET_Core *core;
+        Coll_Write_Guard(PET_Core *c) : core(c)
+        {
+#ifdef PEAT_OMP
+            core->coll_mutex.lock();
+#endif
+        }
+        ~Coll_Write_Guard()
+        {
+#ifdef PEAT_OMP
+            core->coll_mutex.unlock();
+#endif
+        }
+    };
 
   protected:
     std::vector<PET_Node> nodes; // events in ranks
@@ -427,7 +479,7 @@ class PET_Core
     std::vector<std::list<Coll_Storage>> coll_store;
     PEAT_Bool coll_store_emptied = false; // a storage lost its last member: process_exhaust_events erases it
 
-    PET_Event *get_event(const PEAT_Rank rank, String_Split &trace_line_MPI, String_Split &trace_line_TRC, PET_Event *host_evt, PET_Event *container = NULL);
+    PET_Event *get_event(const PEAT_Rank rank, String_Split &trace_line_MPI, String_Split &trace_line_TRC, PET_Event *container = NULL); // container: the record a nested one is read inside
     Event_Set_Stat stat;
     PTP *ptp;
     PEAT_Transport *transport;
@@ -458,7 +510,7 @@ class PET_Core
     void write_function_split_profile(const std::string &name);
     PEAT_Bool no_estimation() const { return (PEAT_Bool)globals.no_estimation; }
     friend PET_Event;
-    friend PET_Coll_Event;
+    friend PET_Collective_Event;
     friend PET_OMPT_Event;
 };
 TE_Event *min_te_event(TE_Event *e, TE_Event *e_tmp);

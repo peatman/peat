@@ -236,10 +236,8 @@ PEAT_Bool PET_ToR_Event::bind_own()
 {
     if (is_bound())
         return true;
-#ifdef _PET_USE_BIND_STORE_
-    // mat matched this record against the whole trace already (any nesting depth, any collective); a NULL
-    // here means mat itself couldn't resolve it. Not defined by default for exactly that reason - define
-    // _PET_USE_BIND_STORE_ to try/continue this path.
+    // mat matched this record against the whole trace already (any nesting depth, any collective): its peer comes
+    // from the bind files; none there means mat itself could not resolve it
     if (!ready_to_bind())
         return false;
     const PET_Bind_Store &bind_store = get_core()->get_bind_store();
@@ -259,25 +257,6 @@ PEAT_Bool PET_ToR_Event::bind_own()
         event->set_peer_for_send(this);
     }
     return true;
-#else
-    if (ready_to_bind()) {
-        PET_ToR_Event *event = static_cast<PET_ToR_Event *>(get_core()->find_peer(this));
-        if (event) {
-            if (check_tx()) {
-                set_peer_for_send(event);
-                event->set_peer_for_recv(this);
-            }
-            if (check_rx()) {
-                set_peer_for_recv(event);
-                event->set_peer_for_send(this);
-            }
-            return true;
-        } else {
-            return false;
-        }
-    }
-    return false;
-#endif
 }
 
 PEAT_Bool PET_ToR_Event::safe_to_delete()
@@ -1289,7 +1268,6 @@ PEAT_Bool PET_Probe_Event::bind_own()
 {
     if (is_bound())
         return true;
-#ifdef _PET_USE_BIND_STORE_
     const PET_Bind_Store &bind_store = get_core()->get_bind_store();
     PEAT_MPI_Func_ID bound_recv_func = TMPI_FUNC_ID_NONE;
     const PET_Bind_Key *recv_key = host_event == NULL ? bind_store.find_probe_recv(bind_key(), &bound_recv_func) : NULL;
@@ -1328,10 +1306,6 @@ PEAT_Bool PET_Probe_Event::bind_own()
     probe_recv = static_cast<PET_ToR_Event *>(recv);
     probe_recv->waiting_probes.push_back(this);
     return true;
-#else
-    set_treat_as_local(); // no binding of probes without mat's bind files
-    return true;
-#endif
 }
 
 PEAT_Bool PET_Probe_Event::estimate(Estimation_Event *event)

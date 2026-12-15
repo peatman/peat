@@ -189,6 +189,10 @@ PEAT_Bool Mat::parse_single_event(const int rank)
         p2p_func_store->parse_Local(rank, t_event);
     }
     if (t_event.func_class == PEAT_PROP_CLASS_COMM) {
+        {
+            MAT_STORE_GUARD(); // the threads handle different ranks
+            comm_func_store->track_free_of(rank, t_event); // --check-trace
+        }
         if (global_func_id.check_property(mpifunc, PEAT_PROP_DATA_COLLECTIVE)) {
 #ifdef PEAT_MPI
             coll_func_store->send_collective(rank, t_event);
@@ -478,6 +482,7 @@ Mat::Mat(Global_Parameters &glob, Model_ID &model_id_storage) : ptp(NULL), input
 #endif
 	);
     comm_func_store->initialize(ptp, comm_store, req_store, request_func_store, output_MPI, output_bind);
+    comm_func_store->track_free = globals.check_trace != 0;
     osc_func_store->initialize(ptp, comm_store, req_store, request_func_store, output_MPI, output_bind);
     gpu_func_store->initialize(ptp, comm_store, output_MPI, output_bind);
 	coll_func_store->initialize(ptp, comm_store, req_store, comm_func_store, request_func_store, output_MPI, output_bind);
@@ -903,6 +908,10 @@ void Mat::process()
         MPI_Ssend(&perm, 1, MPI_INT, globals.comm_rank + 1, PROFILE_WRITE_PERMISSION, globals.comm_compute);
 #endif
     return;
+}
+void Mat::check_trace()
+{
+    comm_func_store->check_comm_free(globals);
 }
 void Mat::write_trace_info(const std::string &name)
 {

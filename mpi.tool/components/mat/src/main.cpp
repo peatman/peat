@@ -82,6 +82,8 @@ void help(int rank)
         printf("--full (-f) also rewrite the .mpi files (into ./out by default), read the timestamps, correct negative times and\n"
                "calculate the imbalance statistics\n");
         printf("--matching-only (-m) the default, accepted for old command lines\n");
+        printf("--check-trace warn about what is suspicious in the trace though not an error of the program: communicators that\n"
+               "MPI_Comm_free was called for on some of their ranks only, or on none (MPI_Comm_free is local)\n");
         printf("--verbose (-v) print additional info\n");
         printf("\n");
     }
@@ -127,6 +129,7 @@ int main(int argc, char **argv)
         {"pc_levels", required_argument, 0, 'l'},
         {"full", no_argument, 0, 'f'},
         {"matching-only", no_argument, 0, 'm'},
+        {"check-trace", no_argument, 0, 'T'},
         {"print_on_send", no_argument, 0, 'p'},
         {"verbose", no_argument, 0, 'v'},
         {"help", no_argument, 0, 'h'},
@@ -146,6 +149,9 @@ int main(int argc, char **argv)
             break;
         case 'f':
             glob_param.matching_only = 0;
+            break;
+        case 'T':
+            glob_param.check_trace = 1;
             break;
         case 'o':
             glob_param.output_path = optarg;
@@ -262,6 +268,8 @@ int main(int argc, char **argv)
             std::cout << "Start processing." << std::endl;
         }
         mat.process();
+        if (glob_param.check_trace)
+            mat.check_trace();
         if (0 == glob_param.comm_rank) {
             std::cout << "End processing." << std::endl;
         }

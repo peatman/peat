@@ -37,43 +37,6 @@
 #include <mpi.h>
 #endif
 
-PEAT_Bool is_wild_card(PET_Event *evt)
-{
-    return (evt->get_recv_tag() == evt->get_core()->get_comm()->get_MPI_ANY_TAG() || evt->get_src() == evt->get_core()->get_comm()->get_MPI_ANY_SOURCE()) && !evt->is_persistent_init(); // exclude already estimated (persistent inits) since they're locals and don't affect binding
-}
-PEAT_Bool check_peer(PET_Event *send, PET_Event *recv)
-{
-    if (!send->check_real_tx())
-        return false;
-    if (!recv->check_real_rx())
-        return false;
-    if (send->get_tx_paired())
-        return false; // already paired
-    if (recv->get_rx_paired())
-        return false; // already paired
-    if (send->is_mpic() != recv->is_mpic())
-        return false;
-    if (send->get_comm() != recv->get_comm())
-        return false;
-    if (send->get_send_tag() != recv->get_recv_tag())
-        return false;
-    if (send->get_dest() != recv->rank)
-        return false;
-    if (send->rank != recv->get_src())
-        return false;
-    if (send->get_mpi_message() != recv->get_mpi_message())
-        return false;
-    /*
-    if ( send->get_peer_for_send() != recv && send->get_peer_for_send() != NULL ) {
-        assert(0);
-        return false; //already paired with someone else
-    }
-    if ( recv->get_peer_for_recv() != send && recv->get_peer_for_recv() != NULL ) {
-        assert(0);
-        return false; //already paired with someone else
-    }*/
-    return true;
-}
 
 PET_Event::PET_Event(PET_Core *p) : PET_Time_Event(), pet_core(p), pet_node(NULL), pet_rank(NULL), pet_thread(NULL),
                                     func_id(TMPI_FUNC_ID_NONE), parent_func_id(TMPI_FUNC_ID_NONE),
@@ -83,7 +46,7 @@ PET_Event::PET_Event(PET_Core *p) : PET_Time_Event(), pet_core(p), pet_node(NULL
                                     parent_event(NULL), host_event(NULL), container_event(NULL), nested_index_being_estimated(-1), progress_owner(NULL), 
                                     parallel_section_begin(NULL), prev_event(NULL), next_event(NULL),
                                     sub_t_applied(false), sub_t_ae(0), sub_t_t(0), sub_t_ae_t(0), sub_t_t_t(0),
-                                    uc_length(0), uco_length(0), finish_calculations(false), remaining_ee_events(0), treat_as_local(false), force_write(false)
+                                    uc_length(0), uco_length(0), finish_calculations(false), remaining_ee_events(0), treat_as_local(false), int_event_index(0), force_write(false)
 {
 }
 
@@ -325,8 +288,30 @@ void PET_Event::insert()
     assign_parallel_section_begin(get_thread()->get_parallel_section());
     get_core()->insert_entry(this, false);
 };
+PEAT_Bool PET_Event::split_from_records()
+{
+    // the records are the body: the call is its first record's prolog, the records, its last record's epilog
+    const std::vector<PET_Event *> &kids = child_iteration_list();
+    for (size_t i = 0; i < kids.size(); i++) {
+        kids[i]->split_event(); // nested records included
+    }
+    const size_t size = nested_events.size();
+    event_parts.prolog = nested_events[0]->e_time.func.in - e_time.func.in;
+    event_parts.epilog = e_time.func.out - nested_events[size - 1]->e_time.func.out;
+    // TODO get better approxiamtion
+    event_parts.meat = nested_events[size - 1]->e_time.func.out - nested_events[0]->e_time.func.in;
+    o_event_parts = event_parts;
+    o_time.pe.in = o_time.mpi.in + o_event_parts.prolog;
+    o_time.pe.out = o_time.mpi.out - o_event_parts.epilog;
+    return true;
+}
 void PET_Event::concatenate_event()
 {
+    if (duration_from_records() && has_nested()) { // the call ends with its last record
+        const size_t size = nested_events.size();
+        e_time.func.out = e_time.mpi.out = nested_events[size - 1]->e_time.func.out + event_parts.epilog;
+        event_parts.meat = nested_meat(nested_events[size - 1]->e_time.func.out - nested_events[0]->e_time.func.in);
+    }
     e_time.func.in = e_time.mpi.in;
     e_time.mpi.out = e_time.func.out = e_time.mpi.in + event_parts.prolog +
                                        event_parts.meat + event_parts.epilog;
@@ -473,6 +458,8 @@ PEAT_Bool PET_Event::update_pending()
 
 PEAT_Bool PET_Event::ready_to_estimate()
 {
+    if (is_compound() && !is_bound())
+        return false;
     if (parent_event)
         return true;
     PET_Event *prev_event;
@@ -495,6 +482,15 @@ PEAT_Bool PET_Event::ready_to_estimate()
     if (parallel_section_begin) {
         response = response && (get_parallel_section_end() != NULL);
     }
+    if (is_compound() && response) { // the other members, and every child ready too
+        if (!bind_peers())
+            return false;
+        const std::vector<PET_Event *> &kids = child_iteration_list();
+        for (size_t i = 0; i < kids.size(); i++) {
+            if (kids[i] == NULL || !kids[i]->ready_to_estimate())
+                return false;
+        }
+    }
     return response;
 }
 PEAT_Bool PET_Event::initiate()
@@ -510,7 +506,11 @@ PEAT_Bool PET_Event::initiate()
 
 PEAT_Bool PET_Event::estimate(Estimation_Event *event)
 {
-    // if ( event == NULL ) return;
+    /* Nested records come in two kinds. A call with a body of its own (a ToR, a local call) may hold records issued
+       from progress inside it: it is estimated first and ends no earlier than the last of them. A call whose duration
+       comes from its records (duration_from_records(): a collective, a completion) is split at once but concatenated from them
+       when the last one is done; a completion with no records concludes by itself (PET_Completion_Event::estimate). */
+    const PEAT_Bool from_records = duration_from_records() && (has_nested() || get_event_type() == PET_EVENT_TYPE_COMPLETION);
     switch (event->type) {
     case EET_FUNC_START:
         // assert(is_estimated() == false);
@@ -518,13 +518,18 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Repeated Estimation Attempt.\n");
         }
         estimation_started = true;
-        if (!get_core()->no_estimation()) {
+        if (from_records) {
+            split_event();
+        } else if (!get_core()->no_estimation()) {
             split_event();
             concatenate_event();
         }
         if (has_nested()) {
-            initiate_nested(); // FUNC_END follows the last nested record
-        } else {
+            initiate_nested(); // the records run one after another, see handle_nested_completed(); FUNC_END follows the last
+        } else if (!from_records) {
+            submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
+        } else if (get_core()->no_estimation()) {
+            finish_calculations = true;
             submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
         }
         break;
@@ -535,14 +540,28 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
         // assert(estimation_started);
         set_estimated();
         put_transport_event_stat();
-        if (get_completion_target()) {
+        if (!from_records && get_completion_target()) {
             submit(event->start, EET_CHILD_COMPLETED, get_completion_target(), this, NULL);
         } else if (!init_ids.empty() && parent_event) { // started by MPI_Start(all), which waits for all it started
             submit(event->start, EET_NOTIFY, parent_event, this, NULL);
         }
         break;
     case EET_CHILD_COMPLETED:
-        if (handle_nested_completed(event) && nested_all_estimated() && !finish_calculations) {
+        if (from_records) {
+            if (!estimation_started) {
+                pet_throw_error(pet_core, this, event, "Estimation not started.\n");
+            }
+            // moves the following records and starts the next one; when the last one is done the call ends
+            if (handle_nested_completed(event) && nested_index_being_estimated >= (PEAT_Signed_Num)nested_events.size()) {
+                if (get_event_type() != PET_EVENT_TYPE_COMPLETION) { // a completion concludes by itself
+                    concatenate_event();
+                    submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
+                } else if (get_core()->no_estimation()) { // no messages are modelled to wait for: ends like one without records
+                    finish_calculations = true;
+                    submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
+                }
+            }
+        } else if (handle_nested_completed(event) && nested_all_estimated() && !finish_calculations) {
             PEAT_Clock finish = __max__(e_time.func.out, get_nested_finish());
             if (finish > e_time.func.out) {
                 e_time.mpi.out = e_time.func.out = finish;
@@ -552,13 +571,36 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
         }
         break;
     case EET_PROGRESS_NOTIFY:
+        if (from_records && !finish_calculations && estimation_started) {
+            handle_progress_messages(__max__(e_time.mpi.in + event_parts.prolog, event->start), false);
+        }
         break;
     case EET_NOTIFY:
         break;
     default:
-        pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
+        if (treat_as_local) { // a request with no completion in the trace (remove_orphans), yet its peer's transfer came
+            char buf[512];
+            snprintf(buf, sizeof(buf), "Error: estimation cannot continue: %s(%s) on rank %d has no completion in the trace, but a "
+                                       "transfer of its peer reached it (completion calls excluded from tracing?).\n",
+                     global_func_id.name_by_idx(func_id), ids_str().c_str(), rank);
+            pet_throw_error(pet_core, this, event, buf);
+        } else {
+            pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
+        }
         // assert(0);
         break;
+    }
+    if (from_records) { // what is running around it may proceed now
+        PET_Event *current_event = get_current_event();
+        if (current_event != NULL && current_event != this && current_event->host_event != this) {
+            submit(event->start, EET_NOTIFY, current_event, this, NULL);
+        }
+        if (host_event && event->type != EET_FUNC_END) {
+            submit(event->start, EET_NOTIFY, host_event, this, NULL);
+        }
+        if (parent_event && parent_event != host_event && parent_event != current_event) {
+            submit(event->start, EET_NOTIFY, parent_event, this, NULL);
+        }
     }
     get_core()->delete_ee_entry(event);
     return true;
@@ -626,7 +668,132 @@ PEAT_Bool PET_Event::can_be_destroyed()
         return false;
     if (remaining_ee_events > 0)
         return false;
+    if (is_compound()) {
+        const std::vector<PET_Event *> &kids = child_iteration_list();
+        for (size_t i = 0; i < kids.size(); i++) {
+            if (kids[i] && kids[i]->can_be_destroyed() == false)
+                return false;
+        }
+    }
     return true;
+}
+PEAT_Bool PET_Event::is_bound() const
+{
+    if (!is_compound())
+        return true;
+    const std::vector<PET_Event *> &kids = child_iteration_list(); // includes nested records
+    for (size_t i = 0; i < kids.size(); i++) {
+        if (kids[i] == NULL || !kids[i]->is_bound())
+            return false;
+    }
+    return true;
+}
+PEAT_Bool PET_Event::bind_own()
+{
+    return is_compound() ? is_bound() : true; // its records are bound by bind() first; a collective's is_bound() also needs all members read
+}
+PET_Event *PET_Event::get_estimated_event()
+{
+    if (is_compound() && nested_index_being_estimated >= 0 && nested_index_being_estimated < (PEAT_Signed_Num)nested_events.size())
+        return nested_events[nested_index_being_estimated];
+    return this;
+}
+PET_Event *PET_Event::query_request(PEAT_MPI_Request req)
+{
+    if (!is_compound())
+        return NULL;
+    const std::vector<PET_Event *> &kids = child_iteration_list(); // includes nested records
+    for (size_t i = 0; i < kids.size(); i++) {
+        if (kids[i] == NULL)
+            break; // this part is not yet filled
+        if (kids[i]->query_request(req))
+            return kids[i];
+    }
+    return NULL;
+}
+PEAT_Clock PET_Event::get_overlap() const
+{
+    PEAT_Clock total_overlap = 0;
+    if (is_compound()) {
+        const std::vector<PET_Event *> &kids = child_iteration_list();
+        for (size_t i = 0; i < kids.size(); i++) {
+            if (kids[i])
+                total_overlap += kids[i]->get_overlap();
+        }
+    }
+    return total_overlap;
+}
+PEAT_Clock PET_Event::get_transport() const
+{
+    PEAT_Clock total_transport = 0;
+    if (is_compound()) {
+        const std::vector<PET_Event *> &kids = child_iteration_list();
+        for (size_t i = 0; i < kids.size(); i++) {
+            if (kids[i])
+                total_transport += kids[i]->get_transport();
+        }
+    }
+    return total_transport;
+}
+PEAT_Rank PET_Event::get_rank_read_suggestion()
+{
+    if (!is_compound())
+        return -1;
+    const std::vector<PET_Event *> &kids = child_iteration_list();
+    for (size_t i = 0; i < kids.size(); i++) {
+        if (kids[i] && !kids[i]->is_bound())
+            return kids[i]->get_rank_read_suggestion();
+    }
+    pet_warning(get_core(), this, "Unable to select rank to read.\n");
+    return -1;
+}
+PEAT_Clock PET_Event::get_centre_code(Event_Set_Stat::t_stat_type t)
+{
+    if (!is_compound())
+        return 0;
+    int size = (int)nested_events.size();
+    PEAT_Clock centre_code = 0;
+    switch (t) {
+    case Event_Set_Stat::tst_orig:
+        for (int i = 0; i < size - 1; i++) {
+            centre_code += nested_events[i + 1]->o_time.func.in - nested_events[i]->o_time.func.out;
+        }
+        break;
+    case Event_Set_Stat::tst_trc:
+        for (int i = 0; i < size - 1; i++) {
+            centre_code += nested_events[i + 1]->t_time.func.in - nested_events[i]->t_time.func.out;
+        }
+        break;
+    case Event_Set_Stat::tst_post:
+        for (int i = 0; i < size - 1; i++) {
+            centre_code += nested_events[i + 1]->e_time.func.in - nested_events[i]->e_time.func.out;
+        }
+        break;
+    }
+    if (size > 1)
+        centre_code /= size;
+    return centre_code;
+}
+void PET_Event::post_read_event()
+{
+    if (!is_compound())
+        return;
+    // the depth 0 records of one call: an overlap here is a partial one (neither record contains the other),
+    // which a single thread cannot produce: clip and warn
+    int size = (int)nested_events.size();
+    if (size > 1) {
+        for (int i = size - 1; i > 0; i--) {
+            if (nested_events[i - 1]->t_time.func.out > nested_events[i]->t_time.func.in) { // correct overlapped events
+                pet_warning(get_core(), this, "Partially overlapped collective transfer records detected\n");
+                nested_events[i - 1]->t_time.func.out = nested_events[i]->t_time.func.in;
+                nested_events[i - 1]->e_time.func.out = nested_events[i]->e_time.func.in;
+                nested_events[i - 1]->t_time.mpi.out = nested_events[i]->t_time.mpi.in;
+                nested_events[i - 1]->e_time.mpi.out = nested_events[i]->e_time.mpi.in;
+                nested_events[i - 1]->ut_time.func.out = nested_events[i]->ut_time.func.in;
+                // ut_time.mpi.out ?
+            }
+        }
+    }
 }
 
 PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead)
@@ -734,6 +901,8 @@ PEAT_Bool PET_Event::split_event()
 {
     if (event_parts.duration() > 0)
         return true;
+    if (duration_from_records() && has_nested())
+        return split_from_records();
     get_core()->build_transport_events_list(this);
     get_bounds();
     if (e_time.pe.in > 0) {
@@ -800,6 +969,28 @@ PEAT_Bool PET_Event::get_bounds()
     }
     return true;
 }
+PEAT_Clock PET_Event::scale_cpu_part_with_records(PEAT_Ratio ratio)
+{
+    // the own cpu parts, then every record and the cpu code between them; the following records move accordingly
+    PEAT_Clock total_adj = PET_Event::scale_cpu_part(ratio);
+    PEAT_Clock first_adj = o_event_parts.prolog - event_parts.prolog;
+    const size_t size = nested_events.size();
+    for (size_t j = 0; j < size; j++) {
+        nested_events[j]->move_event(first_adj);
+    }
+    for (size_t i = 0; i < size; i++) {
+        PEAT_Clock cpu_code_bitween_calls = i > 0 ? nested_events[i]->e_time.mpi.in - nested_events[i - 1]->e_time.mpi.out : 0;
+        PEAT_Clock cpu_code_adj = cpu_code_bitween_calls - (PEAT_Clock)(cpu_code_bitween_calls * ratio);
+        PEAT_Clock adj_t = nested_events[i]->scale_cpu_part(ratio);
+        adj_t += cpu_code_adj;
+        for (size_t j = i; j < size; j++) {
+            nested_events[j]->move_event(cpu_code_adj);
+        }
+        event_parts.meat -= adj_t;
+        total_adj += adj_t;
+    }
+    return total_adj;
+}
 PEAT_Clock PET_Event::scale_cpu_part(PEAT_Ratio ratio)
 {
     PEAT_Clock old_prolog_length = event_parts.prolog;
@@ -825,24 +1016,61 @@ PEAT_Bool PET_Event::guess_blocking() const
     return false;
 }
 
+PET_Event *PET_Event::get_prev_child_event(PET_Event *event)
+{
+    /* kept as it always behaved: the loop never matches (it compares the host, not the child),
+       so the predecessor of a nested record is the event before its top-level call */
+    PEAT_Signed_Num size = (PEAT_Signed_Num)nested_events.size() - 1;
+    for (PEAT_Signed_Num event_index = size; event_index > 0; event_index--) {
+        if (nested_events.at(event_index) == this && size > 0)
+            return nested_events.at(event_index - 1);
+    }
+    return get_core()->get_prev_event(this, false);
+}
+
+/* child iteration of a compound call: every record (nested ones included) in trace order; a call of another kind has none */
 PET_Event *PET_Event::get_first_child_event()
 {
-    return this;
-};
+    const std::vector<PET_Event *> &kids = child_iteration_list();
+    if (!is_compound() || kids.empty())
+        return this;
+    int_event_index = 0;
+    if (int_event_index >= kids.size() || kids.at(int_event_index) == NULL)
+        return this;
+    return kids.at(int_event_index);
+}
 
 PET_Event *PET_Event::get_last_child_event()
 {
-    return this;
-};
+    const std::vector<PET_Event *> &kids = child_iteration_list();
+    if (!is_compound() || kids.empty())
+        return this;
+    int_event_index = kids.size() - 1;
+    if (int_event_index >= kids.size() || kids.at(int_event_index) == NULL)
+        return this;
+    return kids.at(int_event_index);
+}
 
 PET_Event *PET_Event::get_next_child_event()
 {
-    return this;
+    const std::vector<PET_Event *> &kids = child_iteration_list();
+    if (!is_compound() || kids.empty())
+        return this;
+    int_event_index++;
+    if (int_event_index >= kids.size() || kids.at(int_event_index) == NULL)
+        return this;
+    return kids.at(int_event_index);
 }
 
 PET_Event *PET_Event::get_prev_child_event()
 {
-    return this;
+    const std::vector<PET_Event *> &kids = child_iteration_list();
+    if (!is_compound())
+        return this;
+    int_event_index--;
+    if (int_event_index >= kids.size() || kids.at(int_event_index) == NULL)
+        return this;
+    return kids.at(int_event_index);
 }
 
 PEAT_Num PET_Event::handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check)
@@ -877,16 +1105,21 @@ PEAT_Num PET_Event::handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_chec
 
 PEAT_Num PET_Event::ping_progress(Estimation_Event *evt)
 {
+    /* the progress engine is the rank's: any call of the rank running now may drive it, the one of this thread first.
+       With no call running on the rank (its threads idle) the next call entering MPI handles it on its start. */
     PET_Event *current_event = get_current_event();
     if (current_event == NULL) {
-        pet_throw_error(get_core(), this, &evt, "No current Event\n");
-    } else {
-        if (current_event != this) {
-            Estimation_Event tmp_evt = *evt;
-            tmp_evt.owner = current_event;
-            tmp_evt.submiter = this;
-            submit(evt->start, &tmp_evt);
+        const std::vector<PET_Thread *> &threads = get_rank()->threads;
+        for (size_t i = 0; i < threads.size() && current_event == NULL; i++) {
+            if (threads[i])
+                current_event = threads[i]->event_being_estimated;
         }
+    }
+    if (current_event != NULL && current_event != this) {
+        Estimation_Event tmp_evt = *evt;
+        tmp_evt.owner = current_event;
+        tmp_evt.submiter = this;
+        submit(evt->start, &tmp_evt);
     }
     return 0;
 }
@@ -920,7 +1153,6 @@ PEAT_Bool PET_Event::put_transport_event_stat()
             inter = 0;
         }
     } break;
-    case PET_EVENT_TYPE_COLL:
     case PET_EVENT_TYPE_COLLECTIVE:
     case PET_EVENT_TYPE_COMPLETION:
     case PET_EVENT_TYPE_START:
@@ -932,9 +1164,12 @@ PEAT_Bool PET_Event::put_transport_event_stat()
     if (pe_entry > 0 && pe_exit > 0) {
         pe_entry -= o_time.mpi.in;
         pe_exit = o_time.mpi.out - pe_exit;
-        Function_Environment &func_env_r = get_core()->transport->func_env[inter][func_id];
-        func_env_r.entry.fill(pe_entry);
-        func_env_r.exit.fill(pe_exit);
+#pragma omp critical(pet_stat) // the statistics are shared by the threads of all nodes
+        {
+            Function_Environment &func_env_r = get_core()->transport->func_env[inter][func_id];
+            func_env_r.entry.fill(pe_entry);
+            func_env_r.exit.fill(pe_exit);
+        }
     }
     return true;
 }

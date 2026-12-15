@@ -50,7 +50,7 @@ void Communicators::initialize(const std::map<PEAT_Rank, std::string> &commonfil
     if (!app_files.is_any_file_good()) {
         std::ostringstream errTxt;
         errTxt << "Communicators::initialize() Trace is not usable. Can't open files " << commonfile_names << std::endl;
-        throw std::runtime_error(errTxt.str());
+        peat_throw_error(errTxt.str().c_str());
     }
     lines.clear();
 
@@ -67,7 +67,7 @@ void Communicators::initialize(const std::map<PEAT_Rank, std::string> &commonfil
     if (!com_ext.is_any_file_good()) {
         std::ostringstream errTxt;
         errTxt << "Communicators::initialize() Trace is not usable. Can't open files " << commonfile_names << std::endl;
-        throw std::runtime_error(errTxt.str());
+        peat_throw_error(errTxt.str().c_str());
     }
     app_rank_num = static_cast<PEAT_Rank>(com_ext.get_number_of_files());
     if (globals.rank_set.empty()) {
@@ -226,7 +226,7 @@ std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT
     if (0 == comm) {
         std::ostringstream errTxt;
         errTxt << "Communicators::get_ranks_from_comm. This is unexpected to get MPI_COMM_NULL as collective function communicator\n";
-        throw std::logic_error(errTxt.str());
+        peat_throw_error(errTxt.str().c_str());
         return resultRanks;
     }
     if (1 == comm) { // MPI_COMM_SELF
@@ -246,7 +246,7 @@ std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT
     if (resultRanks.empty()) {
         std::ostringstream tErr;
         tErr << comm << ": is not found in " << resultRanks << "\n";
-        throw std::range_error(tErr.str());
+        peat_throw_error(tErr.str().c_str());
     }
     return resultRanks;
 }
@@ -257,7 +257,7 @@ std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm c
     if (0 == comm) {
         std::ostringstream errTxt;
         errTxt << "Communicators::get_ranks_from_comm. This is unexpected to get MPI_COMM_NULL as collective function communicator\n";
-        throw std::logic_error(errTxt.str());
+        peat_throw_error(errTxt.str().c_str());
         return resultRanks;
     }
     if (1 == comm) { // MPI_COMM_SELF
@@ -277,7 +277,7 @@ std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm c
     if (resultRanks.empty()) {
         std::ostringstream tErr;
         tErr << comm << ": is not found in " << resultRanks << "\n";
-        throw std::range_error(tErr.str());
+        peat_throw_error(tErr.str().c_str());
     }
     return resultRanks;
 }

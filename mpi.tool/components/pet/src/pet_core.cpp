@@ -47,7 +47,7 @@
 #define PCDELIM '|'
 #define SEC_OUTPUT(x) fixed << std::setprecision(0) << x << " ( " << std::setprecision(2) << x / freq << " sec)"
 
-PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), globals(glob), model_id(model_id_storage)
+PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), iteration_stalled(false), ranks_read_num(0), globals(glob), model_id(model_id_storage)
 {
     ptp = 0;
     user_region_file = 0;
@@ -113,8 +113,10 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
         node_it->create_transenvs(transport);
     }
     // all ranks exist before any parallel phase: the node maps are only read from then on, without a lock
-    for (std::map<PEAT_Rank, std::string>::const_iterator it = globals.pe_MPI_files_in_rank.begin(); it != globals.pe_MPI_files_in_rank.end(); ++it)
+    for (std::map<PEAT_Rank, std::string>::const_iterator it = globals.pe_MPI_files_in_rank.begin(); it != globals.pe_MPI_files_in_rank.end(); ++it) {
         nodes[ptp->get_tgt_node(it->first)].ranks[it->first];
+        ranks_read[it->first] = false;
+    }
     if (0 == globals.comm_rank) {
         PCCOUT << "CPU frequency is set to " << get_trace_freq() << "\n";
         PCCOUT << "Target CPU frequency is set to " << get_target_freq() << "\n";
@@ -180,6 +182,7 @@ PEAT_Ratio PET_Core::get_user_code_ratio(PET_Event *prev_event, PET_Event *this_
     const Event_Address_Info &p_addr = prev_event->addrs;
     PEAT_Clock uc_len = this_event->get_user_code_length(prev_event);
     PEAT_Ratio r = 1.0 / globals.user_regions_CPI_ratio;
+#pragma omp critical(pet_stat) // the statistics are shared by the threads of all nodes
     if (find_ucr(c_addr, p_addr, r)) {
         stat.add_uc_event_stat(Event_Set_Stat::tst_orig, this_event->rank, uc_len, true);
         stat.add_uc_event_stat(Event_Set_Stat::tst_trc, this_event->rank, uc_len, true);
@@ -192,10 +195,16 @@ PEAT_Ratio PET_Core::get_user_code_ratio(PET_Event *prev_event, PET_Event *this_
     return r;
 }
 
-PEAT_Bool PET_Core::new_coll(PET_Coll_Event *event)
+PEAT_Bool PET_Core::new_coll(PET_Collective_Event *event, const std::vector<PET_Bind_Key> *members)
 {
     Coll_Storage collective;
-    collective.expected_ranks = com_store->get_ranks_map_from_comm(event->comm);
+    if (members) { // the ranks mat bound this call on
+        for (size_t i = 0; i < members->size(); i++)
+            collective.expected_ranks[(*members)[i].rank] = (PEAT_Rank)i;
+        collective.members = members;
+    } else {
+        collective.expected_ranks = com_store->get_ranks_map_from_comm(event->comm);
+    }
     collective.size = collective.expected_ranks.size();
     // collective.events[event->rank] = event;
     collective.comm = event->comm;
@@ -213,7 +222,7 @@ void PET_Core::leave_coll(std::list<Coll_Storage>::iterator collective, PEAT_Ran
     }
 }
 
-PEAT_Bool PET_Core::get_coll(const PET_Coll_Event *event, std::list<Coll_Storage>::iterator &collective)
+PEAT_Bool PET_Core::get_coll(const PET_Collective_Event *event, std::list<Coll_Storage>::iterator &collective)
 {
     if (!event->in_coll_store)
         return false;
@@ -230,7 +239,7 @@ PEAT_Bool PET_Core::get_coll(const PET_Coll_Event *event, std::list<Coll_Storage
     return false;
 }
 
-PEAT_Bool PET_Core::get_coll_const(const PET_Coll_Event *event, std::list<Coll_Storage>::const_iterator &collective) const
+PEAT_Bool PET_Core::get_coll_const(const PET_Collective_Event *event, std::list<Coll_Storage>::const_iterator &collective) const
 {
     if (!event->in_coll_store)
         return false;
@@ -247,8 +256,21 @@ PEAT_Bool PET_Core::get_coll_const(const PET_Coll_Event *event, std::list<Coll_S
     return false;
 }
 
-PEAT_Bool PET_Core::find_coll(PET_Coll_Event *event, std::list<Coll_Storage>::iterator &collective)
+PEAT_Bool PET_Core::find_coll(PET_Collective_Event *event, std::list<Coll_Storage>::iterator &collective)
 {
+    // mat bound the members of the call (Bind_Collective): the storage of exactly them
+    const std::vector<PET_Bind_Key> *members = bind_store.find_collective(event->bind_key());
+    if (members) {
+        for (std::list<Coll_Storage>::iterator coll_it = coll_store[event->comm].begin(); coll_it != coll_store[event->comm].end(); ++coll_it) {
+            if (coll_it->members == members) {
+                collective = coll_it;
+                return true;
+            }
+        }
+        new_coll(event, members);
+        collective = --coll_store[event->comm].end();
+        return true;
+    }
     if (!coll_store.empty()) {
         for (std::list<Coll_Storage>::iterator coll_it = coll_store[event->comm].begin(); coll_it != coll_store[event->comm].end(); ++coll_it) {
             if (coll_it->check_coll(event)) {
@@ -258,14 +280,14 @@ PEAT_Bool PET_Core::find_coll(PET_Coll_Event *event, std::list<Coll_Storage>::it
         }
     }
     {
-        new_coll(event);
+        new_coll(event, NULL);
         collective = --coll_store[event->comm].end();
     }
 fn_exit:
     return true;
 }
 
-PEAT_Bool PET_Core::handle_coll(PET_Coll_Event *event)
+PEAT_Bool PET_Core::handle_coll(PET_Collective_Event *event)
 {
     std::list<Coll_Storage>::iterator collective;
 #ifdef PEAT_OMP
@@ -330,7 +352,7 @@ PEAT_Bool PET_Core::remove_orphans(PEAT_Rank rank)
 {
     // scan read rank for orphan events
     PEAT_Node node = ptp->get_tgt_node(rank);
-    assert(ranks_read[rank]);
+    assert(is_rank_read(rank));
     if (nodes.at(node).ranks.at(rank).orphans_processed == true)
         return false;
     for (std::list<PET_Event *>::iterator event_it = nodes.at(node).ranks.at(rank).pairing_rank_events.begin(); event_it != nodes.at(node).ranks.at(rank).pairing_rank_events.end(); ++event_it) {
@@ -395,13 +417,19 @@ PEAT_Bool PET_Core::process_events()
                                     if (!is_rank_read(rank_it->first)) {
                                         PEAT_Num local_reads = 0;
                                         PET_Event *read_event = NULL;
+#ifdef PEAT_OMP
+                                        read_mutexes[rank_it->first].lock(); // the threads of other nodes read it too (read_suggestion)
+#endif
                                         do {
-                                            read_event = get_event(rank_it->first, trace_line_MPI, trace_line_TRC, NULL);
+                                            read_event = get_event(rank_it->first, trace_line_MPI, trace_line_TRC);
                                             if (read_event == NULL) {
                                                 break;
                                             }
                                             ++local_reads;
                                         } while (local_reads < globals.onetime_pass_per_rank);
+#ifdef PEAT_OMP
+                                        read_mutexes[rank_it->first].unlock();
+#endif
                                         if (local_reads > 0)
                                             goto continue_thread;
                                     } else {
@@ -434,26 +462,42 @@ PEAT_Bool PET_Core::process_events()
                                 PEAT_Rank r = evt->read_suggestion();
                                 if (r >= 0) {
 #ifdef PEAT_OMP
-                                    if (r != evt->rank)
-                                        read_mutexes[r].lock();
+                                    read_mutexes[r].lock(); // its own thread and the threads of other nodes read the rank
 #endif
                                     PEAT_Num local_reads = 0;
                                     PEAT_MPI_Func_ID missing = evt->missing_event();
                                     PET_Event *read_event = NULL;
                                     do {
-                                        read_event = get_event(r, trace_line_MPI, trace_line_TRC, NULL);
+                                        read_event = get_event(r, trace_line_MPI, trace_line_TRC);
                                         // assert(event);
                                         if (read_event == NULL) {
 #ifdef PET_OMPT_NEST_IN_SYNC_REGION
                                             // the end of the trace has closed the sync_region this event held open
-                                            if (r == evt->rank && evt->get_event_type() == PET_EVENT_TYPE_OMPT && evt->bind())
+                                            if (r == evt->rank && evt->get_event_type() == PET_EVENT_TYPE_OMPT && evt->bind()) {
+#ifdef PEAT_OMP
+                                                read_mutexes[r].unlock();
+#endif
                                                 goto handle_again;
+                                            }
 #endif
                                             if (remove_orphans(r)) {
-                                                if (r == rank_it->first)
+                                                if (r == rank_it->first) {
+#ifdef PEAT_OMP
+                                                    read_mutexes[r].unlock();
+#endif
                                                     goto handle_again;
+                                                }
                                                 break;
                                             };
+                                            { // a thread of another node may have read r to its end meanwhile and so bound this event
+                                                const PEAT_Rank r_now = evt->is_bound() ? -1 : evt->read_suggestion();
+                                                if (r_now < 0 || (r_now != r && !is_rank_read(r_now))) {
+#ifdef PEAT_OMP
+                                                    read_mutexes[r].unlock();
+#endif
+                                                    goto handle_again;
+                                                }
+                                            }
                                             pet_throw_error(this, NULL, NULL, "No more events but they are...required. Is the trace valid?\n");
                                             abort();
                                             break;
@@ -462,16 +506,14 @@ PEAT_Bool PET_Core::process_events()
                                     } while ((missing == TMPI_FUNC_ID_NONE && local_reads < globals.onetime_pass_per_rank) || (missing != TMPI_FUNC_ID_NONE && read_event->func_id != missing));
                                     if (!is_rank_read(r)) {
 #ifdef PEAT_OMP
-                                        if (r != evt->rank)
-                                            read_mutexes[r].unlock();
+                                        read_mutexes[r].unlock();
 #endif
                                         // if (r != evt->rank)
                                         goto handle_again; // speed up reading peer
                                     }
                                     // goto handle_again;
 #ifdef PEAT_OMP
-                                    if (r != evt->rank)
-                                        read_mutexes[r].unlock();
+                                    read_mutexes[r].unlock();
 #endif
                                 }
 #ifdef _DEBUG_CURRENT_EVENTS_
@@ -514,7 +556,7 @@ PEAT_Bool PET_Core::process_events()
 									PEAT_MPI_Func_ID missing = evt->missing_event();
 									PEAT_Num local_reads = 0;
 									do {
-										read_event = get_event(rank_it->first, trace_line_MPI, trace_line_TRC, NULL);
+										read_event = get_event(rank_it->first, trace_line_MPI, trace_line_TRC);
 										//assert(read_event);
 										/*if (read_event == NULL && is_rank_read(rank_it->first)) { // && (*thread_it)->thread_num==0
 											pet_throw_error(this, NULL, NULL, "No more events but they are...required. Is the trace valid?\n");
@@ -636,6 +678,9 @@ PEAT_Bool PET_Core::process_events()
             }
         }
     } while (e_timeline_state_changed && previous_processed_events + event_processed_delta > event_processed);
+    // some event is not ready (nothing was estimated then), nothing is left to read and no timeline changed:
+    // the next pass repeats this one exactly
+    iteration_stalled = !enough_events && !e_timeline_state_changed && previous_processed_events == event_processed && is_all_read();
     return false;
 }
 void PET_Core::write_ompt_regions()
@@ -743,7 +788,7 @@ void PET_Core::cache()
 #endif
             trace_line_MPI.clear();
             trace_line_TRC.clear();
-            event = get_event(rank, trace_line_MPI, trace_line_TRC, NULL);
+            event = get_event(rank, trace_line_MPI, trace_line_TRC);
         } while (event->ids[0] < events_to_read);
         PEAT_Ratio time = Wtime() - start_caching;
         PEAT_Ratio cache_bw = (events_to_read + 1) / time;
@@ -802,10 +847,10 @@ void PET_Core::dump_stall_state(FILE *fp)
                         PEAT_Bool r = b ? evt->ready_to_estimate() : false;
                         fprintf(fp, "      head: bind()=%d ready_to_estimate()=%d\n", (int)b, (int)r);
                         std::list<Coll_Storage>::const_iterator collective;
-                        PET_Coll_Event *cevt = dynamic_cast<PET_Coll_Event *>(evt);
+                        PET_Collective_Event *cevt = dynamic_cast<PET_Collective_Event *>(evt);
                         if (cevt && get_coll_const(cevt, collective)) {
                             fprintf(fp, "      collective: assembled=%d members=%lld/%lld expected=%lld\n", (int)collective->assembled, (long long)collective->events.size(), (long long)collective->size, (long long)collective->expected_ranks.size());
-                            for (std::map<PEAT_Rank, PET_Coll_Event *>::const_iterator m = collective->events.cbegin(); m != collective->events.cend(); ++m) {
+                            for (std::map<PEAT_Rank, PET_Collective_Event *>::const_iterator m = collective->events.cbegin(); m != collective->events.cend(); ++m) {
                                 fprintf(fp, "      member rank %d: %s(%lld) bound=%d ready_to_bind=%d estimated=%d written=%d\n", m->first, global_func_id.name_by_idx(m->second->func_id), (long long)m->second->ids[0], (int)m->second->is_bound(), (int)m->second->ready_to_bind(), (int)m->second->is_estimated(), (int)m->second->is_written);
                                 for (PET_Event *kid = m->second->get_first_child_event(); kid != m->second; kid = m->second->get_next_child_event()) {
                                     fprintf(fp, "         kid %s(%s) bound=%d completion=%d\n", global_func_id.name_by_idx(kid->func_id), kid->ids_str().c_str(), (int)kid->is_bound(), (int)kid->completion_received());
@@ -845,19 +890,19 @@ void PET_Core::estimate()
     PEAT_Bool finished = false;
 
     PEAT_UID prev_event_num = 0;
-    PEAT_UID stall_event_num = event_processed;
-    PEAT_Ratio stall_start = Wtime();
+    PEAT_Num stalled_passes = 0;
     do {
         finished = process_events();
         process_exhaust_events();
-        if (globals.verbose) { // stall detector: nothing estimated for a while
-            if (event_processed != stall_event_num) {
-                stall_event_num = event_processed;
-                stall_start = Wtime();
-            } else if (Wtime() - stall_start > 20.0) {
+        stalled_passes = iteration_stalled && !finished ? stalled_passes + 1 : 0;
+        if (stalled_passes > 100) {
+            fprintf(stderr, "Error: estimation cannot continue after %lld of %lld events: the whole trace is read, but no "
+                            "event can be estimated any more. Some event waits for a record the trace does not have, e.g. "
+                            "nonblocking requests without completions (completion calls excluded from tracing?).%s\n",
+                    (long long)event_processed, (long long)total_event_num, globals.verbose ? "" : " Rerun with --verbose for the state of the ranks.");
+            if (globals.verbose)
                 dump_stall_state(stderr);
-                throw std::runtime_error("Estimation stalled (see the state dump above).");
-            }
+            exit(1);
         }
         // Progress bar
         if (0 == globals.comm_rank) {
@@ -967,8 +1012,10 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
     event = event->write_event(output_MPI, output_bind);
     if (!event)
         return false;
+#pragma omp atomic
     event_processed++;
 
+#pragma omp critical(pet_stat) // the statistics are shared by the threads of all nodes
     if (event) {
         // update stat here
         if (event->check_real_tx()) {
@@ -1406,7 +1453,7 @@ void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat
     if (!profile_file.is_file_good(0)) {
         std::ostringstream tmp;
         tmp << "Can't open file (to write) " << name;
-        throw std::runtime_error(tmp.str());
+        pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
     }
     PEAT_Clock all_ranks_mpi_len = 0, all_ranks_user_len = 0;
     PEAT_Clock max_ranks_mpi_len = 0, max_ranks_user_len = 0;
@@ -1512,7 +1559,7 @@ void PET_Core::write_trace_info(const std::string& name)
 	if (!traceinfo_file.is_file_good(0)) {
 		std::ostringstream tmp;
 		tmp << "Can't open file (to write) " << name;
-		throw std::runtime_error(tmp.str());
+		pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
 	}
 	gzFile trace_info_file_ptr = traceinfo_file.get_file_ptr(0);
 	gzprintf( trace_info_file_ptr, "PEATTRACEINFO\n" );
@@ -1556,7 +1603,7 @@ void PET_Core::write_trace_info(const std::string &name)
         if (!traceinfo_file.is_file_good(0)) {
             std::ostringstream tmp;
             tmp << "Can't open file (to write) " << name;
-            throw std::runtime_error(tmp.str());
+            pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
         }
         traceinfo_file.printf(0, "PEATTRACEINFO\n");
         traceinfo_file.printf(0, "%d|%s|%s|%s|%s|%s|%s|%s\n", PEAT_RT_Paths, peat_get_relative_path(globals.output_path, globals.input_path).c_str(),

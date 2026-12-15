@@ -43,7 +43,6 @@ enum PET_Event_Type {
     PET_EVENT_TYPE_LOCAL,
     PET_EVENT_TYPE_LOCAL_BUF,
     PET_EVENT_TYPE_FAKE,
-    PET_EVENT_TYPE_COLL,
     PET_EVENT_TYPE_COLLECTIVE,
     PET_EVENT_TYPE_COMM,
     PET_EVENT_TYPE_TOR,
@@ -69,7 +68,6 @@ class PET_Core;
 class PET_Node;
 class PET_Rank;
 class PET_Thread;
-struct PET_Coll_Event;
 struct PET_Collective_Event;
 struct PET_ToR_Event;
 struct PET_OMPT_Event;
@@ -99,7 +97,7 @@ struct PET_Event : public PET_Time_Event {
        that ran inside it: for a top-level MPI call these are the records the tracer attached to it, for a
        colt record these are the records the MPI progress engine issued while that record was spinning it.
        host_event is the top-level MPI call for all of them (collective peer matching needs it), container_event
-       is the direct parent. The tree is built by PET_Coll_Event::build_nesting() from the time intervals. */
+       is the direct parent. The tree comes from the trace (nested format), see PET_Core::get_event(). */
     PET_Event *container_event;
     std::vector<PET_Event *> nested_events;
     PEAT_Signed_Num nested_index_being_estimated;
@@ -120,12 +118,13 @@ struct PET_Event : public PET_Time_Event {
     std::list<PET_Transport_Event> transport_events;
     std::list<PET_Transport_Event> uc_transport_events;
     PEAT_Bool treat_as_local;
+    PEAT_Num int_event_index; // the child iteration of a compound call (get_*_child_event)
 
   public:
     void set_treat_as_local() { treat_as_local = true; }
 
     PET_Event(PET_Core *p);
-    virtual PEAT_Bool is_bound() const { return true; }
+    virtual PEAT_Bool is_bound() const; // a compound call: when all its children are
     PET_Core *get_core() const { return pet_core; }
     PET_Node *get_node() const { return pet_node; }
     PET_Rank *get_rank() const { return pet_rank; }
@@ -138,8 +137,7 @@ struct PET_Event : public PET_Time_Event {
     PET_Event *get_parent_event() { return (parent_event); }
     void set_host_event(PET_Event *h) { host_event = h; }
     PET_Event *get_host_event() { return host_event; }
-    /* nested records of a top-level call in trace (pre-order) order: iteration and output list.
-       Nested format: filled while reading; legacy format: filled by PET_Coll_Event::build_nesting(). */
+    /* nested records of a top-level call in trace (pre-order) order, filled while reading: iteration and output list */
     std::vector<PET_Event *> flat_events;
     PEAT_Bool force_write;        // set while the top-level call writes its nested records
     PEAT_UID sub_index() const { return ids.size() > 1 ? ids[1] : -1; } // index inside the top-level call (depth one)
@@ -155,16 +153,6 @@ struct PET_Event : public PET_Time_Event {
     PET_Bind_Key bind_key() const { return PET_Bind_Key(rank, bind_ids(), init_ids); }
     std::string bind_ids_str() const { return peat_bind_ids_string(bind_ids(), init_ids); }
     virtual PET_Event *find_started_event(const PEAT_Event_IDs & /*init*/) { return NULL; } // an MPI_Start(all): its operation started from init
-    virtual PEAT_Bool put_t_event(PET_Event *event) // legacy format: place a colt record at its index (ids[1])
-    {
-        PEAT_UID index = event->sub_index();
-        if (index < 0 || static_cast<size_t>(index) >= nested_events.size())
-            return false;
-        nested_events[index] = event;
-        event->host_event = this;
-        event->container_event = this; // build_nesting() re-parents records issued from progress inside another record
-        return true;
-    }
     const std::vector<PET_Event *> &child_iteration_list() const
     {
         return flat_events.empty() ? nested_events : flat_events;
@@ -225,9 +213,13 @@ struct PET_Event : public PET_Time_Event {
     {
         return ((global_func_id.check_property(func_id, PEAT_PROP_DATA_RX) || global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX)) && !is_persistent_init());
     }
-    virtual PEAT_Clock get_overlap() const { return 0; }
-    virtual PEAT_Clock get_transport() const { return 0; }
-    virtual PET_Event *get_estimated_event() { return this; }
+    virtual PEAT_Clock get_overlap() const;   // a compound call: the sum over its children, else 0
+    virtual PEAT_Clock get_transport() const; // a compound call: the sum over its children, else 0
+    // a nonblocking operation, for the call completing it: when its transfer starts and when it is through, -1 until modelled
+    virtual PEAT_Clock get_transfer_start() const { return -1; }
+    virtual PEAT_Clock get_transfer_finish() const { return -1; }
+    virtual void set_block(PEAT_Bool /*b*/) {} // a completion waits for it: estimated as blocking from then on
+    virtual PET_Event *get_estimated_event(); // a compound call: the record of it being estimated, else itself
     virtual void notify_before_destroy(PET_Event *event);
     PEAT_Clock apply_user_code(PEAT_Ratio r, PET_Event *prev_event)
     {
@@ -245,7 +237,7 @@ struct PET_Event : public PET_Time_Event {
     virtual PEAT_Bool can_be_destroyed();
 
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
-    virtual void post_read_event() {}
+    virtual void post_read_event(); // a compound call: clips partially overlapped records
 
     virtual void scale_event();
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind) = 0; // both lines of the record, then its nested records
@@ -254,7 +246,9 @@ struct PET_Event : public PET_Time_Event {
         const PEAT_Bool nested = bind_nested(); // first: a collective is bound only once its records are (is_bound())
         return bind_own() && nested;
     }
-    virtual PEAT_Bool bind_own() { return true; } // the record itself
+    virtual PEAT_Bool bind_own(); // the record itself; a compound call: its children are bound (bind() first)
+    virtual PEAT_Bool bind_peers() { return true; } // binds the other members of a collective (PET_Collective_Event)
+    virtual PEAT_Bool write_bind(File_Storage_GZ * /*gz_bind*/) { return true; } // bind lines of a record with peers
     virtual PEAT_Bool query_release();
     virtual PEAT_Bool release();
     virtual PEAT_Bool update_pending();
@@ -265,12 +259,16 @@ struct PET_Event : public PET_Time_Event {
     virtual PEAT_Message_Size get_rx_bytes() const { return -1; };
     virtual PEAT_Message_Size get_real_tx_bytes() const { return -1; };
     virtual PEAT_Message_Size get_real_rx_bytes() const { return -1; };
-    virtual PET_Event *query_request(PEAT_MPI_Request req) { return NULL; }
+    virtual PET_Event *query_request(PEAT_MPI_Request req); // a compound call: the child the request is of, else NULL
     virtual PEAT_MPI_Request get_mpi_request() const { return 0; }
     virtual PEAT_MPI_Message get_mpi_message() const { return 0; }
     virtual PEAT_Bool ready_to_estimate();
     virtual PEAT_Bool initiate();
     virtual PEAT_Bool estimate(Estimation_Event *event);
+    virtual PEAT_Bool duration_from_records() const { return false; } // true: its parts and end come from its first and last record; false: its records are progress inside it
+    /* a compound call is made of children (a collective with its records, an MPI_Start(all), a completion): its binding,
+       readiness, destruction, child iteration and statistics take them into account */
+    virtual PEAT_Bool is_compound() const { return false; }
     virtual PEAT_Bool on_update(TE_Event *te_event) { return false; }
     // PEAT_Bool check_estimated() { estimate(NULL);  return is_estimated(); }
     virtual PEAT_Bool is_estimated() const
@@ -318,9 +316,12 @@ struct PET_Event : public PET_Time_Event {
         return sub_t;
     }
     virtual PEAT_Bool split_event();
+    PEAT_Bool split_from_records(); // duration_from_records(): the parts come from the first and the last record
     virtual PEAT_Bool get_bounds();
     virtual void concatenate_event();
+    virtual PEAT_Clock nested_meat(PEAT_Clock span) const { return span; } // meat of a call timed by its records (duration_from_records()); span: first in to last out of them
     virtual PEAT_Clock scale_cpu_part(PEAT_Ratio ratio);
+    PEAT_Clock scale_cpu_part_with_records(PEAT_Ratio ratio); // also the records it holds and the cpu code between them
     virtual PEAT_MPI_Comm get_comm() const
     {
         return -100; //(MPI_ANY_TAG) * 100 , just invalid value which never occurs
@@ -398,7 +399,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool submit(PEAT_Clock clk_start, Estimation_Event_Type t, PET_Event *owner, PET_Event *submiter, TE_Event *info);
     PEAT_Bool submit(PEAT_Clock clk_start, Estimation_Event *event);
     PEAT_Bool post(PEAT_Clock clk_start, Estimation_Event_Type t, PET_Event *owner, PET_Event *submiter, TE_Event *info);
-    virtual PEAT_Rank get_rank_read_suggestion() { return -1; }
+    virtual PEAT_Rank get_rank_read_suggestion(); // a compound call: the rank a child still to bind needs, else -1
     virtual PEAT_MPI_Func_ID missing_event() { return TMPI_FUNC_ID_NONE; }
     virtual PEAT_Transports get_msg_transport_id() const { return PEAT_TRANSPORT_MAX; }
     virtual PEAT_Rank get_ranks_num() const { return 1; }
@@ -414,7 +415,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Num handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check);
     PEAT_Num ping_progress(Estimation_Event *evt);
     PEAT_Bool put_transport_event_stat();
-    virtual PEAT_Clock get_centre_code(Event_Set_Stat::t_stat_type t) { return 0; }
+    virtual PEAT_Clock get_centre_code(Event_Set_Stat::t_stat_type t); // a compound call: mean cpu code between its records, else 0
 };
 
 struct PET_Local_Event : public PET_Event {
@@ -619,7 +620,7 @@ struct PET_ToR_Event : public PET_Local_Event {
             return false;
         return !guess_blocking();
     }
-    void set_block(PEAT_Bool b) { block_override = b; }
+    virtual void set_block(PEAT_Bool b) { block_override = b; }
     PEAT_Bool get_block(PEAT_Bool b) { return block_override; }
     virtual PEAT_Bool split_event();
     virtual PEAT_Bool get_bounds();
@@ -717,6 +718,8 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Clock get_rts_finish(PEAT_DIRECTION direction) const;
     PEAT_Clock get_cts_finish(PEAT_DIRECTION direction) const;
     PEAT_Clock get_message_start(PEAT_DIRECTION direction) const;
+    virtual PEAT_Clock get_transfer_start() const { return get_message_start(PEAT_DIRECTION_AUTO_SELECT); }
+    virtual PEAT_Clock get_transfer_finish() const { return get_ack_finish(PEAT_DIRECTION_AUTO_SELECT); }
     PEAT_Clock get_message_finish(PEAT_DIRECTION direction) const;
     virtual PEAT_Clock get_ack_finish(PEAT_DIRECTION direction) const;
     PEAT_Bool get_up_status(PEAT_DIRECTION direction) const;
@@ -975,127 +978,10 @@ struct PET_Probe_Event : public PET_ToR_Event {
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
 };
 
-struct PET_Coll_Event : public PET_Local_Event {
-  protected:
-    PEAT_Num int_event_index;
 
-  public:
+struct PET_Collective_Event : public PET_Local_Event { // a collective operation: its members on all ranks of comm meet in a Coll_Storage
     PEAT_MPI_Comm comm;
-    std::vector<PET_Event *> &t_events; // alias of nested_events: the colt records this call contains (time order after build_nesting())
     PEAT_Bool in_coll_store; // a member of a Coll_Storage (handle_coll .. shutdown_rank): get_coll does not scan for the others
-    PET_Coll_Event(PET_Core *p) : PET_Local_Event(p), int_event_index(0), comm(0), t_events(nested_events), in_coll_store(false) {}
-    virtual ~PET_Coll_Event();
-    void build_nesting(); // legacy format: re-parent the colt records that ran inside another colt record (by interval inclusion)
-    virtual PEAT_Bool split_event();
-
-    virtual PEAT_Clock scale_cpu_part(PEAT_Ratio ratio);
-    virtual PEAT_Bool safe_to_delete();
-    virtual PEAT_Bool can_be_destroyed();
-    virtual void notify_before_destroy(PET_Event *event);
-
-    virtual PET_Event_Type get_event_type() const
-    {
-        assert(0);
-        return PET_EVENT_TYPE_COLL;
-    }
-    virtual PEAT_Bool bind_own();
-    virtual void concatenate_event();
-    virtual PEAT_Clock nested_meat(PEAT_Clock span) const { return span; } // meat of a call with nested records; span: first in to last out of them
-    virtual void scale_event();
-
-    virtual PEAT_Bool destroy()
-    {
-        while (!nested_events.empty()) {
-            PET_Event *evt = nested_events.back();
-            nested_events.pop_back();
-            delete evt;
-        }
-        return true;
-    }
-    virtual PET_Event *get_estimated_event()
-    {
-        if (nested_index_being_estimated >= 0 && nested_index_being_estimated < (PEAT_Signed_Num)nested_events.size()) {
-            return nested_events[nested_index_being_estimated];
-        }
-        return this;
-    }
-    PEAT_Clock get_event_start()
-    {
-        int size = (int)t_events.size();
-        if (size) {
-            if (t_events[0]->is_estimated())
-                return t_events[0]->e_time.func.in;
-            else
-                return -1;
-        }
-        return e_time.func.in;
-    }
-    PEAT_Clock get_event_finish()
-    {
-        int size = (int)t_events.size();
-        if (size) {
-            if (t_events[size - 1]->is_estimated())
-                return t_events[size - 1]->e_time.func.out;
-            else
-                return -1;
-        }
-        return e_time.func.in;
-    }
-
-    virtual PET_Event *get_first_child_event();
-    virtual PET_Event *get_next_child_event();
-    virtual PET_Event *get_prev_child_event();
-    virtual PET_Event *get_last_child_event();
-
-    virtual PEAT_Bool is_assembled() const;
-    virtual PEAT_Bool is_bound() const;
-    virtual PEAT_Bool ready_to_estimate();
-    virtual PEAT_Bool estimate(Estimation_Event *event);
-    virtual PEAT_Bool is_estimated() const;
-    virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
-    virtual PEAT_Rank get_rank_read_suggestion();
-    virtual PEAT_Clock get_overlap() const
-    {
-        const std::vector<PET_Event *> &kids = child_iteration_list();
-        PEAT_Num size = kids.size();
-        PEAT_Clock total_overlap = 0;
-        for (PEAT_Num i = 0; i < size; i++) {
-            if (kids[i])
-                total_overlap += kids[i]->get_overlap();
-        }
-        return total_overlap;
-    }
-    virtual PEAT_Clock get_transport() const
-    {
-        const std::vector<PET_Event *> &kids = child_iteration_list();
-        PEAT_Num size = kids.size();
-        PEAT_Clock total_transport = 0;
-        for (PEAT_Num i = 0; i < size; i++) {
-            if (kids[i])
-                total_transport += kids[i]->get_transport();
-        }
-        return total_transport;
-    }
-    virtual PEAT_Clock get_centre_code(Event_Set_Stat::t_stat_type t);
-    virtual PET_Event *query_request(PEAT_MPI_Request req)
-    {
-        const std::vector<PET_Event *> &kids = child_iteration_list(); // includes nested records
-        int size = (int)kids.size();
-        for (int i = 0; i < size; i++) {
-            if (kids[i]) {
-                if (kids[i]->query_request(req)) {
-                    return kids[i];
-                }
-            } else {
-                break; // this part is not yet filled
-            }
-        }
-        return NULL;
-    }
-    virtual void post_read_event();
-};
-
-struct PET_Collective_Event : public PET_Coll_Event {
     PEAT_Num root;
     PEAT_MPI_Request request;
     PEAT_MPI_Message message;
@@ -1106,8 +992,8 @@ struct PET_Collective_Event : public PET_Coll_Event {
     std::vector<PET_Event *> progress_events; // records issued for this (nonblocking) collective from inside other calls
 
   public:
-    PET_Collective_Event(PET_Core *p) : PET_Coll_Event(p), root(-1), request(0), message(0), completion_event(NULL), block_override(false) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
-    PET_Collective_Event(const PET_Collective_Event &s) : PET_Coll_Event(s.pet_core), root(s.root), request(s.request), message(s.message),
+    PET_Collective_Event(PET_Core *p) : PET_Local_Event(p), comm(0), in_coll_store(false), root(-1), request(0), message(0), completion_event(NULL), block_override(false) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
+    PET_Collective_Event(const PET_Collective_Event &s) : PET_Local_Event(s.pet_core), comm(s.comm), in_coll_store(false), root(s.root), request(s.request), message(s.message),
                                                           tx_bytes(s.tx_bytes), rx_bytes(s.rx_bytes), completion_event(s.completion_event),
                                                           ranks(s.ranks), block_override(s.block_override)
     {
@@ -1118,26 +1004,27 @@ struct PET_Collective_Event : public PET_Coll_Event {
         rank = s.rank;
         node = s.node;
         thread_id = s.thread_id;
-        comm = s.comm;
         p_control_id = s.p_control_id;
     }
     virtual PET_Event *get_completion() const { return completion_event; }
     virtual PEAT_Num check_for_outstanding_progress_messages(PEAT_Clock clk);
     virtual ~PET_Collective_Event();
     PEAT_Clock get_message_finish() const;
+    virtual PEAT_Clock get_transfer_start() const { return get_message_start(); }
+    virtual PEAT_Clock get_transfer_finish() const { return get_message_finish(); }
     PEAT_Clock get_message_start() const;
     PEAT_Clock get_ack_finish() const;
     PEAT_Bool is_non_block() const
     {
         return (global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK) || is_persistent_init()) && !block_override;
     }
-    void set_block(PEAT_Bool b) { block_override = b; }
+    virtual void set_block(PEAT_Bool b) { block_override = b; }
 
     virtual PET_Event *query_request(PEAT_MPI_Request req)
     {
         if (req == request && get_completion() == NULL)
             return this;
-        return PET_Coll_Event::query_request(req);
+        return PET_Event::query_request(req);
     }
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_COLLECTIVE; }
     virtual PEAT_MPI_Request get_mpi_request() const { return request; }
@@ -1165,25 +1052,27 @@ struct PET_Collective_Event : public PET_Coll_Event {
         return completion_received();
     }
     virtual PEAT_Bool is_bound() const;
-    virtual PEAT_Bool is_assembled() const;
+    virtual PEAT_Bool is_assembled() const; // all members are read
+    virtual PEAT_Bool bind_peers();
+    virtual void scale_event();
+    virtual PEAT_Clock scale_cpu_part(PEAT_Ratio ratio) { return scale_cpu_part_with_records(ratio); }
+    virtual PEAT_Bool is_compound() const { return true; }
+    virtual PEAT_Bool duration_from_records() const { return true; }
+    virtual PEAT_Rank get_rank_read_suggestion();
     virtual void set_completion(PET_Event *event) { completion_event = event; }
     PEAT_Bool safe_to_delete();
     PEAT_Bool can_be_destroyed();
 };
 
-struct PET_Comm_Event : public PET_Coll_Event {
+struct PET_Comm_Event : public PET_Collective_Event { // a communicator constructor: collective over comm
     PEAT_MPI_Comm newcomm, remotecomm;
-    PEAT_MPI_Request request;
 
   public:
-    PET_Comm_Event(PET_Core *p) : PET_Coll_Event(p), newcomm(0), remotecomm(0), request(0) {}
+    PET_Comm_Event(PET_Core *p) : PET_Collective_Event(p), newcomm(0), remotecomm(0) {}
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_COMM; }
-    virtual PEAT_MPI_Request get_mpi_request() const { return request; }
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
     virtual void post_read_event();
-    virtual PEAT_Bool is_bound() const;
-    virtual PEAT_Bool is_assembled() const;
 };
 struct PET_Request {
     PEAT_Rank src;
@@ -1192,107 +1081,102 @@ struct PET_Request {
     PEAT_Num index;
     PEAT_MPI_Request request;
     PET_Event *event;
-    PET_Request() : src(-2), tag(-1), t_bytes(0), index(-1), request(0), event(NULL) {}
+    PEAT_Bool adopted; // PET_Start_Event::started: the call took the operation over (a start: from its read, a completion: override_children)
+    PEAT_Bool driven;  // and still runs it (not handed to a later completion, not replaced by a reused handle)
+    PET_Request() : src(-2), tag(-1), t_bytes(0), index(-1), request(0), event(NULL), adopted(false), driven(false) {}
 };
 
-struct PET_Start_Event : public PET_Coll_Event {
+struct PET_Start_Event : public PET_Local_Event {
     PEAT_Num input_request_num, triggered_request_num;
     int flag;
     PEAT_Bool is_all_bound, shutdown_initiated;
     PEAT_Addr addr;
     std::vector<PEAT_MPI_Request> input_requests;
-    std::map<PEAT_MPI_Request, PET_ToR_Event *> tor_events;
-    std::map<PEAT_MPI_Request, PET_Collective_Event *> collective_events;
-    std::vector<PET_Event *> p_events;
+    /* the operations of this call, in the order they came: the ones it starts (an MPI_Start(all), adopted when read),
+       or the requests it completes (a completion: from its record, adopted in override_children). driven: still run
+       by this call, until a later completion takes it over (remove_event). A request handle may come more than once
+       (MPICH reuses the handle of immediately completed requests): every operation of it is driven. */
+    std::vector<PET_Request> started;
+    void add_started(PEAT_MPI_Request req, PET_Event *evt, PEAT_Num index); // a started operation, adopted and driven
+    void adopt_started(PET_Request &entry);                                 // an entry of this call: adopted and driven
+    PEAT_Num adopted_from(PEAT_Num i, int step) const;                      // the first adopted entry from i on, -1 if none
+    PEAT_Bool any_driven() const;
+    // the first driven ToR (p2p) or collective operation of the request, with no completion yet if open_only
+    PET_Event *driven_by_request(PEAT_MPI_Request req, PEAT_Bool p2p, PEAT_Bool open_only = false) const;
 
   public:
-    PET_Start_Event(PET_Core *p) : PET_Coll_Event(p), input_request_num(0), triggered_request_num(0), flag(-1), is_all_bound(false), shutdown_initiated(false), addr(NULL) {}
+    PET_Start_Event(PET_Core *p) : PET_Local_Event(p), input_request_num(0), triggered_request_num(0), flag(-1), is_all_bound(false), shutdown_initiated(false), addr(NULL) {}
     virtual ~PET_Start_Event();
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_START; }
     virtual PET_Event *find_started_event(const PEAT_Event_IDs &init);
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
-    virtual void scale_event();
     void set_times();
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
-    std::map<PEAT_MPI_Request, PET_ToR_Event> inits;
     virtual PEAT_Bool safe_to_delete();
     virtual PEAT_Bool can_be_destroyed();
-    PEAT_Bool remove_event(PEAT_MPI_Request req);
+    PEAT_Bool remove_event(PET_Event *evt); // a completion took the operation over
     virtual PEAT_Bool bind_own();
     virtual PEAT_Rank get_rank_read_suggestion();
     virtual PEAT_Bool is_bound() const { return is_all_bound; }
-    virtual PEAT_Bool is_assembled() const;
     virtual void notify_before_destroy(PET_Event *event);
     void handle_event(Estimation_Event *event);
     virtual void concatenate_event();
-    PEAT_Bool get_init(PEAT_MPI_Request r, PET_ToR_Event &event)
-    {
-        if (inits.count(r) == 1) {
-            event = inits.at(r);
-            return true;
-        }
-        return false;
-    };
     virtual PEAT_Clock move_event(PEAT_Clock sub_t)
     {
-        PET_Coll_Event::move_event(sub_t);
-        int size = (int)p_events.size();
-        for (int i = 0; i < size; i++) {
-            if (p_events[i]->e_time.func > 0)
-                p_events[i]->move_event(sub_t);
+        PET_Event::move_event(sub_t);
+        for (size_t i = 0; i < started.size(); i++) {
+            if (started[i].adopted && started[i].event->e_time.func > 0)
+                started[i].event->move_event(sub_t);
         }
         return sub_t;
     }
     virtual PET_Event *get_estimated_event()
     {
-        int size = (int)t_events.size();
+        int size = (int)nested_events.size();
         if (size > 0) {
-            return PET_Coll_Event::get_estimated_event();
+            return PET_Event::get_estimated_event();
         } else {
             return PET_Local_Event::get_estimated_event();
         }
     }
     virtual PEAT_Bool split_event();
+    virtual PEAT_Bool duration_from_records() const { return false; } // its records run inside it (progress of what it starts)
+    virtual PEAT_Bool is_compound() const { return true; }
+    virtual PEAT_Clock scale_cpu_part(PEAT_Ratio ratio) { return scale_cpu_part_with_records(ratio); }
     virtual PEAT_Bool estimate(Estimation_Event *event);
     virtual PEAT_Bool ready_to_estimate();
 
-    virtual PEAT_Bool get_first_tor_event(std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator &evt)
+    /* the driven operations, in the order they came (the slots of the call) */
+    template <typename F> void for_each_started(F f) const
     {
-        if (tor_events.empty())
-            return false;
-        evt = tor_events.begin();
-        return true;
+        for (size_t i = 0; i < started.size(); i++)
+            if (started[i].driven)
+                f(started[i].event);
     }
-    virtual PEAT_Bool get_next_tor_event(std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator &evt)
+    template <typename P> PET_Event *find_started(P pred) const // the first of them pred holds for
     {
-        if (++evt == tor_events.end())
-            return false;
-        return true;
+        for (size_t i = 0; i < started.size(); i++)
+            if (started[i].driven && pred(started[i].event))
+                return started[i].event;
+        return NULL;
     }
     virtual PET_Event *get_event_from_req(PEAT_MPI_Request req)
     {
-        if (tor_events.count(req) == 1) {
-            return (tor_events.at(req));
-        }
-        if (collective_events.count(req) == 1) {
-            return (collective_events.at(req));
-        }
+        PET_Event *evt = driven_by_request(req, true);
+        if (evt == NULL)
+            evt = driven_by_request(req, false);
+        if (evt)
+            return evt;
         assert(0);
         return this;
     }
 
     virtual PET_Event *query_request(PEAT_MPI_Request req)
     {
-
-        if (tor_events.count(req) == 1) {
-            if (tor_events.at(req)->get_completion() == NULL)
-                return tor_events.at(req);
-        }
-        if (collective_events.count(req) == 1) {
-            if (collective_events.at(req)->get_completion() == NULL)
-                return collective_events.at(req);
-        }
-        return NULL;
+        PET_Event *evt = driven_by_request(req, true, true);
+        if (evt == NULL)
+            evt = driven_by_request(req, false, true);
+        return evt;
     }
     virtual PET_Event *get_real_event(PET_Event *evt);
     virtual PET_Event *get_first_child_event();
@@ -1311,9 +1195,9 @@ struct PET_Start_Event : public PET_Coll_Event {
     virtual PEAT_Rank get_ranks_num() const
     {
         PEAT_Rank total_ranks = 0;
-        PEAT_Signed_Num size = (PEAT_Signed_Num)p_events.size();
-        for (int i = 0; i < size; i++) {
-            total_ranks += p_events[i]->get_ranks_num();
+        for (size_t i = 0; i < started.size(); i++) {
+            if (started[i].adopted)
+                total_ranks += started[i].event->get_ranks_num();
         }
         return total_ranks;
     }
@@ -1322,7 +1206,6 @@ struct Completion_Chain;
 struct PET_Completion_Event : public PET_Start_Event {
     PEAT_Bool is_children_overridden, is_chained, end_submitted;
     PEAT_Clock requests_finish; // when the last request of the call completes (estimate()), 0 until known
-    std::list<PET_Request> triggered_requests;
 
   public:
     PET_Completion_Event(PET_Core *p) : PET_Start_Event(p), is_children_overridden(false), is_chained(false), end_submitted(false), requests_finish(0), discarded(false) {}
@@ -1331,14 +1214,15 @@ struct PET_Completion_Event : public PET_Start_Event {
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
     virtual PEAT_Bool bind_own();
     virtual PEAT_Bool ready_to_estimate();
-    virtual PEAT_Bool is_estimated() const;
-    virtual PEAT_Bool is_assembled() const;
     virtual PEAT_Bool safe_to_delete();
     virtual PEAT_Bool can_be_destroyed();
     virtual PEAT_Bool split_event();
     virtual PEAT_Bool estimate(Estimation_Event *event);
+    virtual PEAT_Bool duration_from_records() const { return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; } // those two are local calls
     PEAT_Bool override_children();
-    virtual PEAT_Bool is_bound() const { return PET_Coll_Event::is_bound(); }
+    PEAT_Clock get_event_start() const;  // when its first record starts (estimated), its own start without records; -1 not yet
+    PEAT_Clock get_event_finish() const; // when its last record ends (estimated), its own start without records; -1 not yet
+    virtual PEAT_Bool is_bound() const { return PET_Event::is_bound(); }
     PEAT_Bool self_discard();
     PEAT_Bool discarded;
     PEAT_Bool patch_nd_event(Completion_Chain *);
@@ -1348,7 +1232,6 @@ struct PET_Completion_Event : public PET_Start_Event {
     virtual PEAT_Bool check_rx() const;
     virtual PEAT_Clock get_overlap() const;
     virtual PEAT_Clock get_transport() const;
-    virtual void concatenate_event();
     virtual PEAT_Clock nested_meat(PEAT_Clock span) const;
     virtual PEAT_Rank get_rank_read_suggestion();
 
@@ -1356,38 +1239,38 @@ struct PET_Completion_Event : public PET_Start_Event {
     {
         return handle_progress_messages(clk, true);
     }
-    PET_Request *find_triggered_request(PEAT_MPI_Request req)
+    PET_Request *find_triggered_request(PEAT_MPI_Request req) // one of the requests this call completes
     {
-        for (std::list<PET_Request>::iterator req_it = triggered_requests.begin(); req_it != triggered_requests.end(); ++req_it) {
-            if (req_it->request == req)
-                return &(*req_it);
+        for (size_t i = 0; i < started.size(); i++) {
+            if (started[i].request == req)
+                return &started[i];
         }
         return NULL;
     }
 
     virtual PET_Event *get_first_child_event()
     {
-        return PET_Coll_Event::get_first_child_event();
+        return PET_Event::get_first_child_event();
     };
     virtual PET_Event *get_last_child_event()
     {
-        return PET_Coll_Event::get_first_child_event();
+        return PET_Event::get_first_child_event();
     };
     virtual PET_Event *get_next_child_event()
     {
-        return PET_Coll_Event::get_next_child_event();
+        return PET_Event::get_next_child_event();
     };
     virtual PET_Event *get_prev_child_event()
     {
-        return PET_Coll_Event::get_prev_child_event();
+        return PET_Event::get_prev_child_event();
     };
     virtual PEAT_Clock move_event(PEAT_Clock sub_t)
     {
-        return PET_Coll_Event::move_event(sub_t);
+        return PET_Event::move_event(sub_t);
     }
     virtual PET_Event *query_request(PEAT_MPI_Request req)
     {
-        return PET_Coll_Event::query_request(req);
+        return PET_Event::query_request(req);
     }
 
     virtual PEAT_Bool initiate();
@@ -1529,7 +1412,5 @@ struct PET_OMPT_Event : public PET_Local_Event {
     friend class PET_Core;
 };
 
-PEAT_Bool check_peer(PET_Event *send, PET_Event *recv);
-PEAT_Bool is_wild_card(PET_Event *evt);
 
 #endif // __PET_EVENT_H__

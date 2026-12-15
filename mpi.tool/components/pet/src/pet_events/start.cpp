@@ -63,16 +63,63 @@ static void delete_adopted_event(PET_Event *evt)
     delete evt;
 }
 
+static PEAT_Bool is_p2p(const PET_Event *evt) // a ToR one (TaR: MPI_Isendrecv*), not a collective
+{
+    return evt->get_event_type() == PET_EVENT_TYPE_TOR || evt->get_event_type() == PET_EVENT_TYPE_TAR;
+}
+
+void PET_Start_Event::add_started(PEAT_MPI_Request req, PET_Event *evt, PEAT_Num index)
+{
+    PET_Request entry;
+    entry.request = req;
+    entry.event = evt;
+    entry.index = index;
+    entry.adopted = true;
+    entry.driven = true;
+    started.push_back(entry);
+}
+
+void PET_Start_Event::adopt_started(PET_Request &entry)
+{
+    entry.adopted = true;
+    entry.driven = true;
+}
+
+PEAT_Num PET_Start_Event::adopted_from(PEAT_Num i, int step) const
+{
+    for (PEAT_Signed_Num k = (PEAT_Signed_Num)i; k >= 0 && k < (PEAT_Signed_Num)started.size(); k += step) {
+        if (started[k].adopted)
+            return (PEAT_Num)k;
+    }
+    return (PEAT_Num)-1;
+}
+
+PEAT_Bool PET_Start_Event::any_driven() const
+{
+    for (size_t i = 0; i < started.size(); i++)
+        if (started[i].driven)
+            return true;
+    return false;
+}
+
+PET_Event *PET_Start_Event::driven_by_request(PEAT_MPI_Request req, PEAT_Bool p2p, PEAT_Bool open_only) const
+{
+    for (size_t i = 0; i < started.size(); i++) {
+        if (started[i].driven && started[i].request == req && is_p2p(started[i].event) == p2p &&
+            (!open_only || started[i].event->get_completion() == NULL))
+            return started[i].event;
+    }
+    return NULL;
+}
+
 PET_Start_Event::~PET_Start_Event()
 {
     //	if (!is_colt()) { // for collective transfers those functions are deleted by "head" collective destructor
     shutdown_initiated = true;
-    // p_events holds every triggered event; the request-keyed maps may hold fewer of them since MPICH reuses
-    // the handle of immediately completed requests (all MPIC_Isend of an alltoall share one handle)
-    std::set<PET_Event *> done;
-    for (std::vector<PET_Event *>::iterator event_it = p_events.begin(); event_it != p_events.end(); ++event_it) {
-        PET_Event *evt = *event_it;
-        if (evt == NULL || done.count(evt))
+    std::set<PET_Event *> done; // a handle used again may bring the same event twice
+    for (size_t i = 0; i < started.size(); i++) {
+        PET_Event *evt = started[i].event;
+        if (!started[i].adopted || evt == NULL || done.count(evt))
             continue;
         done.insert(evt);
         if (evt->host_event == NULL) {
@@ -81,49 +128,18 @@ PET_Start_Event::~PET_Start_Event()
             evt->notify_before_destroy(this); // collective transfer: owned by its container
         }
     }
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-        if (done.count(event_it->second))
-            continue;
-        if (event_it->second->host_event == NULL) {
-            delete_adopted_event(event_it->second);
-        } else {
-            event_it->second->notify_before_destroy(this);
-        }
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-        if (done.count(event_it->second))
-            continue;
-        if (event_it->second->host_event == NULL) {
-            delete_adopted_event(event_it->second);
-        } else {
-            event_it->second->notify_before_destroy(this);
-        }
-    }
 }
 
 /* the operations it starts run inside this call: they take its times (the copies of their inits have none) */
 void PET_Start_Event::set_times()
 {
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
+    for_each_started([this](PET_Event *evt) {
         evt->e_time = e_time;
         evt->t_time = t_time;
         evt->o_time = o_time;
         evt->ut_time = ut_time;
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        evt->e_time = e_time;
-        evt->t_time = t_time;
-        evt->o_time = o_time;
-        evt->ut_time = ut_time;
-    }
+    });
 }
-void PET_Start_Event::scale_event()
-{
-    PET_Local_Event::scale_event();
-}
-
 PET_Event *PET_Start_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
@@ -132,14 +148,7 @@ PET_Event *PET_Start_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
     for (int i = 0; i < input_request_num; i++) {
         gz_MPI->printf(rank, ":%llx", input_requests[i]);
     }
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        evt->write_bind(gz_bind);
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        evt->write_bind(gz_bind);
-    }
+    for_each_started([gz_bind](PET_Event *evt) { evt->write_bind(gz_bind); });
     gz_MPI->printf(rank, "\n");
     write_trace_line(gz_MPI);
     write_nested_records(gz_MPI, gz_bind); // progress engine records issued inside this call
@@ -149,27 +158,14 @@ PET_Event *PET_Start_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
 PEAT_Bool PET_Start_Event::bind_own()
 {
     if (!is_all_bound) {
-        std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator tor_event;
-        PEAT_Bool r = get_first_tor_event(tor_event);
         PEAT_Bool peers_required = false;
-        while (r) {
-            if (!tor_event->second->is_bound()) {
-                tor_event->second->bind();
-                peers_required = peers_required || !tor_event->second->is_bound();
+        for_each_started([&peers_required](PET_Event *evt) {
+            if (!evt->is_bound()) { // a started collective: until every member's start is read
+                evt->bind();
+                peers_required = peers_required || !evt->is_bound();
             }
-            r = get_next_tor_event(tor_event);
-        };
-        for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator it = collective_events.begin(); it != collective_events.end(); ++it) {
-            if (!it->second->is_bound()) { // a started collective: until every member's start is read
-                it->second->bind();
-                peers_required = peers_required || !it->second->is_bound();
-            }
-        }
-        if (peers_required) {
-            is_all_bound = false;
-        } else {
-            is_all_bound = true;
-        }
+        });
+        is_all_bound = !peers_required;
     }
     return is_all_bound;
 }
@@ -187,14 +183,7 @@ void PET_Start_Event::handle_event(Estimation_Event *event)
                 submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
             } else {
                 split_event();
-                for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-                    PET_ToR_Event *evt = event_it->second;
-                    submit(event->start, EET_FUNC_START, evt, this, NULL);
-                }
-                for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-                    PET_Collective_Event *evt = event_it->second;
-                    submit(event->start, EET_FUNC_START, evt, this, NULL);
-                }
+                for_each_started([this, event](PET_Event *evt) { submit(event->start, EET_FUNC_START, evt, this, NULL); });
                 initiate_nested(); // the transfers the started collectives issue right away run inside this call
             }
         }
@@ -273,81 +262,44 @@ void PET_Start_Event::handle_event(Estimation_Event *event)
 
 PEAT_Bool PET_Start_Event::ready_to_estimate()
 {
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        if (evt->ready_to_estimate() == false)
-            return false;
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->ready_to_estimate() == false)
-            return false;
-    }
-    return true;
-    // return PET_Local_Event::ready_to_estimate();
+    return find_started([](PET_Event *evt) { return !evt->ready_to_estimate(); }) == NULL;
 }
-PEAT_Bool PET_Start_Event::remove_event(PEAT_MPI_Request req)
+PEAT_Bool PET_Start_Event::remove_event(PET_Event *evt)
 {
-    // assert(tor_events.count(req) + collective_events.count(req) == 1);
-    if (tor_events.count(req) + collective_events.count(req) != 1) {
-        pet_throw_error(pet_core, this, NULL, "Multiple or no event found for single request.\n");
+    PEAT_Num found = 0;
+    for (size_t i = 0; i < started.size(); i++) {
+        if (started[i].driven && started[i].event == evt) {
+            started[i].driven = false; // a completion took it over
+            found++;
+        }
     }
-    if (tor_events.count(req) == 1)
-        tor_events.erase(req);
-    if (collective_events.count(req) == 1)
-        collective_events.erase(req);
+    if (found != 1) {
+        pet_throw_error(pet_core, this, NULL, "The operation a completion takes over is not driven by its start.\n");
+    }
     return true;
 }
 
 PEAT_Bool PET_Start_Event::safe_to_delete()
 {
-    PEAT_Bool is_safe = is_written && tor_events.empty() && collective_events.empty() && PET_Coll_Event::safe_to_delete();
+    PEAT_Bool is_safe = is_written && !any_driven() && PET_Event::safe_to_delete();
     return is_safe;
 }
 
 PEAT_Bool PET_Start_Event::can_be_destroyed()
 {
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        if (evt->can_be_destroyed() == false)
-            return false;
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->can_be_destroyed() == false)
-            return false;
-    }
-    return PET_Coll_Event::can_be_destroyed();
+    if (find_started([](PET_Event *evt) { return !evt->can_be_destroyed(); }))
+        return false;
+    return PET_Event::can_be_destroyed();
 }
 
 PET_Event *PET_Start_Event::get_real_event(PET_Event *evt)
 {
-    PEAT_MPI_Request req = evt->get_mpi_request();
-    if (tor_events.count(req) == 1) {
-        return tor_events.at(req);
-    }
-    return NULL;
+    return driven_by_request(evt->get_mpi_request(), true);
 }
-PEAT_Bool PET_Start_Event::is_assembled() const
-{
-    return true;
-}
-
 PEAT_Rank PET_Start_Event::get_rank_read_suggestion()
 {
-    std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator tor_event;
-    PEAT_Bool r = get_first_tor_event(tor_event);
-    while (r) {
-        if (!tor_event->second->is_bound()) {
-            return tor_event->second->get_rank_read_suggestion();
-        }
-        r = get_next_tor_event(tor_event);
-    };
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator it = collective_events.begin(); it != collective_events.end(); ++it) {
-        if (!it->second->is_bound())
-            return it->second->get_rank_read_suggestion();
-    }
-    return rank;
+    PET_Event *unbound = find_started([](PET_Event *evt) { return !evt->is_bound(); });
+    return unbound ? unbound->get_rank_read_suggestion() : rank;
 }
 void PET_Start_Event::concatenate_event()
 {
@@ -377,45 +329,42 @@ void PET_Start_Event::concatenate_event()
 }
 PET_Event *PET_Start_Event::find_started_event(const PEAT_Event_IDs &init)
 {
-    for (size_t i = 0; i < p_events.size(); i++) {
-        if (p_events[i] && p_events[i]->init_ids == init)
-            return p_events[i];
+    for (size_t i = 0; i < started.size(); i++) {
+        if (started[i].adopted && started[i].event && started[i].event->init_ids == init)
+            return started[i].event;
     }
     return NULL;
 }
+/* the children are the adopted operations, in the order they came */
 PET_Event *PET_Start_Event::get_first_child_event()
 {
-    if (p_events.empty())
+    int_event_index = adopted_from(0, 1);
+    if (int_event_index >= started.size() || started.at(int_event_index).event == NULL)
         return this;
-    int_event_index = 0;
-    if (int_event_index >= p_events.size() || p_events.at(int_event_index) == NULL)
-        return this;
-    return p_events.at(int_event_index);
+    return started.at(int_event_index).event;
 };
 PET_Event *PET_Start_Event::get_last_child_event()
 {
-    if (p_events.empty())
+    int_event_index = started.empty() ? (PEAT_Num)-1 : adopted_from(started.size() - 1, -1);
+    if (int_event_index >= started.size() || started.at(int_event_index).event == NULL)
         return this;
-    int_event_index = p_events.size() - 1;
-    if (int_event_index >= p_events.size() || p_events.at(int_event_index) == NULL)
-        return this;
-    return p_events.at(int_event_index);
+    return started.at(int_event_index).event;
 };
 PET_Event *PET_Start_Event::get_next_child_event()
 {
-    if (p_events.empty())
+    if (int_event_index >= started.size())
         return this;
-    int_event_index++;
-    if (int_event_index >= p_events.size() || p_events.at(int_event_index) == NULL)
+    int_event_index = adopted_from(int_event_index + 1, 1);
+    if (int_event_index >= started.size() || started.at(int_event_index).event == NULL)
         return this;
-    return p_events.at(int_event_index);
+    return started.at(int_event_index).event;
 };
 PET_Event *PET_Start_Event::get_prev_child_event()
 {
-    int_event_index--;
-    if (int_event_index >= p_events.size() || p_events.at(int_event_index) == NULL)
+    int_event_index = int_event_index == 0 || int_event_index >= started.size() ? (PEAT_Num)-1 : adopted_from(int_event_index - 1, -1);
+    if (int_event_index >= started.size() || started.at(int_event_index).event == NULL)
         return this;
-    return p_events.at(int_event_index);
+    return started.at(int_event_index).event;
 };
 
 PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
@@ -445,7 +394,6 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 PET_ToR_Event *evt_t = static_cast<PET_ToR_Event *>(event);
                 PET_ToR_Event *evt = new PET_ToR_Event(*evt_t);
                 //*evt = *evt_t;
-                tor_events[req] = evt;
                 // evt->parent_func_id = parent_func_id;
                 switch (evt->func_id) {
                 case MPI_SEND_INIT_ID:
@@ -478,12 +426,11 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 evt->thread_id = thread_id; // started on this call's thread, wherever its init ran
                 evt->assign_cache_pointers();
                 evt->is_written = true;
-                p_events.push_back(evt);
+                add_started(req, evt, i);
             } break;
             case PET_EVENT_TYPE_COLLECTIVE: {
                 PET_Collective_Event *evt_t = static_cast<PET_Collective_Event *>(event);
                 PET_Collective_Event *evt = new PET_Collective_Event(*evt_t);
-                collective_events[req] = evt;
                 // evt->parent_func_id = parent_func_id;
                 evt->event_parts = event_parts;
                 evt->o_event_parts = o_event_parts;
@@ -498,7 +445,7 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 evt->thread_id = thread_id; // started on this call's thread, wherever its init ran
                 evt->assign_cache_pointers();
                 evt->is_written = true; // written with this call
-                p_events.push_back(evt);
+                add_started(req, evt, i);
                 get_core()->handle_coll(evt); // matched with the same start of the other members
             } break;
             default:
@@ -518,90 +465,18 @@ PEAT_Bool PET_Start_Event::estimate(Estimation_Event *event)
     // }
     if (is_estimated() || finish_calculations)
         return true;
-#if 0
-	PEAT_Clock max_finish = 0;
-	PEAT_Clock min_start = LLONG_MAX;
-	PEAT_Bool is_estimation_finished = true;
-	PEAT_Clock transport = -1;
-	PEAT_Bool no_transport = false;
-	if (check_tx()) {
-		for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-			PET_ToR_Event* evt = event_it->second;
-			PEAT_Clock start = evt->get_txrx_start();
-			PEAT_Clock finish = evt->get_txrx_finish(true);
-			if (start > 0) {
-				min_start = __min__(min_start, start);
-			} else {
-				is_estimation_finished = false;
-			}
-			if (finish > 0) {
-				max_finish = __max__(max_finish, finish);
-			} else {
-				finish = evt->get_txrx_finish(false);
-				no_transport = true;
-			}
-			if (transport < evt->event_parts.meat) transport = evt->event_parts.meat;
-		}
-		for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-			PET_Collective_Event* evt = event_it->second;
-			PEAT_Clock start = evt->get_txrx_start();
-			PEAT_Clock finish = evt->get_txrx_finish();
-			if (start > 0) {
-				min_start = __min__(min_start, finish);
-			} else {
-				is_estimation_finished = false;
-			}
-			if (finish > 0) {
-				max_finish = __max__(max_finish, finish);
-			}
-			if (transport < evt->event_parts.meat) transport = evt->event_parts.meat;
-		}
-		// all children should created their own rts anyway
-		if (is_estimation_finished) {
-			if (max_finish > e_time.mpi.in + event_parts.prolog || no_transport) {
-				event_parts.stat.overlap = e_time.mpi.in + event_parts.prolog - min_start;
-				if (!no_transport) event_parts.meat = transport;
-				if (event_parts.meat < 0) {
-					pet_throw_error(pet_core, this, "Negative transport time.\n");
-				}
-				if (event_parts.stat.overlap < 0) event_parts.stat.overlap = 0;
-			} else {
-				pet_throw_error(pet_core, this, "Transmission before start???.\n");
-			}
-
-			concatenate_event();
-			submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
-			finish_calculations = true;
-		}
-	} else {
-		concatenate_event();
-		submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
-		finish_calculations = true;
-	}
-#endif
     PEAT_Clock max_finish = 1;
     PEAT_Time max_time;
     PEAT_Time_Parts max_parts;
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        if (!evt->is_estimated())
-            return true;
+    if (find_started([](PET_Event *evt) { return !evt->is_estimated(); }))
+        return true;
+    for_each_started([&](PET_Event *evt) { // the last one to end gives the parts of this call
         if (evt->e_time.func.out > max_finish) {
             max_time = evt->e_time;
             max_parts = evt->event_parts;
             max_finish = evt->e_time.func.out;
         }
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (!evt->is_estimated())
-            return true;
-        if (evt->e_time.func.out > max_finish) {
-            max_time = evt->e_time;
-            max_parts = evt->event_parts;
-            max_finish = evt->e_time.func.out;
-        }
-    }
+    });
     if (has_nested() && !nested_all_estimated())
         return true;
     if (!finish_calculations) {
@@ -622,8 +497,7 @@ PEAT_Bool PET_Start_Event::estimate(Estimation_Event *event)
 PEAT_Message_Size PET_Start_Event::get_tx_bytes() const
 {
     PEAT_Message_Size tx_bytes = -1;
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
+    for_each_started([this, &tx_bytes](PET_Event *evt) {
         if (evt->check_real_tx()) {
             if (tx_bytes == -1)
                 tx_bytes = 0;
@@ -632,25 +506,13 @@ PEAT_Message_Size PET_Start_Event::get_tx_bytes() const
                 pet_throw_error(pet_core, this, NULL, "Negative number of TX bytes found");
             tx_bytes += size;
         }
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->check_real_tx()) {
-            if (tx_bytes == -1)
-                tx_bytes = 0;
-            PEAT_Message_Size size = evt->get_tx_bytes();
-            if (size < 0)
-                pet_throw_error(pet_core, this, NULL, "Negative number of TX bytes found");
-            tx_bytes += size;
-        }
-    }
+    });
     return tx_bytes;
 }
 PEAT_Message_Size PET_Start_Event::get_rx_bytes() const
 {
     PEAT_Message_Size rx_bytes = -1;
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
+    for_each_started([this, &rx_bytes](PET_Event *evt) {
         if (evt->check_real_rx()) {
             if (rx_bytes == -1)
                 rx_bytes = 0;
@@ -659,18 +521,7 @@ PEAT_Message_Size PET_Start_Event::get_rx_bytes() const
                 pet_throw_error(pet_core, this, NULL, "Negative number of RX bytes found");
             rx_bytes += size;
         }
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->check_real_rx()) {
-            if (rx_bytes == -1)
-                rx_bytes = 0;
-            PEAT_Message_Size size = evt->get_rx_bytes();
-            if (size < 0)
-                pet_throw_error(pet_core, this, NULL, "Negative number of RX bytes found");
-            rx_bytes += size;
-        }
-    }
+    });
     return rx_bytes;
 }
 
@@ -685,59 +536,19 @@ PEAT_Message_Size PET_Start_Event::get_real_rx_bytes() const
 
 PEAT_Bool PET_Start_Event::check_real_tx() const
 {
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        if (evt->check_real_tx())
-            return true;
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->check_real_tx())
-            return true;
-    }
-    return false;
+    return find_started([](PET_Event *evt) { return evt->check_real_tx(); }) != NULL;
 }
 PEAT_Bool PET_Start_Event::check_real_rx() const
 {
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        if (evt->check_real_rx())
-            return true;
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->check_real_rx())
-            return true;
-    }
-    return false;
+    return find_started([](PET_Event *evt) { return evt->check_real_rx(); }) != NULL;
 }
 PEAT_Bool PET_Start_Event::check_tx() const
 {
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        if (evt->check_tx())
-            return true;
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->check_tx())
-            return true;
-    }
-    return false;
+    return find_started([](PET_Event *evt) { return evt->check_tx(); }) != NULL;
 }
 PEAT_Bool PET_Start_Event::check_rx() const
 {
-    for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::const_iterator event_it = tor_events.cbegin(); event_it != tor_events.cend(); ++event_it) {
-        PET_ToR_Event *evt = event_it->second;
-        if (evt->check_rx())
-            return true;
-    }
-    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::const_iterator event_it = collective_events.cbegin(); event_it != collective_events.cend(); ++event_it) {
-        PET_Collective_Event *evt = event_it->second;
-        if (evt->check_rx())
-            return true;
-    }
-    return false;
+    return find_started([](PET_Event *evt) { return evt->check_rx(); }) != NULL;
 }
 PEAT_Bool PET_Start_Event::get_bounds()
 {
@@ -773,7 +584,7 @@ PEAT_Bool PET_Start_Event::split_event()
             event_parts.prolog = e_time.pe.in - e_time.mpi.in;
             event_parts.epilog = e_time.mpi.out - e_time.pe.out;
         } else {
-            PET_Coll_Event::split_event();
+            PET_Event::split_event();
         }
     }
     event_parts.meat = e_time.mpi.duration() - event_parts.prolog - event_parts.epilog;
@@ -791,43 +602,29 @@ PEAT_Bool PET_Start_Event::split_event()
     if (event_parts.duration() > 0)
         return true;
     PET_Local_Event::split_event();
-    int size = (int)p_events.size();
-    for (int i = 0; i < size; i++) {
-        p_events.at(i)->transport_events = transport_events;
-        p_events.at(i)->uc_transport_events = uc_transport_events;
-        p_events.at(i)->e_time = e_time;
-        p_events.at(i)->t_time = t_time;
-        p_events.at(i)->o_time = o_time;
-        p_events.at(i)->ut_time = ut_time;
-        p_events.at(i)->split_event();
+    for (size_t i = 0; i < started.size(); i++) {
+        if (!started[i].adopted)
+            continue;
+        PET_Event *evt = started[i].event;
+        evt->transport_events = transport_events;
+        evt->uc_transport_events = uc_transport_events;
+        evt->e_time = e_time;
+        evt->t_time = t_time;
+        evt->o_time = o_time;
+        evt->ut_time = ut_time;
+        evt->split_event();
     }
     return true;
 }
 void PET_Start_Event::notify_before_destroy(PET_Event *event)
 {
-    PET_Coll_Event::notify_before_destroy(event);
+    PET_Event::notify_before_destroy(event); // drops it from nested_events and flat_events
     if (shutdown_initiated)
         return; // skip all below since this is the curent object who is being destroyed
-    for (std::vector<PET_Event *>::iterator p_it = p_events.begin(); p_it != p_events.end();) {
-        if (*p_it == event)
-            p_it = p_events.erase(p_it); // the destructor walks p_events, so no dangling entries
-        else
-            ++p_it;
+    for (size_t i = 0; i < started.size(); i++) {
+        if (started[i].adopted && started[i].event == event)
+            started[i].adopted = started[i].driven = false; // the destructor walks the adopted ones: no dangling entries
     }
-    switch (event->get_event_type()) {
-    case PET_EVENT_TYPE_TOR: {
-        PET_ToR_Event *tor_evt = static_cast<PET_ToR_Event *>(event);
-        tor_events.erase(tor_evt->request);
-        break;
-    }
-    case PET_EVENT_TYPE_COLLECTIVE: {
-        PET_Collective_Event *coll_evt = static_cast<PET_Collective_Event *>(event);
-        collective_events.erase(coll_evt->request);
-        break;
-    }
-    default:
+    if (event->get_event_type() != PET_EVENT_TYPE_TOR && event->get_event_type() != PET_EVENT_TYPE_COLLECTIVE)
         pet_throw_error(get_core(), this, NULL, "Unknown event type.\n");
-        break;
-    }
-    PET_Coll_Event::notify_before_destroy(event);
 }

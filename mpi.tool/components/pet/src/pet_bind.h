@@ -45,8 +45,8 @@ struct PET_Bind_Key {
 };
 
 /* Reads the tractor_t.bind.<rank>.out.gz files mat writes (peer/completion/collective relationships,
-   computed once, offline, over the whole trace) and serves them as direct (rank,ids) lookups, replacing
-   PET's own live peer/completion/collective search (find_peer, find_colt_peer_anywhere, Coll_Storage). */
+   computed once, offline, over the whole trace) and serves them as direct (rank,ids) lookups: pet binds
+   peers, completions and collectives by them. */
 class PET_Bind_Store
 {
     /* mat's Bind_Peer line is always "sender-half : receiver-half" (see P2PAL::print_bind), never symmetric.
@@ -58,7 +58,8 @@ class PET_Bind_Store
     std::map<PET_Bind_Key, PET_Bind_Key> recv_peer_map; // this record is the receiver-half of some line: who sends to it
     std::map<PET_Bind_Key, PET_Bind_Key> completion_map;  // initiator/request -> the record that completes it (Bind_Completion/Destroying)
     std::map<PET_Bind_Key, PET_Bind_Key> completed_map;   // reverse of completion_map: completion record -> what it completes
-    std::map<PET_Bind_Key, std::vector<PET_Bind_Key>> collective_map; // any member -> every member of that collective call (Bind_Collective)
+    std::vector<std::vector<PET_Bind_Key>> collectives;  // every member of each collective call (Bind_Collective), one list per call
+    std::map<PET_Bind_Key, size_t> collective_index;     // any member -> its call in collectives
     std::map<PET_Bind_Key, PET_Bind_Key> probe_map;      // probe -> the receive (same rank) that got the message it saw (Bind_Probe)
     std::map<PET_Bind_Key, PEAT_MPI_Func_ID> probe_recv_func; // probe -> that receive's function
     std::map<PET_Bind_Key, std::pair<PEAT_MPI_Func_ID, PEAT_LNum>> recv_send_info; // receiver-half -> its sender's function and the size (Bind_Peer)
