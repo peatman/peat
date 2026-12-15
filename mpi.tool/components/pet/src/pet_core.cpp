@@ -204,12 +204,23 @@ PEAT_Bool PET_Core::new_coll(PET_Coll_Event *event)
     return true;
 }
 
+void PET_Core::leave_coll(std::list<Coll_Storage>::iterator collective, PEAT_Rank rank)
+{
+    collective->shutdown_rank(rank);
+    if (collective->events.empty()) {
+#pragma omp atomic write
+        coll_store_emptied = true; // written members leave from the threads of all nodes
+    }
+}
+
 PEAT_Bool PET_Core::get_coll(const PET_Coll_Event *event, std::list<Coll_Storage>::iterator &collective)
 {
+    if (!event->in_coll_store)
+        return false;
     if (!coll_store.empty()) {
         for (std::list<Coll_Storage>::iterator coll_it = coll_store[event->comm].begin(); coll_it != coll_store[event->comm].end(); ++coll_it) {
             if (coll_it->events.count(event->rank) == 1) {
-                if (coll_it->events.at(event->rank)->ids[0] == event->ids[0]) {
+                if (coll_it->events.at(event->rank) == event) { // the copies one MPI_Startall makes share ids[0]
                     collective = coll_it;
                     return true;
                 }
@@ -221,10 +232,12 @@ PEAT_Bool PET_Core::get_coll(const PET_Coll_Event *event, std::list<Coll_Storage
 
 PEAT_Bool PET_Core::get_coll_const(const PET_Coll_Event *event, std::list<Coll_Storage>::const_iterator &collective) const
 {
+    if (!event->in_coll_store)
+        return false;
     if (!coll_store.empty()) {
         for (std::list<Coll_Storage>::const_iterator coll_it = coll_store[event->comm].cbegin(); coll_it != coll_store[event->comm].cend(); ++coll_it) {
             if (coll_it->events.count(event->rank) == 1) {
-                if (coll_it->events.at(event->rank)->ids[0] == event->ids[0]) {
+                if (coll_it->events.at(event->rank) == event) { // the copies one MPI_Startall makes share ids[0]
                     collective = coll_it;
                     return true;
                 }
@@ -266,7 +279,8 @@ PEAT_Bool PET_Core::handle_coll(PET_Coll_Event *event)
     }
     if (find_coll(event, collective)) {
         collective->events[event->rank] = event;
-        collective->coll_uids[event->rank] = event->ids;
+        event->in_coll_store = true;
+        collective->coll_uids[event->rank] = event->bind_key();
         {
             collective->expected_ranks.erase(event->rank);
         }
@@ -300,14 +314,15 @@ void PET_Core::process_exhaust_events()
         }
     }
     // and then collective queue
+    if (!coll_store_emptied) // after the parallel region: only this thread
+        return;
+    coll_store_emptied = false;
     for (std::vector<std::list<Coll_Storage>>::iterator com_it = coll_store.begin(); com_it != coll_store.end(); ++com_it) {
-        for (std::list<Coll_Storage>::iterator coll_it = com_it->begin(); coll_it != com_it->end(); ++coll_it) {
-            if (coll_it->assembled && coll_it->events.empty()) {
-                com_it->erase(coll_it);
-                if (com_it->empty())
-                    break;
-                coll_it = com_it->begin();
-            }
+        for (std::list<Coll_Storage>::iterator coll_it = com_it->begin(); coll_it != com_it->end();) {
+            if (coll_it->assembled && coll_it->events.empty())
+                coll_it = com_it->erase(coll_it);
+            else
+                ++coll_it;
         }
     }
 }
@@ -416,7 +431,7 @@ PEAT_Bool PET_Core::process_events()
                         handle_again:
                             handle_err = handle_event(evt);
                             if (handle_err == EVENT_NOT_BOUND) { //|| handle_err == EVENT_NOT_READY
-                                PEAT_Rank r = evt->get_rank_read_suggestion();
+                                PEAT_Rank r = evt->read_suggestion();
                                 if (r >= 0) {
 #ifdef PEAT_OMP
                                     if (r != evt->rank)
@@ -592,7 +607,9 @@ PEAT_Bool PET_Core::process_events()
                             re_fill_queue = true;
                         }
                     }
-                    if (te_evt->get_evt_tr_type() == TR_TYPE_RECEIVE) {
+                    if (te_evt == NULL) {
+                        pet_throw_error(this, NULL, NULL, "Transmit TE event returned by its timeline was not completed there.\n");
+                    } else if (te_evt->get_evt_tr_type() == TR_TYPE_RECEIVE) {
                         if (check_for_outstanding_progress_messages(te_evt->n_dst, te_evt->dst, te_evt->t_finish) == 0) {
                             te_evt = complete_te_event(te_evt);
                         } else {
@@ -818,7 +835,7 @@ void PET_Core::estimate()
     // timeline.clear();
     cache();
 #ifdef PEAT_OMP
-    int thread_count = omp_get_num_procs();
+    int thread_count = omp_get_max_threads(); // the per-thread buffers (trace_line_MPIs) hold this many
     if (thread_count > ptp->get_tgt_node_num()) {
         omp_set_num_threads(ptp->get_tgt_node_num());
     }
@@ -942,7 +959,7 @@ PEAT_Bool PET_Core::assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PE
 
 PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
 {
-    if (!event->sub_t_applied && !get_mo()) {
+    if (!event->sub_t_applied && !no_estimation()) {
         if (event->is_written)
             return false;
     }
@@ -974,7 +991,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
         stat.add_event_stat(Event_Set_Stat::tst_trc, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
                             event->o_event_parts.prolog, event->o_event_parts.meat, event->get_centre_code(Event_Set_Stat::tst_trc), event->o_event_parts.epilog,
                             event->o_event_parts.stat.wait, event->o_event_parts.stat.overlap, is_rndv, is_not_verified);
-        if (!get_mo()) {
+        if (!no_estimation()) {
             stat.add_event_stat(Event_Set_Stat::tst_post, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
                                 event->event_parts.prolog, event->event_parts.stat.transport, event->get_centre_code(Event_Set_Stat::tst_post), event->event_parts.epilog,
                                 event->event_parts.stat.wait, event->event_parts.stat.overlap, is_rndv, is_not_verified);
@@ -997,7 +1014,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                                 event->t_time.func.out,
                                 event->t_time.func.duration() - foreign_trc,
                                 event->o_event_parts.prolog + event->o_event_parts.epilog);
-        if (!get_mo()) {
+        if (!no_estimation()) {
             stat.add_mpi_event_stat(Event_Set_Stat::tst_post, event->rank, event->func_id, event->thread_id,
                                     event->e_time.func.in,
                                     event->e_time.func.out,
@@ -1012,14 +1029,14 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                     if (evt->container_event == NULL || !evt->container_event->is_foreign_progress()) { // count a foreign subtree once
                         stat.add_progress_stat(Event_Set_Stat::tst_orig, evt->rank, stat_parent_func, evt->o_time.func.duration());
                         stat.add_progress_stat(Event_Set_Stat::tst_trc, evt->rank, stat_parent_func, evt->t_time.func.duration());
-                        if (!get_mo())
+                        if (!no_estimation())
                             stat.add_progress_stat(Event_Set_Stat::tst_post, evt->rank, stat_parent_func, evt->e_time.func.duration());
                     }
                 }
                 if (evt->check_real_tx()) {
                     stat.add_mpi_length_stat(Event_Set_Stat::tst_orig, evt->rank, evt->func_id, evt->get_real_tx_bytes(), evt->o_event_parts.meat);
                     stat.add_mpi_length_stat(Event_Set_Stat::tst_trc, evt->rank, evt->func_id, evt->get_real_tx_bytes(), evt->o_event_parts.meat);
-                    if (!get_mo()) {
+                    if (!no_estimation()) {
                         stat.add_mpi_length_stat(Event_Set_Stat::tst_post, evt->rank, evt->func_id, evt->get_real_tx_bytes(), evt->event_parts.meat);
                     }
                 }
@@ -1037,7 +1054,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                 stat.add_event_stat(Event_Set_Stat::tst_trc, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                     evt->o_event_parts.prolog, evt->o_event_parts.meat, evt->get_centre_code(Event_Set_Stat::tst_trc), evt->o_event_parts.epilog,
                                     evt->o_event_parts.stat.wait, evt->o_event_parts.stat.overlap, is_rndv, is_not_verified);
-                if (!get_mo()) {
+                if (!no_estimation()) {
                     stat.add_event_stat(Event_Set_Stat::tst_post, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                         evt->event_parts.prolog, evt->event_parts.stat.transport, evt->get_centre_code(Event_Set_Stat::tst_post), evt->event_parts.epilog,
                                         evt->event_parts.stat.wait, evt->event_parts.stat.overlap, is_rndv, is_not_verified);
@@ -1592,20 +1609,20 @@ PEAT_Ratio PET_Core::analyze(const std::string &output_file)
     PEAT_Ratio original = print_report(Event_Set_Stat::tst_orig, PEAT_RT_PET_Final_Stat_Orig);
     PEAT_Ratio tractor = print_report(Event_Set_Stat::tst_trc, PEAT_RT_PET_Final_Stat_Tractor);
     PEAT_Ratio estimated;
-    if (!get_mo()) {
+    if (!no_estimation()) {
         estimated = print_report(Event_Set_Stat::tst_post, PEAT_RT_PET_Final_Stat_Estim);
     } else {
         estimated = tractor;
     }
     print_parallel_region_report(Event_Set_Stat::tst_orig, PEAT_RT_PET_MPI_PControl_Stat_Orig);
     print_parallel_region_report(Event_Set_Stat::tst_trc, PEAT_RT_PET_MPI_PControl_Stat_Tractor);
-    if (!get_mo()) {
+    if (!no_estimation()) {
         print_parallel_region_report(Event_Set_Stat::tst_post, PEAT_RT_PET_MPI_PControl_Stat_Estim);
     }
     // printf( "Approximation quality, average weighted u_st_dev: %f\n", user_region_file->get_overall_weighted() );
     write_event_profile(globals.input_path + DIR_DELIMITER + "0.event_stat.orig.txt", Event_Set_Stat::tst_orig);
     write_event_profile(globals.input_path + DIR_DELIMITER + "0.event_stat.trc.txt", Event_Set_Stat::tst_trc);
-    if (!get_mo()) {
+    if (!no_estimation()) {
         write_event_profile(globals.input_path + DIR_DELIMITER + "0.event_stat.post.txt", Event_Set_Stat::tst_post);
         write_transport_profile("0.transport_stat.trc.txt", Event_Set_Stat::tst_trc);
         write_function_split_profile("0.function_split_stat.trc.txt");

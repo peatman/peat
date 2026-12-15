@@ -112,12 +112,12 @@ PET_Event *PET_TaR_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *
     return this;
 }
 
-PEAT_Bool PET_TaR_Event::bind()
+PEAT_Bool PET_TaR_Event::bind_own()
 {
     if (is_bound())
         return true;
 #ifdef _PET_USE_BIND_STORE_
-    // see the matching #ifdef in PET_ToR_Event::bind() (tor.cpp). A sendrecv's send-half and receive-half
+    // see the matching #ifdef in PET_ToR_Event::bind_own() (tor.cpp). A sendrecv's send-half and receive-half
     // share this event's (rank,ids) but are matched independently by mat, so they live in the two different
     // directional maps under the same key (see PET_Bind_Store).
     if (!ready_to_bind())

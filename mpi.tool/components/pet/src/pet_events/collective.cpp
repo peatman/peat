@@ -93,22 +93,24 @@ PEAT_Bool PET_Collective_Event::read_event(PEAT_Rank r_rank, const String_Split 
 #endif
         }
     }
+    if (is_persistent_init()) // every MPI_Start(all) of the request runs a copy of it
+        get_core()->add_persistent_request(rank, request, new PET_Collective_Event(*this));
     return true;
 }
 PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
 {
     std::list<Coll_Storage>::iterator collective;
     if (get_core()->get_coll(this, collective)) {
-        std::map<PEAT_Rank, PEAT_Event_IDs>::iterator coll_it = collective->coll_uids.begin();
+        std::map<PEAT_Rank, PET_Bind_Key>::iterator coll_it = collective->coll_uids.begin();
         if (coll_it->first == rank) { // only write collectives once (for 1st rank)
             gz_bind->printf(rank, "%d:%s", PEAT_RT_Bind_Collective, global_func_id.name_by_idx(func_id));
             for (; coll_it != collective->coll_uids.end(); ++coll_it) {
-                gz_bind->printf(rank, ":%d:%s", coll_it->first, peat_bind_ids_string(coll_it->second).c_str());
+                gz_bind->printf(rank, ":%d:%s", coll_it->first, peat_bind_ids_string(coll_it->second.ids, coll_it->second.init_ids).c_str());
             }
             gz_bind->printf(rank, "\n");
             get_core()->collectives_bound++;
         }
-        collective->shutdown_rank(rank);
+        get_core()->leave_coll(collective, rank);
         is_written = true;
     } else {
         pet_throw_error(pet_core, this, NULL, "Unknown collective.\n");
@@ -132,6 +134,10 @@ PET_Event *PET_Collective_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
     write_trace_line(gz_MPI);
     if (!is_persistent_init()) {
         write_bind(gz_bind);
+    } else { // no Bind_Collective line for an MPI_*_init, but it leaves its collective's storage like any written member
+        std::list<Coll_Storage>::iterator collective;
+        if (get_core()->get_coll(this, collective))
+            get_core()->leave_coll(collective, rank);
     }
     PET_Coll_Event::write_event(gz_MPI, gz_bind);
 

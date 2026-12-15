@@ -108,7 +108,7 @@ PEAT_Bool PET_ToR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
     extract(tag, mpi_string.at(hdr.payload + 5));
     extract(t_bytes, mpi_string.at(hdr.payload + 6));
     if (global_func_id.check_property(func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
-        get_core()->add_persistent_request(*this);
+        get_core()->add_persistent_request(rank, request, new PET_ToR_Event(*this));
     }
     return true;
 }
@@ -232,7 +232,7 @@ PEAT_Bool PET_ToR_Event::place_ack(PEAT_Clock clk_start)
     return false;
 }
 
-PEAT_Bool PET_ToR_Event::bind()
+PEAT_Bool PET_ToR_Event::bind_own()
 {
     if (is_bound())
         return true;
@@ -291,7 +291,7 @@ PEAT_Bool PET_ToR_Event::can_be_destroyed()
 {
     // if (host_event) return false; // sub event... cannot be destroyed
     PET_Event *completion = get_completion();
-    if (!get_core()->get_mo()) {
+    if (!get_core()->no_estimation()) {
         if (!check_completion()) {
             return false;
         }
@@ -735,7 +735,7 @@ PEAT_Bool PET_ToR_Event::split_event()
 {
     if (event_parts.duration() > 0)
         return true;
-    if (is_persistent_init() || get_core()->get_mo()) {
+    if (is_persistent_init() || get_core()->no_estimation()) {
         return PET_Local_Event::split_event(); //  persistent request inits are like  locals
     }
     PEAT_Time_Parts *core_suggestion = get_core()->get_func_split(this, get_pre_transport()->t_id, t_bytes);
@@ -827,7 +827,7 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
     case EET_FUNC_START:
         estimation_started = true;
         initiate_nested(); // records issued from progress while this call was spinning run alongside it
-        if (get_core()->get_mo()) {
+        if (get_core()->no_estimation()) {
             // concatenate_event();
             finish_calculations = true;
             submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
@@ -1072,10 +1072,12 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
     if (parent_event && parent_event != host_event && parent_event != current_event) {
         submit(event->start, EET_NOTIFY, parent_event, this, NULL);
     } else if (parent_event && parent_event != host_event && parent_event == current_event && finish_calculations &&
-               (event->type == EET_MSG_RECV || event->type == EET_ACK_RECV || event->type == EET_CTS_RECV || event->type == EET_RTS_RECV)) {
+               (event->type == EET_MSG_RECV || event->type == EET_ACK_RECV || event->type == EET_CTS_RECV || event->type == EET_RTS_RECV ||
+                (event->type == EET_NOTIFY && event->info.owner == this))) {
         // this call is over and its completion (MPI_Wait & co.) waits for it: an arrival delivered through someone
         // else's progress (the sender's progress ping came before this call started and went to the then-current
-        // call) must still wake the completion up, or it never sees the transfer finish
+        // call) must still wake the completion up, or it never sees the transfer finish. So must the end of its own
+        // sending, which the transport timeline reports to it alone (EET_NOTIFY carrying the transport event)
         submit(event->start, EET_NOTIFY, parent_event, this, NULL);
     }
     get_core()->delete_ee_entry(event);
@@ -1283,7 +1285,7 @@ void PET_Probe_Event::detach()
     }
 }
 
-PEAT_Bool PET_Probe_Event::bind()
+PEAT_Bool PET_Probe_Event::bind_own()
 {
     if (is_bound())
         return true;

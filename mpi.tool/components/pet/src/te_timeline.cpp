@@ -121,7 +121,7 @@ PEAT_Bool TE_Timeline::remove_event(TE_Event *evt)
     return deleted;
 }
 
-TE_Event *TE_Timeline::insert(TE_Event *evt, PEAT_Bool isperm)
+TE_Event *TE_Timeline::insert(TE_Event *evt)
 {
     TE_Event inserted_event;
     event_mutex->lock();
@@ -129,7 +129,8 @@ TE_Event *TE_Timeline::insert(TE_Event *evt, PEAT_Bool isperm)
         evt->uniq_id = evt->start;
     }
     evt->src_timeline = evt->src_timeline == NULL ? this : evt->src_timeline;
-    evt->dst_timeline = evt->dst_timeline == NULL ? evt->owner->get_node()->get_transenv(evt->tr_env.t_id) : evt->dst_timeline;
+    // the receiving side lives on the node of dst (assign_transport sets n_dst): PET_Core::complete_te_event completes it there
+    evt->dst_timeline = evt->dst_timeline == NULL ? evt->owner->get_core()->get_pet_node(evt->n_dst)->get_transenv(evt->tr_env.t_id) : evt->dst_timeline;
     evt->stage_finish = evt->stage_finish < 0 ? (PEAT_Float)evt->start : evt->stage_finish;
     assert(evt->uniq_id >= 0);
     // assert(evt->start >= last_evt->finish);
@@ -196,7 +197,7 @@ TE_Event *TE_Timeline::insert(TE_Event *evt, PEAT_Bool isperm)
     return &empty_event;
 }
 
-TE_Event *PAR_Timeline::insert(TE_Event *evt, PEAT_Bool isperm)
+TE_Event *PAR_Timeline::insert(TE_Event *evt)
 {
     if (evt->size == 0) {
         evt->num_units = 0;
@@ -213,9 +214,9 @@ TE_Event *PAR_Timeline::insert(TE_Event *evt, PEAT_Bool isperm)
     PEAT_Float time = (PEAT_Float(evt->num_units + 1)) * time_packet;
     evt->ideal_finish = (PEAT_Clock)(((PEAT_Float)evt->start) + time);
     // evt->is_blocking = true;
-    return TE_Timeline::insert(evt, isperm);
+    return TE_Timeline::insert(evt);
 }
-TE_Event *SEQ_Timeline::insert(TE_Event *evt, PEAT_Bool isperm)
+TE_Event *SEQ_Timeline::insert(TE_Event *evt)
 {
     if (evt->size == 0) {
         evt->num_units = 0;
@@ -249,7 +250,7 @@ TE_Event *SEQ_Timeline::insert(TE_Event *evt, PEAT_Bool isperm)
             SEQ_Timeline::clear_cache(true); // tr_event = empty_event; // clear cache
         }
     }
-    return TE_Timeline::insert(evt, isperm);
+    return TE_Timeline::insert(evt);
 }
 void SEQ_Timeline::check_and_correct_write(PEAT_Clock clk)
 {
@@ -276,12 +277,12 @@ void SEQ_Timeline::mark_reqs_orphan(TE_Event *evt)
     }
 }
 
-TE_Event *SEQ_Timeline::insert_req_chunk(TE_Event *evt, PEAT_Clock last_start, PEAT_Bool write)
+TE_Event *SEQ_Timeline::insert_req_chunk(TE_Event *evt, PEAT_Clock last_start)
 {
     TE_Event tmp = *evt;
     tmp.convert_event(evt, last_start);
 #if 1
-    TE_Event *inserted_chunk = TE_Timeline::insert(&tmp, write); // skip renumertating
+    TE_Event *inserted_chunk = TE_Timeline::insert(&tmp);
     inserted_chunk->parent_event = evt;
     return inserted_chunk;
 #else
@@ -363,7 +364,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                 PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
                 if (evt->num_units > 0) {
                     if (estimate_read)
-                        insert_req_chunk(evt, last_start, write);
+                        insert_req_chunk(evt, last_start);
                     last_start += time_mtu + mult_lat * (ae_size > 1);
                     evt->num_units--;
                     evt->stage_finish = last_start;
@@ -377,7 +378,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                     };
 
                 } else {
-                    insert_req_chunk(evt, last_start, write); // last chunk is always inserted
+                    insert_req_chunk(evt, last_start); // last chunk is always inserted
                     PEAT_Float time_packet = ((PEAT_Float)(evt->remainder) / bw);
                     last_start += time_packet;
                     evt->stage_finish = last_start;
@@ -436,7 +437,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
 
         if (evt->num_units > 0) {
             if (estimate_read)
-                insert_req_chunk(evt, last_start, write);
+                insert_req_chunk(evt, last_start);
             evt->num_units--;
             last_start += time_mtu;
             evt->stage_finish = last_start;
@@ -451,7 +452,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
             if (e_it == active_events_wrk.end())
                 e_it = active_events_wrk.begin();
         } else {
-            insert_req_chunk(evt, last_start, write); // last chunk is always inserted
+            insert_req_chunk(evt, last_start); // last chunk is always inserted
             PEAT_Float time_packet = (PEAT_Float)(evt->remainder) / bw_packet;
             last_start += time_packet;
             evt->stage_finish = last_start;
@@ -673,7 +674,7 @@ TE_Event *PAR_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
             tuw_event.finish = tuw_event.ideal_finish;
             TE_Event inserted_event;
             inserted_event.convert_event(ret_evt, 0);
-            inserted_event.dst_timeline->insert(&inserted_event, write);
+            inserted_event.dst_timeline->insert(&inserted_event);
             update_completed_event(false);
             return &tuw_event;
         } else {

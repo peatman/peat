@@ -32,8 +32,9 @@ struct Extended_Request {
     PEAT_MPI_Request request;
     PEAT_Bool completed;
     PEAT_Bool inactive; // no live request ever held in this slot (MPI_REQUEST_NULL, or 0: already completed when posted, e.g. MPICH's MPI_Ibsend)
+    PET_Completion_Event *taken_by; // completed by a call of the chain that is not merged (it ran records of its own): it models it
     std::list<PET_Completion_Event *> events;
-    Extended_Request() : request(-1), completed(false), inactive(false) {};
+    Extended_Request() : request(-1), completed(false), inactive(false), taken_by(NULL) {};
 };
 
 struct Completion_Chain {
@@ -117,7 +118,7 @@ class PET_Rank
     // std::list<PET_Event*> omp_parallel_begin_sections;
     int verbose; // if true, add algo debug output
     std::map<Completion_Entry, Completion_Chain> completion_chains;
-    std::map<PEAT_MPI_Request, PET_ToR_Event> pers_store;
+    std::map<PEAT_MPI_Request, PET_Event *> pers_store; // persistent request -> a copy of its MPI_*_init (owned), copied again by every start
     std::list<PET_Transport_Event> transport_events;
     static PEAT_LNum total_transport_events;
     static PEAT_LNum total_transport_events_added;
@@ -165,6 +166,8 @@ class PET_Rank
         for (std::vector<PET_Thread *>::iterator thread_it = threads.begin(); thread_it != threads.end(); ++thread_it) {
             delete *thread_it;
         }
+        for (std::map<PEAT_MPI_Request, PET_Event *>::iterator it = pers_store.begin(); it != pers_store.end(); ++it)
+            delete it->second;
     }
     void init_threads(PEAT_Thread max_thread_id)
     {
@@ -223,10 +226,12 @@ class PET_Rank
     }
     void collect_garbage();
     friend PET_Core;
-    PEAT_Bool add_request_to_chain(Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event, PEAT_Bool completed)
+    PEAT_Bool add_request_to_chain(Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event, PEAT_Bool completed, PEAT_Bool kept)
     {
         PEAT_Bool exist = completion_chains.count(entry);
         Completion_Chain &chain = completion_chains[entry];
+        if (exist && index < (PEAT_Num)chain.entry.size() && chain.entry[index].completed && chain.entry[index].request == req)
+            return true; // a persistent request completed earlier in this chain, passed again inactive
         if (chain.is_completed()) {
             assert(0);
             return false;
@@ -259,6 +264,8 @@ class PET_Rank
         e_req.request = req;
         e_req.events.push_back(event);
         e_req.completed = completed;
+        if (completed && kept)
+            e_req.taken_by = event;
         chain.entry[index] = e_req;
         if (chain.is_completed()) {
             chain.lock(event);
@@ -363,26 +370,25 @@ class PET_Rank
         completion_chains.erase(entry);
         return true;
     }
-    PEAT_Bool add_persistent_request(const PET_ToR_Event &event)
+    PEAT_Bool add_persistent_request(PEAT_MPI_Request request, PET_Event *init) // takes ownership
     {
-        assert(pers_store.count(event.request) == 0);
-        pers_store.emplace(event.request, event);
+        assert(pers_store.count(request) == 0);
+        pers_store.emplace(request, init);
         return true;
     };
     PEAT_Bool remove_persistent_request(PEAT_MPI_Request request)
     {
-        if (pers_store.count(request)) {
-            pers_store.erase(request);
-            return true;
-        }
-        return false;
+        std::map<PEAT_MPI_Request, PET_Event *>::iterator it = pers_store.find(request);
+        if (it == pers_store.end())
+            return false;
+        delete it->second;
+        pers_store.erase(it);
+        return true;
     };
-    PET_ToR_Event *find_event_by_pers_request(PEAT_MPI_Request request)
+    PET_Event *find_event_by_pers_request(PEAT_MPI_Request request)
     {
-        if (pers_store.count(request) == 1) {
-            return &pers_store.at(request);
-        }
-        return NULL;
+        std::map<PEAT_MPI_Request, PET_Event *>::iterator it = pers_store.find(request);
+        return it == pers_store.end() ? NULL : it->second;
     }
     PET_Event *find_event_by_id(PEAT_UID uidx)
     {

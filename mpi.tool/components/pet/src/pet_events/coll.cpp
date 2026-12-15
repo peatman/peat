@@ -87,17 +87,9 @@ PEAT_Bool PET_Coll_Event::can_be_destroyed()
     return true;
 }
 
-PEAT_Bool PET_Coll_Event::bind()
+PEAT_Bool PET_Coll_Event::bind_own()
 {
-    // if (is_bound() && is_assembled()) return true;
-    const std::vector<PET_Event *> &kids = child_iteration_list();
-    PEAT_Num size = kids.size();
-    for (PEAT_Num i = 0; i < size; i++) {
-        if (kids[i] == NULL || !kids[i]->bind()) {
-            return false;
-        }
-    }
-    return is_bound() && is_assembled();
+    return is_bound() && is_assembled(); // its records are bound by bind() first
 }
 
 PEAT_Bool PET_Coll_Event::ready_to_estimate()
@@ -313,7 +305,7 @@ PEAT_Bool PET_Coll_Event::estimate(Estimation_Event *event)
             if (size > 0) {
                 initiate_nested(); // the records run one after another, see handle_nested_completed()
             } else {
-                if (get_core()->get_mo()) {
+                if (get_core()->no_estimation()) {
                     // concatenate_event();
                     finish_calculations = true;
                     submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
@@ -326,6 +318,8 @@ PEAT_Bool PET_Coll_Event::estimate(Estimation_Event *event)
             }
             set_estimated();
             put_transport_event_stat();
+            if (!init_ids.empty() && parent_event) // started by MPI_Start(all), which waits for all it started
+                submit(event->start, EET_NOTIFY, parent_event, this, NULL);
             break;
         case EET_PROGRESS_NOTIFY:
             if (!finish_calculations && estimation_started) {
@@ -340,6 +334,9 @@ PEAT_Bool PET_Coll_Event::estimate(Estimation_Event *event)
             if (handle_nested_completed(event) && nested_index_being_estimated >= (PEAT_Signed_Num)size) {
                 if (get_event_type() != PET_EVENT_TYPE_COMPLETION) { // completion events will handle by themselves
                     concatenate_event();
+                    submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
+                } else if (get_core()->no_estimation()) { // no messages are modelled to wait for: ends like one without records
+                    finish_calculations = true;
                     submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
                 }
             }

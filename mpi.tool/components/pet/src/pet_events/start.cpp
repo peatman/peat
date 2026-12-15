@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <assert.h>
+#include <cctype>
 #include <errno.h>
 #include <fstream>
 #include <iomanip>
@@ -36,6 +37,20 @@
 #ifdef PEAT_MPI
 #include <mpi.h>
 #endif
+
+/* A started persistent collective runs as its nonblocking counterpart: MPI_Allreduce_init -> MPI_Iallreduce,
+   MPI_Allreduce_init_c -> MPI_Iallreduce_c, MPI_Neighbor_allgather_init -> MPI_Ineighbor_allgather. */
+static PEAT_MPI_Func_ID started_collective_func(PEAT_MPI_Func_ID init_func)
+{
+    std::string name = global_func_id.name_by_idx(init_func);
+    const PEAT_Bool large_count = name.size() > 7 && name.compare(name.size() - 7, 7, "_init_c") == 0;
+    const size_t suffix = large_count ? 7 : 5;
+    if (name.compare(0, 4, "MPI_") != 0 || name.size() <= 4 + suffix || (!large_count && name.compare(name.size() - 5, 5, "_init") != 0))
+        return TMPI_FUNC_ID_NONE;
+    std::string base = name.substr(4, name.size() - 4 - suffix);
+    base[0] = static_cast<char>(tolower(base[0]));
+    return global_func_id.idx_by_name(("MPI_I" + base + (large_count ? "_c" : "")).c_str());
+}
 
 /* A standalone MPI_Ixxx adopted by its completion left the active list then (remove_entry) but stays in its rank's
    pairing list, where peers and request lookups still find it; it goes from there when the completion deletes it,
@@ -86,16 +101,15 @@ PET_Start_Event::~PET_Start_Event()
     }
 }
 
+/* the operations it starts run inside this call: they take its times (the copies of their inits have none) */
 void PET_Start_Event::set_times()
 {
-    PEAT_Signed_Num index = 0;
     for (std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator event_it = tor_events.begin(); event_it != tor_events.end(); ++event_it) {
         PET_ToR_Event *evt = event_it->second;
         evt->e_time = e_time;
         evt->t_time = t_time;
         evt->o_time = o_time;
         evt->ut_time = ut_time;
-        evt->set_sub_index(index++);
     }
     for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator event_it = collective_events.begin(); event_it != collective_events.end(); ++event_it) {
         PET_Collective_Event *evt = event_it->second;
@@ -103,7 +117,6 @@ void PET_Start_Event::set_times()
         evt->t_time = t_time;
         evt->o_time = o_time;
         evt->ut_time = ut_time;
-        evt->set_sub_index(index++);
     }
 }
 void PET_Start_Event::scale_event()
@@ -133,7 +146,7 @@ PET_Event *PET_Start_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
     return this;
 }
 
-PEAT_Bool PET_Start_Event::bind()
+PEAT_Bool PET_Start_Event::bind_own()
 {
     if (!is_all_bound) {
         std::map<PEAT_MPI_Request, PET_ToR_Event *>::iterator tor_event;
@@ -146,6 +159,12 @@ PEAT_Bool PET_Start_Event::bind()
             }
             r = get_next_tor_event(tor_event);
         };
+        for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator it = collective_events.begin(); it != collective_events.end(); ++it) {
+            if (!it->second->is_bound()) { // a started collective: until every member's start is read
+                it->second->bind();
+                peers_required = peers_required || !it->second->is_bound();
+            }
+        }
         if (peers_required) {
             is_all_bound = false;
         } else {
@@ -160,9 +179,9 @@ void PET_Start_Event::handle_event(Estimation_Event *event)
     switch (event->type) {
     case EET_FUNC_START:
         if (!estimation_started) {
-            // set_times();
+            set_times();
             estimation_started = true;
-            if (get_core()->get_mo()) {
+            if (get_core()->no_estimation()) {
                 // concatenate_event();
                 finish_calculations = true;
                 submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
@@ -176,7 +195,13 @@ void PET_Start_Event::handle_event(Estimation_Event *event)
                     PET_Collective_Event *evt = event_it->second;
                     submit(event->start, EET_FUNC_START, evt, this, NULL);
                 }
+                initiate_nested(); // the transfers the started collectives issue right away run inside this call
             }
+        }
+        break;
+    case EET_CHILD_COMPLETED: // one of those transfers is done: the next one follows it
+        if (!handle_nested_completed(event)) {
+            pet_throw_error(pet_core, this, event, "Unknown child completed.\n");
         }
         break;
     case EET_FUNC_END:
@@ -318,6 +343,10 @@ PEAT_Rank PET_Start_Event::get_rank_read_suggestion()
         }
         r = get_next_tor_event(tor_event);
     };
+    for (std::map<PEAT_MPI_Request, PET_Collective_Event *>::iterator it = collective_events.begin(); it != collective_events.end(); ++it) {
+        if (!it->second->is_bound())
+            return it->second->get_rank_read_suggestion();
+    }
     return rank;
 }
 void PET_Start_Event::concatenate_event()
@@ -458,16 +487,19 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 // evt->parent_func_id = parent_func_id;
                 evt->event_parts = event_parts;
                 evt->o_event_parts = o_event_parts;
-                switch (evt->func_id) {
-                // persistent collective are not in standart yet
-                default:
-                    assert(0);
-                    break;
-                }
+                evt->func_id = started_collective_func(evt_t->func_id);
+                if (evt->func_id == TMPI_FUNC_ID_NONE)
+                    pet_throw_error(pet_core, this, NULL, "No nonblocking counterpart of a persistent collective.\n");
                 evt->set_parent_event(this);
+                evt->init_ids = evt_t->ids; // the persistent request's init: bind files name it (this start, its init)
+                evt->start_ids = ids;
                 evt->ids = ids;
                 evt->set_sub_index(i);
+                evt->thread_id = thread_id; // started on this call's thread, wherever its init ran
+                evt->assign_cache_pointers();
+                evt->is_written = true; // written with this call
                 p_events.push_back(evt);
+                get_core()->handle_coll(evt); // matched with the same start of the other members
             } break;
             default:
                 assert(0);
@@ -570,11 +602,16 @@ PEAT_Bool PET_Start_Event::estimate(Estimation_Event *event)
             max_finish = evt->e_time.func.out;
         }
     }
+    if (has_nested() && !nested_all_estimated())
+        return true;
     if (!finish_calculations) {
         // sub_t_ae = e_time.func.out - max_time.func.out;
         // sub_t_ae_t += sub_t_ae;
         // e_time = max_time;
         event_parts = max_parts;
+        const PEAT_Clock nested_finish = get_nested_finish(); // the call ends no earlier than the transfers it ran
+        if (nested_finish > e_time.mpi.in + event_parts.prolog + event_parts.meat)
+            event_parts.meat = nested_finish - e_time.mpi.in - event_parts.prolog;
         concatenate_event();
         submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
         finish_calculations = true;

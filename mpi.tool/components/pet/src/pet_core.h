@@ -138,12 +138,12 @@ class PET_Core
     {
         return &nodes[node];
     }
-    PEAT_Bool add_request_to_chain(PEAT_Rank rank, Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event, PEAT_Bool completed)
+    PEAT_Bool add_request_to_chain(PEAT_Rank rank, Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event, PEAT_Bool completed, PEAT_Bool kept)
     {
         if (req == com_store->get_MPI_REQUEST_NULL()) {
             return false;
         }
-        return get_pet_rank(rank)->add_request_to_chain(entry, index, req, event, completed);
+        return get_pet_rank(rank)->add_request_to_chain(entry, index, req, event, completed, kept);
     }
     PEAT_Bool mark_inactive_slot(PEAT_Rank rank, Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event)
     {
@@ -208,13 +208,15 @@ class PET_Core
     {
         if (event == NULL)
             return true;
-        e_timeline_state_changed = true;
+#pragma omp atomic write
+        e_timeline_state_changed = true; // set by the threads of all nodes
         event->owner->get_node()->e_timeline.insert_event(event, false);
         return true;
     }
     PEAT_Bool repeat_last_ee_entry(PET_Event *event)
     {
-        e_timeline_state_changed = true;
+#pragma omp atomic write
+        e_timeline_state_changed = true; // set by the threads of all nodes
         event->get_node()->e_timeline.repeat_last_ee_entry(event, true);
         return true;
     }
@@ -222,7 +224,8 @@ class PET_Core
     {
         PEAT_Node node = event->owner->node;
         PEAT_Node rank = event->owner->rank;
-        e_timeline_state_changed = true;
+#pragma omp atomic write
+        e_timeline_state_changed = true; // set by the threads of all nodes
         nodes[node].ranks[rank].progress_engine.insert_event(event, true);
         return true;
     }
@@ -236,13 +239,15 @@ class PET_Core
     }
     PEAT_Bool delete_ee_entry(Estimation_Event *event)
     {
-        e_timeline_state_changed = true;
+#pragma omp atomic write
+        e_timeline_state_changed = true; // set by the threads of all nodes
         event->owner->get_node()->e_timeline.delete_event(event, false);
         return true;
     }
     PEAT_Bool delete_progress_ee_entry(Estimation_Event *event)
     {
-        e_timeline_state_changed = true;
+#pragma omp atomic write
+        e_timeline_state_changed = true; // set by the threads of all nodes
         event->owner->get_rank()->progress_engine.delete_event(event, true);
         return true;
     }
@@ -317,6 +322,7 @@ class PET_Core
     PEAT_Bool get_coll(const PET_Coll_Event *, std::list<Coll_Storage>::iterator &);
     PEAT_Bool get_coll_const(const PET_Coll_Event *, std::list<Coll_Storage>::const_iterator &) const;
     PEAT_Bool new_coll(PET_Coll_Event *);
+    void leave_coll(std::list<Coll_Storage>::iterator collective, PEAT_Rank rank); // a written member leaves its collective's storage
 
     void update_active_event_chain(PEAT_Clock sub_t, PET_Event *event);
     void update_active_event_chain_t0(PEAT_Clock sub_t, PET_Event *event);
@@ -333,7 +339,7 @@ class PET_Core
     {
         return get_pet_rank(rank)->find_event_by_request(request);
     };
-    PET_ToR_Event *find_event_by_pers_request(PEAT_Rank rank, PEAT_MPI_Request request)
+    PET_Event *find_event_by_pers_request(PEAT_Rank rank, PEAT_MPI_Request request)
     {
         return get_pet_rank(rank)->find_event_by_pers_request(request);
     };
@@ -378,9 +384,9 @@ class PET_Core
     void re_fill() { re_fill_queue = true; }
     friend std::ostream &operator<<(std::ostream &, const PET_Core &);
     PEAT_Bool collect_garbage();
-    PEAT_Bool add_persistent_request(const PET_ToR_Event &event)
+    PEAT_Bool add_persistent_request(PEAT_Rank rank, PEAT_MPI_Request request, PET_Event *init) // takes ownership
     {
-        return get_pet_rank(event.rank)->add_persistent_request(event);
+        return get_pet_rank(rank)->add_persistent_request(request, init);
     };
     PEAT_Bool remove_persistent_request(PEAT_Rank rank, PEAT_MPI_Request request)
     {
@@ -419,6 +425,7 @@ class PET_Core
 
 #endif
     std::vector<std::list<Coll_Storage>> coll_store;
+    PEAT_Bool coll_store_emptied = false; // a storage lost its last member: process_exhaust_events erases it
 
     PET_Event *get_event(const PEAT_Rank rank, String_Split &trace_line_MPI, String_Split &trace_line_TRC, PET_Event *host_evt, PET_Event *container = NULL);
     Event_Set_Stat stat;
@@ -449,7 +456,7 @@ class PET_Core
     void write_trace_info(const std::string &name);
     void write_transport_profile(const std::string &name, const Event_Set_Stat::t_stat_type type);
     void write_function_split_profile(const std::string &name);
-    PEAT_Bool get_mo() const { return (PEAT_Bool)globals.matching_only; }
+    PEAT_Bool no_estimation() const { return (PEAT_Bool)globals.no_estimation; }
     friend PET_Event;
     friend PET_Coll_Event;
     friend PET_OMPT_Event;

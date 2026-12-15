@@ -103,7 +103,7 @@ class TE_Timeline
     PEAT_Clock get_multiplexing_lat(TE_Event *evt);
     PEAT_Num get_max_chain_num() { return max_chains; };
 
-    virtual TE_Event *insert(TE_Event *evt, PEAT_Bool isperm);
+    virtual TE_Event *insert(TE_Event *evt);
     // TE_Event *get_event(PEAT_UID uniq_id, PET_Event *owner, TE_Queue queue);
     virtual TE_Event *update_write(PEAT_Clock clk, PEAT_Bool write) = 0;
     virtual TE_Event *update_read(PEAT_Clock clk, PEAT_Bool write) = 0;
@@ -137,13 +137,13 @@ class SEQ_Timeline : public TE_Timeline
     void check_and_correct_write(PEAT_Clock clk);
     void check_and_correct_read(PEAT_Clock clk);
     void mark_reqs_orphan(TE_Event *evt);
-    TE_Event *insert_req_chunk(TE_Event *evt, PEAT_Clock last_start, PEAT_Bool write);
+    TE_Event *insert_req_chunk(TE_Event *evt, PEAT_Clock last_start);
     /*void clear_tmp_read_requests(PEAT_Clock valid_till) {
         for(std::map <PEAT_UID, TE_Event>::iterator evt_it = temp_read_requests.lower_bound(valid_till); evt_it != temp_read_requests.end();) {
             temp_read_requests.erase(evt_it);
         }
     }*/
-    virtual TE_Event *insert(TE_Event *evt, PEAT_Bool isperm);
+    virtual TE_Event *insert(TE_Event *evt);
     virtual void clear_cache(PEAT_Bool isread)
     {
         if (isread)
@@ -159,7 +159,7 @@ class PAR_Timeline : public TE_Timeline
     // PAR_Timeline(PEAT_LNum max_c = MAX_MEM_CHAINS) : TE_Timeline(max_buffers, PEAT_MEM_UNIT_LENGTH) {};
     virtual TE_Event *update_write(PEAT_Clock clk, PEAT_Bool write);
     virtual TE_Event *update_read(PEAT_Clock clk, PEAT_Bool write);
-    virtual TE_Event *insert(TE_Event *evt, PEAT_Bool isperm);
+    virtual TE_Event *insert(TE_Event *evt);
 };
 
 #if 0

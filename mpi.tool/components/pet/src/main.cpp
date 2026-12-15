@@ -321,7 +321,7 @@ int main(int argc, char **argv)
         {"progress-engine", required_argument, 0, 0},
         {"no-pe-split", required_argument, 0, 'p'},
         {"use-up", no_argument, &glob_param.use_up, 1},
-        {"matching-only", no_argument, &glob_param.matching_only, 1},
+        {"no-estimation", no_argument, &glob_param.no_estimation, 1},
         {"pcontrol", optional_argument, 0, 0},
         {"input", required_argument, 0, 'i'},
         {"transport-file", required_argument, 0, 't'},
@@ -350,6 +350,11 @@ int main(int argc, char **argv)
 
     if (parse_strings(argc, argv, glob_param, short_options, long_options))
         return 1;
+    if (!glob_param.no_estimation && glob_param.target_ppn > 0 && glob_param.target_numa_pp == 0) { // PTP::propagate() needs both to place the ranks
+        std::cerr << "Error: --target-ppn " << glob_param.target_ppn << " gives no NUMA processes per node; both are required.\n"
+                  << "Rerun with --target-ppn <PPN>:<NUMA PPN>, e.g. --target-ppn " << glob_param.target_ppn << ":" << glob_param.target_ppn << ".\n";
+        return 1;
+    }
     if (func_id_print) {
         if (0 == glob_param.comm_rank) {
             // func_id *func_id = new func_id(glob_param.verbose);

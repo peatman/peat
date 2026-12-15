@@ -69,7 +69,9 @@ static int __msl_record_requests(const int tid, const int level, const MPI_Reque
 #define mpi_internal_get_rank_from_comm_v(x, y) (y)
 
 // #define get_rank_from_req_mpi_internal(x,y) (y)
-#define is_empty(status) (status->MPI_TAG == MPI_ANY_TAG || status->MPI_SOURCE == MPI_ANY_SOURCE)
+/* The status of a null or inactive request: both fields set by MPI. Before a single-status wait/test the tag gets
+   ~MPI_ANY_TAG (never MPI_ANY_TAG), which MPI leaves for a completed send: its source and tag are undefined. */
+#define is_empty(status) (status->MPI_TAG == MPI_ANY_TAG && status->MPI_SOURCE == MPI_ANY_SOURCE)
 
 inline int is_all_empty(int inum, MPI_Status *status)
 {

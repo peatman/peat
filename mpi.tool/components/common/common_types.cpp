@@ -41,25 +41,25 @@ static const char *engines[]{
     "MPI Blocked", "MPI All", "Full"};
 void Global_Parameters::check()
 {
-    if (matching_only) {
+    if (no_estimation) {
         if (target_freq != 0) {
-            fprintf(stderr, "--matching-only is specified together with target frequency. Target frequency is ignored\n");
+            fprintf(stderr, "--no-estimation is specified together with target frequency. Target frequency is ignored\n");
             target_freq = 0;
         }
         if (target_ppn != 0) {
-            fprintf(stderr, "--matching-only is specified together with target PPN. Target PPN is ignored\n");
+            fprintf(stderr, "--no-estimation is specified together with target PPN. Target PPN is ignored\n");
             target_ppn = 0;
         }
         if (target_numa_pp != 0) {
-            fprintf(stderr, "--matching-only is specified together with target Numa PPN. Target Numa PPN is ignored\n");
+            fprintf(stderr, "--no-estimation is specified together with target Numa PPN. Target Numa PPN is ignored\n");
             target_numa_pp = 0;
         }
         if (user_regions_CPI_ratio != 1.0) {
-            fprintf(stderr, "--matching-only is specified together with User Regions Scale. User Regions Scale is ignored\n");
+            fprintf(stderr, "--no-estimation is specified together with User Regions Scale. User Regions Scale is ignored\n");
             user_regions_CPI_ratio = 1.0;
         }
         if (MPI_CPI_ratio != 1.0) {
-            fprintf(stderr, "--matching-only is specified together with MPI Regions Scale. MPI Regions Scale is ignored\n");
+            fprintf(stderr, "--no-estimation is specified together with MPI Regions Scale. MPI Regions Scale is ignored\n");
             MPI_CPI_ratio = 1.0;
         }
     }
@@ -103,8 +103,8 @@ void Global_Parameters::print()
     }
     printf("Target User Regions CPI Ratio: %lf\n", user_regions_CPI_ratio);
     printf("Target MPI CPI Ratio: %lf.\n", MPI_CPI_ratio);
-    if (matching_only) {
-        printf("Matching only mode.\n");
+    if (no_estimation) {
+        printf("No estimation mode.\n");
     }
     printf("\n\n");
 }

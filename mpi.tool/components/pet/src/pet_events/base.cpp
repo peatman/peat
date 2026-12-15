@@ -206,6 +206,29 @@ PEAT_Clock PET_Event::get_nested_finish() const
     return finish;
 }
 
+/* Any blocking call may run the schedules of outstanding collectives (MPIC_* records), not only collectives and
+   completions: their peers have to be bound before the call starts them (initiate_nested()). */
+PEAT_Bool PET_Event::bind_nested()
+{
+    PEAT_Bool bound = true;
+    for (size_t i = 0; i < nested_events.size(); i++) {
+        if (nested_events[i] && !nested_events[i]->is_bound() && !nested_events[i]->bind())
+            bound = false;
+    }
+    return bound;
+}
+
+PEAT_Rank PET_Event::read_suggestion()
+{
+    if (!is_bound())
+        return get_rank_read_suggestion();
+    for (size_t i = 0; i < nested_events.size(); i++) {
+        if (nested_events[i] && !nested_events[i]->is_bound())
+            return nested_events[i]->get_rank_read_suggestion();
+    }
+    return get_rank_read_suggestion();
+}
+
 PEAT_Bool PET_Event::initiate_nested()
 {
     if (nested_events.empty() || nested_index_being_estimated >= 0)
@@ -495,7 +518,7 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Repeated Estimation Attempt.\n");
         }
         estimation_started = true;
-        if (!get_core()->get_mo()) {
+        if (!get_core()->no_estimation()) {
             split_event();
             concatenate_event();
         }
@@ -514,6 +537,8 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
         put_transport_event_stat();
         if (get_completion_target()) {
             submit(event->start, EET_CHILD_COMPLETED, get_completion_target(), this, NULL);
+        } else if (!init_ids.empty() && parent_event) { // started by MPI_Start(all), which waits for all it started
+            submit(event->start, EET_NOTIFY, parent_event, this, NULL);
         }
         break;
     case EET_CHILD_COMPLETED:

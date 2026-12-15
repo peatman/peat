@@ -244,7 +244,7 @@ if ($properties=~/MSTATUSES/) {
         $event_status 
         " if ($properties=~/INDEX/); #append index into extra info
 
-        $if_ignore_status="if (status==MPI_STATUS_IGNORE) status=&local_status;";
+        $if_ignore_status="if (status==MPI_STATUS_IGNORE) status=&local_status; status->MPI_TAG=~MPI_ANY_TAG;";
         $declare_ignore_status="MPI_Status local_status;"
    } else {
         $event_status="

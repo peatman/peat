@@ -190,7 +190,7 @@ PEAT_Bool PET_OMPT_Event::estimate(Estimation_Event *event)
         }
         estimation_started = true;
         /*
-                if (!get_core()->get_mo()) {
+                if (!get_core()->no_estimation()) {
                     split_event();
                     concatenate_event();
                 }

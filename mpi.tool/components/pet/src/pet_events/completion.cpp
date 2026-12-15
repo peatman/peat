@@ -132,7 +132,7 @@ PEAT_Bool PET_Completion_Event::override_children()
 PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     Completion_Entry entry(input_request_num, addr);
-    if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC) && !get_core()->get_mo()) {
+    if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC) && !get_core()->no_estimation() && !has_nested()) { // one with records of its own is never merged
         PET_Event *chain_locker = get_core()->get_lock(rank, entry);
         if (chain_locker == NULL) {
             return NULL;
@@ -164,9 +164,9 @@ PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
     PET_Coll_Event::write_event(gz_MPI, gz_bind);
     return this;
 }
-PEAT_Bool PET_Completion_Event::bind()
+PEAT_Bool PET_Completion_Event::bind_own()
 {
-    return PET_Coll_Event::bind();
+    return PET_Coll_Event::bind_own();
 }
 PEAT_Bool PET_Completion_Event::is_assembled() const
 {
@@ -196,7 +196,8 @@ PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
     // the merged call waits for the live requests of the chain only: an inactive slot never had anything to complete
     std::vector<PEAT_Num> live; // chain slots
     for (PEAT_Num i = 0; i < chain->entry.size(); i++) {
-        if (!chain->entry[i].inactive)
+        const Extended_Request &slot = chain->entry[i];
+        if (!slot.inactive && (slot.taken_by == NULL || slot.taken_by == this)) // nor what an unmerged call of the loop completed
             live.push_back(i);
     }
     PEAT_Num size = live.size();
@@ -343,6 +344,8 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
     // }
     if (is_estimated() || finish_calculations || !estimation_started || discarded) // a discarded call only waits for its own EET_FUNC_END
         return true;
+    if (get_core()->no_estimation()) // no chains and no messages: the call ends with its records (PET_Coll_Event::estimate)
+        return true;
     PEAT_Bool is_estimation_finished = true;
     if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC) && !is_chained) {
         Completion_Entry entry(input_request_num, addr);
@@ -354,7 +357,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             PEAT_Bool is_completed = false;
             if (find_triggered_request(input_requests[i]))
                 is_completed = true;
-            get_core()->add_request_to_chain(rank, entry, i, input_requests[i], this, is_completed);
+            get_core()->add_request_to_chain(rank, entry, i, input_requests[i], this, is_completed, has_nested());
         }
         for (PEAT_Num i = 0; i < input_request_num; i++) {
             if (input_requests[i] == request_null || input_requests[i] == 0)
@@ -366,7 +369,11 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
     Completion_Entry entry(input_request_num, addr);
     if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC)) {
         assert(event);
-        if (get_core()->get_lock(rank, entry) != this) {
+        /* An idle call of a polling/waiting loop over the same requests is merged into the call completing them all
+           (on a faster fabric the loop ends earlier). A call that ran records of its own (progress of nonblocking or
+           persistent collectives) did work, not just waiting: it stays as it is, ends the merged part before it (the
+           discarded idle calls move it earlier) and models the requests it completed itself. */
+        if (get_core()->get_lock(rank, entry) != this && !has_nested()) {
             self_discard();
             submit(event_start, EET_FUNC_END, this, this, NULL);
             return true;
@@ -472,7 +479,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
                 if (event_parts.meat > MIN_COMPLETION_TIME) event_parts.meat = MIN_COMPLETION_TIME;
             }*/
             // event_parts.epilog = o_event_parts.epilog;
-            if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC) && chain) {
+            if (global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC) && chain && chain->get_locker() == this) {
                 // patch current event to WAIT(ALL)
                 patch_nd_event(chain);
                 // and remove chain
@@ -545,7 +552,7 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
         input_requests[i] = req;
 #if 0
 		if (req == get_core()->com_store->get_MPI_REQUEST_NULL()) continue;
-		if (!get_core()->get_mo()) { // no need to push blank events in matching only mode
+		if (!get_core()->no_estimation()) { // no need to push blank events in the no-estimation mode
 			if (func_id != MPID_REQUEST_RELEASE_ID) {
 				PET_Event* event = get_core()->find_event_by_request(rank, req);
 				if (event == NULL) event = find_event_by_request(req, host);
@@ -635,7 +642,8 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
             // func_id = MPI_WAIT_ID;// crutch !!!
             // assert( 0 );
         }
-        get_core()->remove_persistent_request(rank, input_requests.at(0));
+        if (func_id == MPI_REQUEST_FREE_ID) // a cancelled persistent request can still be started: only the free ends it
+            get_core()->remove_persistent_request(rank, input_requests.at(0));
     }
 
     if (func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID) { // OpenMPI's request-release equivalent

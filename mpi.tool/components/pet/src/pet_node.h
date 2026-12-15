@@ -71,7 +71,7 @@ class PET_Node
     }
     TE_Event *insert_te_event(TE_Event *evt)
     {
-        return abstract_transenvs[evt->tr_env.t_id]->insert(evt, true);
+        return abstract_transenvs[evt->tr_env.t_id]->insert(evt);
     }
     void collect_garbage();
     void create_transenvs(const PEAT_Transport *transports);

@@ -38,15 +38,14 @@ PEAT_Bool Estimation_Timeline::insert_event(Estimation_Event *event, PEAT_Bool i
     }
     event_mutex.lock();
     {
-        event->order_id = order_id;
+#pragma omp atomic capture
+        event->order_id = order_id++; // shared by the timelines of all nodes
         event->owner->increase_ee_events();
         event->submiter->increase_ee_events();
         if (fp_debug && !is_posted)
             event->print(fp_debug, "INSERTED: ");
         if (fp_debug && is_posted)
             event->print(fp_debug, "POSTED: ");
-#pragma omp atomic
-        order_id++;
         timeline[event->start].push_back(*event);
         set_changed();
     }
@@ -66,13 +65,12 @@ PEAT_Bool Estimation_Timeline::repeat_last_ee_entry(PET_Event *evt, PEAT_Bool lo
     }
     event_mutex.lock();
     {
-        event.order_id = order_id;
+#pragma omp atomic capture
+        event.order_id = order_id++; // shared by the timelines of all nodes
         event.owner->increase_ee_events();
         event.submiter->increase_ee_events();
         if (fp_debug && log_event)
             event.print(fp_debug, "INSERTED: ");
-#pragma omp atomic
-        order_id++;
         timeline[event.start].push_back(event);
         set_changed();
     }

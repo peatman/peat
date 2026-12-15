@@ -29,7 +29,7 @@ struct Coll_Storage {
     Coll_Storage() : size(0), comm(0), func_id(TMPI_FUNC_ID_NONE), assembled(false) {}
     std::map<PEAT_Rank, PEAT_Rank> expected_ranks;
     std::map<PEAT_Rank, PET_Coll_Event *> events;
-    std::map<PEAT_Rank, PEAT_Event_IDs> coll_uids; // id path of every member record
+    std::map<PEAT_Rank, PET_Bind_Key> coll_uids; // every member record, as bind files name it
     std::map<PEAT_Rank, PEAT_Bool> shutdown_ranks;
     PEAT_Num size; // known at the begining
     PEAT_MPI_Comm comm;
@@ -40,6 +40,7 @@ struct Coll_Storage {
     PEAT_Bool shutdown_rank(PEAT_Rank rank)
     {
         if (events.count(rank) == 1) {
+            events.at(rank)->in_coll_store = false;
             events.erase(rank);
             shutdown_ranks[rank] = true;
             return true;
