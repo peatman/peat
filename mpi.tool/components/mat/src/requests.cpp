@@ -469,7 +469,7 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
    started or destroyed it. Shared by the local and the remote (pmat) path, which must write the same records. */
 static int req_bind_tag(const Phase &phase, const Phase &bind)
 {
-    if (bind.func_id == MPI_REQUEST_FREE_ID || bind.func_id == MPI_CANCEL_ID) {
+    if (bind.func_id == MPI_REQUEST_FREE_ID) { // a cancelled request is still completed (or started again): not an end
         return PEAT_RT_Bind_Destroying;
     }
     // Open MPI's internal free ends a persistent request (see parse_cn); of other requests it is a completion
