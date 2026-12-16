@@ -469,6 +469,7 @@ static void t_mpi_get_view(const void *rec_in, int func_base, struct t_mpi_view 
         v->message = t_h64(rec.p2p_pr_pb.message);
         v->tag = rec.p2p_pr_pb.tag;
         v->transfer_bytes = rec.p2p_pr_pb.transfer_bytes;
+        v->partitions = rec.p2p_pr_pb.partitions;
 #ifdef _TRACTOR_EXTRA_FIELDS_
         if (p2p)
             v->bufs[v->num_bufs++] = &rec.p2p_pr_pb.buf;

@@ -322,6 +322,8 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         } else {
             event = new PET_TaR_Event(this);
         }
+    } else if (func_id == MPI_PREADY_ID || func_id == MPI_PREADY_RANGE_ID || func_id == MPI_PREADY_LIST_ID || func_id == MPI_PARRIVED_ID) {
+        event = new PET_Partition_Event(this); // local calls on a started partitioned request: no completion
     } else if ((func_id >= MPI_REQUEST_START && func_id < MPI_REQUEST_END) ||
                (func_id >= MPI_MISC_REQUEST_START && func_id < MPI_MISC_REQUEST_END) ||
                (func_id >= MPI_P2P_COLL_REQUEST_START && func_id < MPI_P2P_COLL_REQUEST_END)) {
@@ -523,6 +525,13 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
                 barrier->o_time.func.out = join;
                 if (barrier->o_time.mpi.out > join)
                     barrier->o_time.mpi.out = join;
+                barrier->t_time.func.out -= late; // the trace time of the record (o_time without the overhead) as well
+                if (barrier->t_time.mpi.out > barrier->t_time.func.out)
+                    barrier->t_time.mpi.out = barrier->t_time.func.out;
+                if (barrier->t_time.func.out < barrier->t_time.func.in)
+                    barrier->t_time.func.out = barrier->t_time.func.in;
+                if (barrier->t_time.mpi.out < barrier->t_time.mpi.in)
+                    barrier->t_time.mpi.out = barrier->t_time.mpi.in;
                 barrier->e_time.func.out -= late;
                 if (barrier->e_time.mpi.out > barrier->e_time.func.out)
                     barrier->e_time.mpi.out = barrier->e_time.func.out;
@@ -629,7 +638,11 @@ void PET_Core::update_active_event_chain(PEAT_Clock sub_t, PET_Event *event)
         return;
     }
     event->sub_t_applied = true;
-    if (event->parent_event || event->host_event)
+    move_following_events(sub_t, event);
+}
+void PET_Core::move_following_events(PEAT_Clock sub_t, PET_Event *event)
+{
+    if (event->driver_event || event->host_event)
         return; // child event...skip
 #ifndef _DEBUG
     if (sub_t == 0)

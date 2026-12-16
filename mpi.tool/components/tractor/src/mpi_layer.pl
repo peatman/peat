@@ -189,9 +189,31 @@ if ($properties=~/INPUT_REQUEST_SINGLE/) {
    $event_record_input_request="event->requests.input_request_num=1;";
    $event_rbuf="event->requests.requests.virt_addr=request;event->requests.requests.size=sizeof(MPI_Request);" if $print_extended_stuff;
    $event_record_input_request_addr="event->requests.request_addr=(PEAT_Addr)request;";
-   if ($properties =~/PEAT_PROP_REQUEST_DIRECT/) { # MPI_Request by value (MPI_Pready/MPI_Parrived): no address to record, keep the handle value
-       $event_rbuf="event->requests.requests.virt_addr=(void *)(intptr_t)request;event->requests.requests.size=sizeof(MPI_Request);" if $print_extended_stuff;
-       $event_record_input_request_addr="event->requests.request_addr=(PEAT_Addr)(intptr_t)request;";
+   if ($properties =~/PEAT_PROP_REQUEST_DIRECT/) { # MPI_Request by value (MPI_Pready/MPI_Parrived): there is no request address
+       $event_rbuf="event->requests.requests.virt_addr=NULL;event->requests.requests.size=0;" if $print_extended_stuff;
+       $event_record_input_request_addr="event->requests.request_addr=0;";
+   }
+   # partitioned calls on one request (MPI_Pready*, MPI_Parrived): the partitions they name, as a count and the first one
+   my $partitions_count;
+   my $partitions_first;
+   if ($c_prototype =~/\bpartition_low\b/) {
+       $partitions_count="partition_high-partition_low+1";
+       $partitions_first="partition_low";
+   } elsif ($c_prototype =~/\barray_of_partitions\b/) {
+       $partitions_count="length";
+       $partitions_first="length>0 ? array_of_partitions[0] : -1";
+   } elsif ($c_prototype =~/\bint partition\b/) {
+       $partitions_count="1";
+       $partitions_first="partition";
+   }
+   if (defined $partitions_count) {
+       $event_status="
+        {
+            long long TSC[2];
+            TSC[0]=$partitions_count;
+            TSC[1]=$partitions_first;
+            __msl_write_records(tid,level,TSC,2);
+        }";
    }
 }
 
@@ -395,9 +417,9 @@ $tag_peer="$tag_peer event->$basic_struct.peer=mpi_internal_get_rank_from_comm(c
 
 $pre_handle="event->$basic_struct.window=win;" if $properties=~/WINDOW/ && $properties=~/CLASS_OSC/;
 $pre_handle="event->$basic_struct.window=*win;" if $properties=~/PWINDOW/ && $properties=~/CLASS_OSC/;
-$pre_handle="event->$basic_struct.fh=fh;" if $properties=~/FILE_HANDLE/ && $properties=~/CLASS_FIO/;
-$pre_handle="event->$basic_struct.fh=*fh;" if $properties=~/FILE_POINTER_INPUT/ && $properties=~/CLASS_FIO/;
-$post_handle="event->$basic_struct.fh=*fh;" if $properties=~/FILE_POINTER_OUTPUT/ && $properties=~/CLASS_FIO/;
+$pre_handle="event->$basic_struct.fh=MPI_File_c2f(fh);" if $properties=~/FILE_HANDLE/ && $properties=~/CLASS_FIO/;
+$pre_handle="event->$basic_struct.fh=MPI_File_c2f(*fh);" if $properties=~/FILE_POINTER_INPUT/ && $properties=~/CLASS_FIO/;
+$post_handle="event->$basic_struct.fh=MPI_File_c2f(*fh);" if $properties=~/FILE_POINTER_OUTPUT/ && $properties=~/CLASS_FIO/;
 
 $offset="event->$basic_struct.offset=offset;" if $properties=~/OFFSET/ && $properties=~/CLASS_FIO/;
 $pre_event_message="event->$basic_struct.message=*message;" if $properties=~/MESSAGE/ && $properties=~/CLASS_P2P/;
@@ -412,7 +434,7 @@ $comm="event->$basic_struct.comm=mpi_internal_get_comm_handle_from_comm(comm);" 
 #$comm="event->$basic_struct.comm=last_coll_comm;" if $properties=~/COMM/ && $properties=~/MPI_INTERNAL/;
 $get_datasize="${mpi_internal}T_Type_size(type,&data_size);"if $properties=~/BYTES/;
 $transfer_bytes="event->$basic_struct.transfer_bytes=(count*data_size);"if $properties=~/BYTES/;
-$transfer_bytes="event->$basic_struct.transfer_bytes=((long long)partitions*(long long)count*data_size);" if $properties=~/BYTES/ && $properties=~/PARTITIONS/; 
+$transfer_bytes="event->$basic_struct.transfer_bytes=((long long)partitions*(long long)count*data_size); event->$basic_struct.partitions=partitions;" if $properties=~/BYTES/ && $properties=~/PARTITIONS/; 
 $transfer_bytes="event->$basic_struct.transfer_bytes=size;"if $properties=~/SIZE/;
 $event_buf="
         event->$basic_struct.buf.virt_addr=buf;
@@ -757,7 +779,7 @@ my $return="return rv;";
 my $Preturn="rv";
 my $prototype=$c_prototype;
 my $basic_struct="mpi_fio";
-my $event_handle="event->mpi_fio.fh=*fh;";
+my $event_handle="event->mpi_fio.fh=MPI_File_c2f(*fh);";
 my $event_buf;
 
 my $print_code=`cat pinc/create_alloc.code.inc`;

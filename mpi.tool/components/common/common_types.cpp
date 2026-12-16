@@ -39,6 +39,8 @@ static const char *protocol[]{
     "Reliable", "Unreliable"};
 static const char *engines[]{
     "MPI Blocked", "MPI All", "Full"};
+static const char *partitioned_modes[]{
+    "after the last ready partition", "per ready partitions", "at start"};
 void Global_Parameters::check()
 {
     if (no_estimation) {
@@ -85,6 +87,7 @@ void Global_Parameters::print()
         printf("Function Splitting Template File: %s.\n", functions_split_file.c_str());
     printf("Protocol: %s.\n", protocol[use_up]);
     printf("Parallel Progress Engine: %s.\n", engines[progress_engine]);
+    printf("Partitioned Transfers: %s.\n", partitioned_modes[partitioned_mode]);
     if (target_freq == 0) {
         printf("Target CPU Frequency: as input.\n");
     } else {

@@ -19,6 +19,9 @@
 #ifndef __STAT_H__
 #define __STAT_H__
 
+// Clip a thread end that comes after later ends of its thread instead of asserting (late OpenMP worker implicit_task end).
+#define PET_STAT_CLIP_LATE_THREAD_END
+
 #include <climits>
 #include <cstring>
 #include <iostream>

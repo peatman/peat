@@ -39,11 +39,14 @@ struct msl_mpi_event {
                 MPI_Request request; /* actual request or "0" if no request */
             };
             MPI_Comm comm;
+            union {
 #ifdef _MPI_MESSAGE_DEFINED_
-            MPI_Message message; /* actual message handle or "0" if missing */
+                MPI_Message message; /* actual message handle or "0" if missing */
 #else
-            int message; /* fake value */
+                int message; /* fake value */
 #endif
+                int partitions; /* a partitioned init (MPI_Psend_init/MPI_Precv_init), which has no message: its partitions */
+            };
 #ifdef _TRACTOR_EXTRA_FIELDS_
             addr_entry buf;
 #endif
@@ -103,11 +106,11 @@ struct msl_mpi_event {
 #endif
         } __attribute__((packed)) __attribute__((aligned(4))) one_sided_comm;
         /*          File IO     */
-        struct { // 8 + 8 + 4 + 4
+        struct { // 8 + 8 + 4 + 4 + 4 with MPICH's int handles
             PEAT_Message_Size transfer_bytes;
             MPI_Offset offset;
             MPI_Comm comm;
-            MPI_File fh;
+            MPI_Fint fh;         /* MPI_File_c2f of the file handle (an MPI_File is a pointer in ROMIO and Open MPI) */
             MPI_Request request; /* actual request or "0" if no request */
 #ifdef _TRACTOR_EXTRA_FIELDS_
             addr_entry buf;

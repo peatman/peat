@@ -271,8 +271,8 @@ void SEQ_Timeline::check_and_correct_read(PEAT_Clock clk)
 void SEQ_Timeline::mark_reqs_orphan(TE_Event *evt)
 {
     for (std::map<PEAT_UID, TE_Event>::iterator evt_it = read_requests.begin(); evt_it != read_requests.end(); ++evt_it) {
-        if (evt_it->second.parent_event == evt) {
-            evt_it->second.parent_event = NULL;
+        if (evt_it->second.driver_event == evt) {
+            evt_it->second.driver_event = NULL;
         }
     }
 }
@@ -283,7 +283,7 @@ TE_Event *SEQ_Timeline::insert_req_chunk(TE_Event *evt, PEAT_Clock last_start)
     tmp.convert_event(evt, last_start);
 #if 1
     TE_Event *inserted_chunk = TE_Timeline::insert(&tmp);
-    inserted_chunk->parent_event = evt;
+    inserted_chunk->driver_event = evt;
     return inserted_chunk;
 #else
     if (write) {

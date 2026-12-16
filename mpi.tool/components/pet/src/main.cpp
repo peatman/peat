@@ -112,6 +112,16 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
                 }
                 break;
             }
+            if (0 == strcasecmp(long_options[option_index].name, "partitioned-mode")) {
+                if (optarg) {
+                    extract(glob_param.partitioned_mode, optarg);
+                }
+                if (glob_param.partitioned_mode < 0 || glob_param.partitioned_mode >= PEAT_PARTITIONED_MAX) {
+                    fprintf(stderr, "--partitioned-mode: 0 (after the last ready partition), 1 (per ready partitions) or 2 (at start)\n");
+                    exit(1);
+                }
+                break;
+            }
 
             break;
         case 'i':
@@ -319,6 +329,7 @@ int main(int argc, char **argv)
         {"model-output", no_argument, &glob_param.model_output, 1},
         {"gather-transport-stat", no_argument, &glob_param.gather_transport_stat, 1},
         {"progress-engine", required_argument, 0, 0},
+        {"partitioned-mode", required_argument, 0, 0},
         {"no-pe-split", required_argument, 0, 'p'},
         {"use-up", no_argument, &glob_param.use_up, 1},
         {"no-estimation", no_argument, &glob_param.no_estimation, 1},

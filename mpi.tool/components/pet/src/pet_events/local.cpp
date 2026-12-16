@@ -64,3 +64,42 @@ PET_Event *PET_Local_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
     gz_MPI->printf(rank, "\n");
     return write_trace_line(gz_MPI);
 }
+
+PEAT_Bool PET_Partition_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
+{
+    PET_Local_Event::read_event(r_rank, mpi_string, trace_string, host, hdr);
+    // input requests (1), triggered requests, flag, request address, the request, then the partitions: count, first
+    extract(input_request_num, mpi_string.at(hdr.payload + 1));
+    extract(triggered_request_num, mpi_string.at(hdr.payload + 2));
+    extract(flag, mpi_string.at(hdr.payload + 3));
+    extract(addr, mpi_string.at(hdr.payload + 4), 16);
+    extract(request, mpi_string.at(hdr.payload + 5), 16);
+    if (mpi_string.size() > static_cast<size_t>(hdr.payload + 7)) {
+        extract(count, mpi_string.at(hdr.payload + 6));
+        extract(first, mpi_string.at(hdr.payload + 7));
+    }
+    return true;
+}
+
+PET_Event *PET_Partition_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
+{
+    write_function_head(gz_MPI);
+    gz_MPI->printf(rank, ":%lld:%lld:%d:%llx:%llx:%lld:%lld\n", (long long)input_request_num, (long long)triggered_request_num, flag,
+                   (unsigned long long)addr, (unsigned long long)request, (long long)count, (long long)first);
+    return write_trace_line(gz_MPI);
+}
+
+PEAT_Bool PET_Partition_Event::estimate(Estimation_Event *event)
+{
+    const PEAT_Bool begins = event->type == EET_FUNC_START;
+    PET_Event::estimate(event); // deletes the estimation event
+    if (begins && is_ready_call() && count > 0) { // the send started on the request: its partitions are ready from now on
+        PET_ToR_Event *send = get_core()->get_pet_rank(rank)->find_started_partitioned_send(request, ids[0]);
+        if (send == NULL) {
+            pet_warning(pet_core, this, "No started partitioned send for MPI_Pready*: partitions ignored.\n");
+        } else if (send->is_partitioned_send()) {
+            send->partitions_ready(count, e_time.mpi.in + event_parts.prolog);
+        }
+    }
+    return true;
+}

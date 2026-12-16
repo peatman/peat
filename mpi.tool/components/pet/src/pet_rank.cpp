@@ -145,3 +145,27 @@ PET_Event *PET_Rank::get_finish_omp_paralel_section(PET_Event *event) const
     }
     return NULL;
 }
+
+// the partitioned send started on request req last before the record before (by MPI_Start(all), driven by its start or
+// already taken over by its completion), NULL if none
+PET_ToR_Event *PET_Rank::find_started_partitioned_send(PEAT_MPI_Request req, PEAT_UID before)
+{
+    PET_ToR_Event *found = NULL;
+    for (PET_Thread *thread : threads) {
+        for (PET_Event *evt : thread->active_events) {
+            PET_Start_Event *start = dynamic_cast<PET_Start_Event *>(evt);
+            if (start == NULL)
+                continue;
+            for (const PET_Request &entry : start->started) {
+                if (!entry.adopted || entry.request != req)
+                    continue;
+                PET_ToR_Event *send = dynamic_cast<PET_ToR_Event *>(entry.event);
+                if (send == NULL || send->partitions == 0 || !send->check_tx() || send->start_ids.empty() || send->start_ids[0] >= before)
+                    continue;
+                if (found == NULL || send->start_ids[0] > found->start_ids[0])
+                    found = send;
+            }
+        }
+    }
+    return found;
+}

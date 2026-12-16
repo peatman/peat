@@ -477,9 +477,16 @@ struct Outputs {
 #define GLOBAL_SHORT_THRESHOLD_INTER 8
 #define CLK_PER_NETMOD_CALL 0.0000008
 #define CLK_PER_SHMEM_CALL 0.0000006
+/* pet --partitioned-mode: when the data of a partitioned send (MPI_Psend_init + MPI_Start) is transferred */
+enum PEAT_Partitioned_Mode {
+    PEAT_PARTITIONED_LAST = 0,  // one message, once every partition is marked ready (MPI_Pready*)
+    PEAT_PARTITIONED_READY = 1, // a message per MPI_Pready* call, with the partitions it marks
+    PEAT_PARTITIONED_START = 2, // one message at MPI_Start, as a persistent send (MPI_Send_init)
+    PEAT_PARTITIONED_MAX
+};
 struct Global_Parameters {
     Global_Parameters() : model_output(0), pcontrol_mode(0), pcontrol_mode_rank(-1),
-                          source_freq(0), target_freq(0), target_ppn(0), target_numa_pp(0), estimate_read(false), progress_engine(0), use_up(0), matching_only(0), no_estimation(0), check_trace(0), skip_processing(0), print_location(0),
+                          source_freq(0), target_freq(0), target_ppn(0), target_numa_pp(0), estimate_read(false), progress_engine(0), partitioned_mode(0), use_up(0), matching_only(0), no_estimation(0), check_trace(0), skip_processing(0), print_location(0),
                           nic_eager_threshold(GLOBAL_nic_EAGER_THRESHOLD), smp_eager_threshold(GLOBAL_SMP_EAGER_THRESHOLD),
                           HBM_enabled(false), MPI_CPI_ratio(1.0), user_regions_CPI_ratio(1.0),
                           ddr_bw_o(0.0), qpi_bw_o(0.0), nic_bw_o(0.0), ddr_bw_t(0.0), qpi_bw_t(0.0), nic_bw_t(0.0), ddr_pft(1.2), qpi_pft(1.5), nic_pft(1.5),
@@ -525,6 +532,7 @@ struct Global_Parameters {
     PEAT_Rank target_ppn, target_numa_pp;
     PEAT_Bool estimate_read;
     int progress_engine;
+    int partitioned_mode; // pet: when a partitioned send (MPI_Psend_init) transfers: PEAT_PARTITIONED_*
     int use_up;
     int matching_only; // mat: binding only, the timestamps are not read
     int no_estimation; // pet: the whole pipeline without the time model (pipeline debugging)

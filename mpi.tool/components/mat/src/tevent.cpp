@@ -109,6 +109,9 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
         if (tsc_time.func.out < tsc_time.mpi.out)
             tsc_time.func.out = tsc_time.mpi.out;
 #endif
+    } else { // binding only: the start and the end of the call (relative, mat makes them absolute), for the request handles
+        extract(tsc_u_time.func.in, line_trace.at(h), 10);
+        extract(tsc_u_time.func.out, line_trace.at(h + 3), 10);
     }
     if (func_id == MPI_PCONTROL_ID) {
         extract(PControl.ctl, line_mpi.at(b + 1));

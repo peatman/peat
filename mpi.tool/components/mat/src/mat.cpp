@@ -59,7 +59,13 @@ PEAT_Bool Mat::parse_single_event(const int rank)
     PEAT_MPI_Func_ID mpifunc = t_event.func_id;
     const bool nested_record = t_event.level > 0;
     PEAT_Clock mpi_time = 0, uc_time = 0, t_time = 0, occ_inc = 0;
-    if (!globals.matching_only) { // tsc_time is all sentinel (-1) when the timestamps are not read, so these are meaningless
+    if (globals.matching_only) { // only the start and end of the call are read (tsc_u_time): when request handles appear and go
+        if (!w.second_line) {
+            t_event.tsc_u_time.func.in += tsc_predictor.at(rank);
+            tsc_predictor[rank] = t_event.tsc_u_time.func.in;
+        }
+        t_event.tsc_u_time.func.out += t_event.tsc_u_time.func.in;
+    } else { // tsc_time is all sentinel (-1) when the timestamps are not read, so these are meaningless
         if (!w.second_line) {
             t_event.tsc_time.func.in += tsc_predictor.at(rank);
             tsc_predictor[rank] = t_event.tsc_time.func.in;

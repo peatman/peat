@@ -19,6 +19,8 @@
 #ifndef __PET_RANK_H__
 #define __PET_RANK_H__
 
+#include <mutex>
+#include <shared_mutex>
 #include "common_types.h"
 #include "pet_event.h"
 #include "pet_transport_event.h"
@@ -127,6 +129,7 @@ class PET_Rank
     PEAT_Bool orphans_processed;
     std::list<PET_Collective_Event *> nb_collectives; // outstanding nonblocking collectives (owners of foreign progress records)
     std::map<PEAT_Event_IDs, PET_Event *> events_by_ids; // every currently-live event of this rank, keyed by its full id path (any nesting depth)
+    PEAT_Mutex ids_mutex; // events_by_ids: changed by the rank's reader, searched by the threads of other nodes too (binding)
     /* per thread: the sync_regions being read whose end has not been passed yet, outermost first (PET_OMPT_NEST_IN_SYNC_REGION).
        The records of the thread that begin before the end of the last one are its nested records. */
     std::map<PEAT_Thread, std::vector<PET_OMPT_Event *>> open_sync_regions;
@@ -134,15 +137,21 @@ class PET_Rank
   public:
     void register_nb_collective(PET_Collective_Event *event) { nb_collectives.push_back(event); }
     void unregister_nb_collective(PET_Collective_Event *event) { nb_collectives.remove(event); }
-    void register_event_by_ids(PET_Event *event) { events_by_ids[event->ids] = event; }
+    void register_event_by_ids(PET_Event *event)
+    {
+        std::unique_lock<PEAT_Mutex> guard(ids_mutex);
+        events_by_ids[event->ids] = event;
+    }
     void unregister_event_by_ids(PET_Event *event)
     {
+        std::unique_lock<PEAT_Mutex> guard(ids_mutex);
         std::map<PEAT_Event_IDs, PET_Event *>::iterator it = events_by_ids.find(event->ids);
         if (it != events_by_ids.end() && it->second == event)
             events_by_ids.erase(it);
     }
     PET_Event *find_event_by_ids(const PEAT_Event_IDs &ids)
     {
+        std::shared_lock<PEAT_Mutex> guard(ids_mutex);
         std::map<PEAT_Event_IDs, PET_Event *>::iterator it = events_by_ids.find(ids);
         return it == events_by_ids.end() ? NULL : it->second;
     }
@@ -404,45 +413,33 @@ class PET_Rank
         };
         return NULL;
     }
+    // the partitioned send started on req last before the record before (driven by its start or taken over by its completion)
+    PET_ToR_Event *find_started_partitioned_send(PEAT_MPI_Request req, PEAT_UID before);
     PET_Event *find_event_by_request(PEAT_MPI_Request request)
     {
-#if 0
-		std::list <PET_Event*>::iterator event_it;
-		PEAT_Bool r = get_head_event(event_it);
-		//skip persistent event
-		while (r) {
-			PET_Event* event = *event_it;
-			PET_Event* evt = event->query_request(request);
-			if (evt) {
-				if (!evt->is_persistent_init()) {
-					return evt;
-				}
-			}
-			r = get_next_event(event_it);
-		};
-#else
+        return find_event_by_request(request, [](PET_Event *) { return true; });
+    }
+    // the newest operation on the request that accept() takes: a handle may be live in several threads at once (MPICH
+    // gives each thread its own request pool), the caller tells them apart
+    template <typename P> PET_Event *find_event_by_request(PEAT_MPI_Request request, P accept)
+    {
         std::list<PET_Event *>::reverse_iterator event_it;
         PEAT_Bool r = get_tail_event(event_it);
         // skip persistent event
         while (r) {
             PET_Event *event = *event_it;
             PET_Event *evt = event->query_request(request);
-            if (evt) {
-                if (!evt->is_persistent_init()) {
-                    return evt;
-                }
-            }
+            if (evt && !evt->is_persistent_init() && accept(evt))
+                return evt;
             r = get_prev_event(event_it);
         };
-#endif
         // colt records issued from progress inside a blocking call (e.g. MPI_Barrier) are not reachable through the
         // pairing list: scan every active call of the rank, query_request() descends into nested records
         for (std::vector<PET_Thread *>::reverse_iterator thread_it = threads.rbegin(); thread_it != threads.rend(); ++thread_it) {
             for (std::list<PET_Event *>::reverse_iterator evt_it = (*thread_it)->active_events.rbegin(); evt_it != (*thread_it)->active_events.rend(); ++evt_it) {
                 PET_Event *evt = (*evt_it)->query_request(request);
-                if (evt && !evt->is_persistent_init()) {
+                if (evt && !evt->is_persistent_init() && accept(evt))
                     return evt;
-                }
             }
         }
         return NULL;

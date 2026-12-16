@@ -312,7 +312,7 @@ PEAT_Bool PET_Core::handle_coll(PET_Collective_Event *event)
         if (collective->events.size() == collective->size) {
             collective->assembled = true;
         }
-        const PEAT_Bool released = collective->update_release(); // reads assembled and events: still under coll_mutex
+        const PEAT_Bool released = collective->assembled; // read under coll_mutex
 #ifdef PEAT_OMP
         coll_mutex.unlock();
 #endif
@@ -860,7 +860,7 @@ void PET_Core::dump_stall_state(FILE *fp)
                         const std::vector<PET_Event *> &kids = evt->child_iteration_list();
                         for (PEAT_Num k = 0; k < kids.size(); k++) {
                             if (kids[k])
-                                fprintf(fp, "      kid %s(%s) bound=%d ready=%d completion=%d\n", global_func_id.name_by_idx(kids[k]->func_id), kids[k]->ids_str().c_str(), (int)kids[k]->is_bound(), (int)kids[k]->ready_to_estimate(), (int)kids[k]->completion_received());
+                                fprintf(fp, "      kid %s(%s) bound=%d completion=%d\n", global_func_id.name_by_idx(kids[k]->func_id), kids[k]->ids_str().c_str(), (int)kids[k]->is_bound(), (int)kids[k]->completion_received());
                         }
                     }
                     shown++;

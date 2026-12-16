@@ -104,7 +104,7 @@ PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
     if (get_core()->get_coll(this, collective)) {
         std::map<PEAT_Rank, PET_Bind_Key>::iterator coll_it = collective->coll_uids.begin();
         if (coll_it->first == rank) { // only write collectives once (for 1st rank)
-            gz_bind->printf(rank, "%d:%s", PEAT_RT_Bind_Collective, global_func_id.name_by_idx(func_id));
+            gz_bind->printf(rank, "%d:%s", PEAT_RT_Bind_Collective, global_func_id.name_by_idx(bind_func_id()));
             for (; coll_it != collective->coll_uids.end(); ++coll_it) {
                 gz_bind->printf(rank, ":%d:%s", coll_it->first, peat_bind_ids_string(coll_it->second.ids, coll_it->second.init_ids).c_str());
             }
@@ -116,6 +116,13 @@ PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
     } else {
         pet_throw_error(pet_core, this, NULL, "Unknown collective.\n");
         // assert(0);
+    }
+    if (request > 0 && get_completion() != NULL) { // a nonblocking or started collective: the call completing it on this rank
+        gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
+                        global_func_id.name_by_idx(bind_func_id()),
+                        bind_ids_str().c_str(),
+                        global_func_id.name_by_idx(get_completion()->func_id),
+                        get_completion()->bind_ids_str().c_str());
     }
     return true;
 }
@@ -330,6 +337,8 @@ PEAT_Rank PET_Collective_Event::get_rank_read_suggestion()
 }
 PEAT_Bool PET_Collective_Event::is_bound() const
 {
+    if (is_subtree_bound())
+        return true;
     if (!ready_to_bind() || !is_assembled())
         return false;
     return PET_Event::is_bound();
@@ -362,8 +371,8 @@ PEAT_Bool PET_Collective_Event::can_be_destroyed()
 }
 PET_Collective_Event::~PET_Collective_Event()
 {
-    if (parent_event)
-        parent_event->notify_before_destroy(this);
+    if (driver_event)
+        driver_event->notify_before_destroy(this);
     for (PEAT_Num i = 0; i < progress_events.size(); i++) {
         progress_events[i]->progress_owner = NULL;
     }

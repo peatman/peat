@@ -221,10 +221,7 @@ PEAT_Bool PET_OMPT_Event::estimate(Estimation_Event *event)
             if (finish > e_time.func.out) {
 #ifdef PET_OMPT_NEST_IN_SYNC_REGION
                 // the region ends later than read: the later records of its thread were placed after the old end
-                const PEAT_Clock grow = finish - e_time.func.out;
-                e_time.mpi.out = e_time.func.out = finish;
-                if (host_event == NULL)
-                    get_core()->update_active_event_chain(-grow, this); // move_event() subtracts
+                grow_to(finish);
 #else
                 e_time.mpi.out = e_time.func.out = finish;
 #endif

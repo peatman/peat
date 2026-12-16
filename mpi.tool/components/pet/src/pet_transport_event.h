@@ -100,7 +100,15 @@ struct PET_Transport_Event : public PET_Time_Event {
         case UCP_REQUEST_TEST_ID:
             return PEAT_TT_BOTH;
         case FI_SEND_ID:
+        case FI_SENDMSG_ID:
+        case FI_INJECT_ID:
+        case FI_SENDDATA_ID:
+        case FI_INJECTDATA_ID:
         case FI_TSEND_ID:
+        case FI_TSENDMSG_ID:
+        case FI_TINJECT_ID:
+        case FI_TSENDDATA_ID:
+        case FI_TINJECTDATA_ID:
         case FI_RECV_ID:
         case FI_TRECV_ID:
         case FI_CQ_READ_ID:
@@ -131,9 +139,27 @@ struct PET_Transport_Event : public PET_Time_Event {
     }
     PEAT_Bool is_isend() const
     {
-        if (func_id == PSM2_MQ_ISEND_ID || func_id == PSM2_MQ_ISEND2_ID || func_id == IBV_POST_SEND_ID || func_id == PSM3_MQ_ISEND2_ID || func_id == UCP_TAG_SEND_NB_ID || func_id == UCP_TAG_SEND_NBR_ID || func_id == UCP_TAG_SEND_SYNC_NB_ID || func_id == FI_SEND_ID || func_id == FI_TSEND_ID)
+        if (func_id == PSM2_MQ_ISEND_ID || func_id == PSM2_MQ_ISEND2_ID || func_id == IBV_POST_SEND_ID || func_id == PSM3_MQ_ISEND2_ID || func_id == UCP_TAG_SEND_NB_ID || func_id == UCP_TAG_SEND_NBR_ID || func_id == UCP_TAG_SEND_SYNC_NB_ID || is_ofi_send())
             return true;
         return false;
+    }
+    PEAT_Bool is_ofi_send() const // a libfabric send: untagged or tagged, posted, injected or with remote CQ data
+    {
+        switch (func_id) {
+        case FI_SEND_ID:
+        case FI_SENDMSG_ID:
+        case FI_INJECT_ID:
+        case FI_SENDDATA_ID:
+        case FI_INJECTDATA_ID:
+        case FI_TSEND_ID:
+        case FI_TSENDMSG_ID:
+        case FI_TINJECT_ID:
+        case FI_TSENDDATA_ID:
+        case FI_TINJECTDATA_ID:
+            return true;
+        default:
+            return false;
+        }
     }
     PEAT_Bool is_irecv() const
     {

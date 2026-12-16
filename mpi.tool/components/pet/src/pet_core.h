@@ -325,7 +325,8 @@ class PET_Core
     PEAT_Bool new_coll(PET_Collective_Event *, const std::vector<PET_Bind_Key> *members);
     void leave_coll(std::list<Coll_Storage>::iterator collective, PEAT_Rank rank); // a written member leaves its collective's storage
 
-    void update_active_event_chain(PEAT_Clock sub_t, PET_Event *event);
+    void update_active_event_chain(PEAT_Clock sub_t, PET_Event *event); // once per event: the change of its length moves the events after it
+    void move_following_events(PEAT_Clock sub_t, PET_Event *event);     // the same move, also again (a call that grows later)
     void update_active_event_chain_t0(PEAT_Clock sub_t, PET_Event *event);
     void update_active_event_chain_tn0_out(PEAT_Clock sub_t, PET_Event *event);
     void update_active_event_chain_tn0_in(PEAT_Clock sub_t, PET_Event *event);
@@ -421,6 +422,7 @@ class PET_Core
     PEAT_Bool read_transport_events(PET_Event *event);
     PEAT_Bool update_time_predictor(PEAT_Clock &, PET_Time_Event *, PET_Event *);
     PEAT_Signed_Num get_pe_type() { return globals.progress_engine; }
+    int get_partitioned_mode() const { return globals.partitioned_mode; }
     PEAT_Bool get_up_status() { return globals.use_up != 0; }
     PEAT_Bool is_verbose() const { return globals.verbose != 0; }
     void no_more_events(PEAT_Bool);
@@ -461,6 +463,24 @@ class PET_Core
         }
     };
 
+    /* a point-to-point record binds itself and its peer, which may belong to another node's thread: the peer pointers
+       and ids are written under bind_mutex, each once (the binder checks first), the pointer last, read atomically */
+    struct Bind_Guard {
+        PET_Core *core;
+        Bind_Guard(PET_Core *c) : core(c)
+        {
+#ifdef PEAT_OMP
+            core->bind_mutex.lock();
+#endif
+        }
+        ~Bind_Guard()
+        {
+#ifdef PEAT_OMP
+            core->bind_mutex.unlock();
+#endif
+        }
+    };
+
   protected:
     std::vector<PET_Node> nodes; // events in ranks
     PET_Rank *find_pet_rank(PEAT_Node node, PEAT_Rank rank); // every rank is created in the constructor; an unknown one is fatal
@@ -469,6 +489,7 @@ class PET_Core
     PEAT_Mutex *read_mutexes;
     // PEAT_Mutex* match_mutexes;
     PEAT_Mutex coll_mutex;
+    PEAT_Mutex bind_mutex; // peer pointers of point-to-point records are written under it (Bind_Guard)
     String_Split *trace_line_MPIs;
     String_Split *trace_line_TRCs;
 #else

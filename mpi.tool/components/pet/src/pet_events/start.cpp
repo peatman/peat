@@ -320,7 +320,7 @@ void PET_Start_Event::concatenate_event()
                            o_event_parts.epilog - event_parts.epilog;
         sub_t_ae = sub_t;
         sub_t_ae_t += sub_t_ae;
-        if (parent_event == NULL && host_event == NULL) {
+        if (driver_event == NULL && host_event == NULL) {
             get_core()->update_active_event_chain(sub_t_ae, this);
         }
     }
@@ -409,20 +409,32 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                     evt->func_id = MPI_ISSEND_ID;
                     break;
                 case MPI_RECV_INIT_ID:
+                case MPI_PRECV_INIT_ID: // the receive completes with the whole buffer (MPI_Parrived only polls)
                     evt->func_id = MPI_IRECV_ID;
+                    break;
+                case MPI_PSEND_INIT_ID: // sends as --partitioned-mode says (PET_ToR_Event::is_partitioned_send)
+                    evt->func_id = MPI_ISEND_ID;
                     break;
                 default:
                     pet_throw_error(pet_core, this, NULL, "Wrong Function.\n");
                     // assert(0);
                     break;
                 }
-                evt->set_parent_event(this);
+                evt->set_driver_event(this);
                 // evt->event_parts=event_parts;
                 // evt->o_event_parts = o_event_parts;
                 evt->init_ids = evt_t->ids; // the persistent request's init: bind files name it (this start, its init)
                 evt->start_ids = ids;
+                evt->start_func_id = func_id;
                 evt->ids = ids;
                 evt->set_sub_index(i);
+                if (evt->check_tx()) { // its transfer is the next send of this call (collectives' sends are their records')
+                    evt->started_tx_index = 0;
+                    for_each_started([evt](PET_Event *other) {
+                        if (other->get_event_type() == PET_EVENT_TYPE_TOR && other->check_tx())
+                            evt->started_tx_index++;
+                    });
+                }
                 evt->thread_id = thread_id; // started on this call's thread, wherever its init ran
                 evt->assign_cache_pointers();
                 evt->is_written = true;
@@ -437,9 +449,10 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 evt->func_id = started_collective_func(evt_t->func_id);
                 if (evt->func_id == TMPI_FUNC_ID_NONE)
                     pet_throw_error(pet_core, this, NULL, "No nonblocking counterpart of a persistent collective.\n");
-                evt->set_parent_event(this);
+                evt->set_driver_event(this);
                 evt->init_ids = evt_t->ids; // the persistent request's init: bind files name it (this start, its init)
                 evt->start_ids = ids;
+                evt->start_func_id = func_id;
                 evt->ids = ids;
                 evt->set_sub_index(i);
                 evt->thread_id = thread_id; // started on this call's thread, wherever its init ran
@@ -477,7 +490,7 @@ PEAT_Bool PET_Start_Event::estimate(Estimation_Event *event)
             max_finish = evt->e_time.func.out;
         }
     });
-    if (has_nested() && !nested_all_estimated())
+    if (!nested_chain_done())
         return true;
     if (!finish_calculations) {
         // sub_t_ae = e_time.func.out - max_time.func.out;
@@ -602,11 +615,24 @@ PEAT_Bool PET_Start_Event::split_event()
     if (event_parts.duration() > 0)
         return true;
     PET_Local_Event::split_event();
+    // the transport calls of the started operations themselves: those inside a record of this call (a started
+    // collective's MPIC_* transfers) belong to that record
+    std::list<PET_Transport_Event> own_transport;
+    for (const PET_Transport_Event &te : transport_events) {
+        PEAT_Bool in_record = false;
+        for (PET_Event *record : flat_events)
+            if (te.ut_time.mpi.in >= record->ut_time.func.in && te.ut_time.mpi.in <= record->ut_time.func.out) {
+                in_record = true;
+                break;
+            }
+        if (!in_record)
+            own_transport.push_back(te);
+    }
     for (size_t i = 0; i < started.size(); i++) {
         if (!started[i].adopted)
             continue;
         PET_Event *evt = started[i].event;
-        evt->transport_events = transport_events;
+        evt->transport_events = own_transport;
         evt->uc_transport_events = uc_transport_events;
         evt->e_time = e_time;
         evt->t_time = t_time;

@@ -78,6 +78,7 @@ struct PET_Event : public PET_Time_Event {
     PET_Thread *pet_thread;
     PEAT_MPI_Func_ID func_id;
     PEAT_MPI_Func_ID parent_func_id;
+    PEAT_MPI_Func_ID start_func_id; // an operation started by MPI_Start(all): the start's function (its record, as bind files name it)
     PEAT_Event_IDs ids; // id path as written in the trace, padded to the rank's id columns (2 in the legacy format); ids[0] is the top-level id
     PEAT_Event_IDs start_ids; // an operation started by MPI_Start(all) (a copy of its init): the start's ids; ids are [start, index]
     PEAT_Event_IDs init_ids;  // such an operation: the ids of the MPI_*_init it was started from; empty for any other record
@@ -91,13 +92,14 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool is_initiated;
     event_pending_reason pending_reason;
     Event_Address_Info addrs;
-    PET_Event *parent_event;
+    PET_Event *driver_event; // the event that drives this copy of a persistent request, its Start, then its completion
     PET_Event *host_event; // the top-level MPI call a nested record belongs to (any event may host nested records)
     /* Nesting of colt (internal collective transfer) records. Every event may contain the colt records
        that ran inside it: for a top-level MPI call these are the records the tracer attached to it, for a
        colt record these are the records the MPI progress engine issued while that record was spinning it.
-       host_event is the top-level MPI call for all of them (collective peer matching needs it), container_event
-       is the direct parent. The tree comes from the trace (nested format), see PET_Core::get_event(). */
+       host_event is the top-level MPI call for all of them (it writes the whole tree and is told when they are done,
+       see get_completion_target()), container_event is the direct parent. The tree comes from the trace (nested
+       format), see PET_Core::get_event(). */
     PET_Event *container_event;
     std::vector<PET_Event *> nested_events;
     PEAT_Signed_Num nested_index_being_estimated;
@@ -129,17 +131,25 @@ struct PET_Event : public PET_Time_Event {
     PET_Node *get_node() const { return pet_node; }
     PET_Rank *get_rank() const { return pet_rank; }
     PET_Thread *get_thread() const { return pet_thread; }
-    void set_parent_event(PET_Event *p)
+    void set_driver_event(PET_Event *p)
     {
-        parent_event = p;
+        driver_event = p;
         parent_func_id = p->func_id;
     }
-    PET_Event *get_parent_event() { return (parent_event); }
+    PET_Event *get_driver_event() { return (driver_event); }
     void set_host_event(PET_Event *h) { host_event = h; }
     PET_Event *get_host_event() { return host_event; }
     /* nested records of a top-level call in trace (pre-order) order, filled while reading: iteration and output list */
     std::vector<PET_Event *> flat_events;
     PEAT_Bool force_write;        // set while the top-level call writes its nested records
+    PEAT_Bool subtree_bound;      // the record and all its nested records are bound (binding never comes undone): bind() is done
+    PEAT_Bool is_subtree_bound() const
+    {
+        PEAT_Bool bound;
+#pragma omp atomic read
+        bound = subtree_bound;
+        return bound;
+    }
     PEAT_UID sub_index() const { return ids.size() > 1 ? ids[1] : -1; } // index inside the top-level call (depth one)
     void set_sub_index(PEAT_UID index)                                    // synthetic records created by PET (persistent request starts)
     {
@@ -150,6 +160,7 @@ struct PET_Event : public PET_Time_Event {
     }
     std::string ids_str() const { return peat_ids_string(ids); }
     const PEAT_Event_IDs &bind_ids() const { return init_ids.empty() ? ids : start_ids; } // what bind files name this record by, with init_ids
+    PEAT_MPI_Func_ID bind_func_id() const { return init_ids.empty() ? func_id : start_func_id; } // and the function of that record
     PET_Bind_Key bind_key() const { return PET_Bind_Key(rank, bind_ids(), init_ids); }
     std::string bind_ids_str() const { return peat_bind_ids_string(bind_ids(), init_ids); }
     virtual PET_Event *find_started_event(const PEAT_Event_IDs & /*init*/) { return NULL; } // an MPI_Start(all): its operation started from init
@@ -157,7 +168,7 @@ struct PET_Event : public PET_Time_Event {
     {
         return flat_events.empty() ? nested_events : flat_events;
     }
-    PET_Event *get_prev_child_event(PET_Event *event);   // predecessor of a nested record of this call
+    PET_Event *get_prev_child_event(PET_Event *event);   // the previous record on the level of a nested record of this call, NULL for the first
     std::string header_str() const;                      // header of the trace-specific output line: ids, thread, children
     /* the trace-specific line of the record (header, timestamps, addresses), written after its function-specific line;
        annotation is appended to the trailing comment */
@@ -171,10 +182,14 @@ struct PET_Event : public PET_Time_Event {
     PET_Event *get_completion_target();                 // who receives EET_CHILD_COMPLETED: container if nested, host otherwise
     PEAT_Bool is_nested_child(const PET_Event *event) const;
     PEAT_Bool nested_all_estimated() const;
+    // the chain of nested records is through: every EET_CHILD_COMPLETED handled, the records moved accordingly
+    PEAT_Bool nested_chain_done() const { return nested_events.empty() || nested_index_being_estimated >= (PEAT_Signed_Num)nested_events.size(); }
     PEAT_Clock get_nested_finish() const;               // latest func.out over nested records, -1 until all of them are estimated
     PEAT_Bool initiate_nested();                        // start the chain of nested records (called on own EET_FUNC_START)
     PEAT_Bool handle_nested_completed(Estimation_Event *event); // true if event->submiter is one of nested records
     PEAT_Clock clamp_sub_t_to_nested(PEAT_Clock sub_t, PEAT_Clock f_out) const; // a container cannot end before its nested records
+    void fit_meat_to_nested(); // the same before concatenate_event(): meat grows so that the call ends no earlier than its records
+    void grow_to(PEAT_Clock finish); // after concatenate_event(): the call ends at finish, its length and the events after it follow
     PEAT_Clock move_nested_from(PET_Event *from, PEAT_Clock sub_t);
     PEAT_Num nested_count_total() const;                // number of records in the nested subtree (colt count for trace output)
     PEAT_Bool is_foreign_progress() const { return progress_owner != NULL; }
@@ -235,6 +250,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool set_estimated();
     PEAT_Bool clear_estimated();
     virtual PEAT_Bool can_be_destroyed();
+    PEAT_Bool nested_ee_pending() const; // a nested record, at any depth, is still named by an estimation event
 
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual void post_read_event(); // a compound call: clips partially overlapped records
@@ -243,8 +259,15 @@ struct PET_Event : public PET_Time_Event {
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind) = 0; // both lines of the record, then its nested records
     virtual PEAT_Bool bind() // the record and the records issued from progress inside it, which a blocking call may run
     {
+        if (is_subtree_bound())
+            return true;
         const PEAT_Bool nested = bind_nested(); // first: a collective is bound only once its records are (is_bound())
-        return bind_own() && nested;
+        const PEAT_Bool bound = bind_own() && nested;
+        if (bound) {
+#pragma omp atomic write
+            subtree_bound = true; // the threads of other nodes bind the members of a collective too
+        }
+        return bound;
     }
     virtual PEAT_Bool bind_own(); // the record itself; a compound call: its children are bound (bind() first)
     virtual PEAT_Bool bind_peers() { return true; } // binds the other members of a collective (PET_Collective_Event)
@@ -428,6 +451,25 @@ struct PET_Local_Event : public PET_Event {
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
 };
 
+/* MPI_Pready, MPI_Pready_range, MPI_Pready_list (partitions of a started partitioned send marked ready) and MPI_Parrived
+   (a poll of one partition of a started partitioned receive): local calls on one request. A MPI_Pready* call tells the
+   send started on its request, when it begins, how many partitions are ready (PET_ToR_Event::partitions_ready). */
+struct PET_Partition_Event : public PET_Local_Event {
+    PEAT_Num input_request_num, triggered_request_num;
+    int flag;
+    PEAT_Addr addr;
+    PEAT_MPI_Request request;
+    PEAT_Num count;           // partitions the call names
+    PEAT_Signed_Num first;    // the first of them, -1 if none
+
+  public:
+    PET_Partition_Event(PET_Core *p) : PET_Local_Event(p), input_request_num(0), triggered_request_num(0), flag(0), addr(0), request(0), count(0), first(-1) {}
+    virtual PEAT_Bool read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
+    virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
+    virtual PEAT_Bool estimate(Estimation_Event *event);
+    PEAT_Bool is_ready_call() const { return func_id == MPI_PREADY_ID || func_id == MPI_PREADY_RANGE_ID || func_id == MPI_PREADY_LIST_ID; }
+};
+
 struct PET_GPU_Event : public PET_Local_Event {
     std::vector<PEAT_ULNum> params;
     std::vector<PEAT_ULNum> out_params;
@@ -474,32 +516,40 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Rank peer_rank;
     PEAT_MPI_Request request;
     PEAT_MPI_Message message;
-    PEAT_Event_IDs peer_ids; // id path of the peer record (bind output)
-    PEAT_MPI_Func_ID peer_func_id, peer_completion_func_id;
-    PEAT_Event_IDs peer_completion_ids; // id path of the record completing the peer (bind output)
-    PEAT_Event_IDs peer_completion_init_ids; // and its init ids: the peer itself when nothing completes it may be a started operation
+    PEAT_Event_IDs peer_ids;      // bind ids of the peer record (bind output, as mat writes it: the send and the receive)
+    PEAT_Event_IDs peer_init_ids; // and its init ids, a peer started by MPI_Start(all)
+    PEAT_MPI_Func_ID peer_func_id;      // the peer's function (its protocol: is_rdv)
+    PEAT_MPI_Func_ID peer_bind_func_id; // the function of the record its bind ids name (bind output: MPI_Start(all) for a started peer)
     PET_Event *peer_event, *comp_event;
     PEAT_Bool block_override;
     PEAT_Bool rs_created;
     TE_Event rts, cts, tx_message, ack;
     TE_Event p_rts, p_cts, rx_message, p_ack;
     TE_Event fake_evt;
+    /* a partitioned operation (MPI_Psend_init/MPI_Precv_init and what MPI_Start(all) starts from them): its partitions,
+       0 for any other. A started partitioned send transfers as --partitioned-mode says (PEAT_PARTITIONED_*). */
+    PEAT_Num partitions;
+    PEAT_Num part_ready, part_sent; // a started partitioned send: partitions marked ready (MPI_Pready*), partitions sent
+    PEAT_LNum part_sent_bytes;
+    PEAT_Bool part_cts;             // and, a rendezvous one, the receiver's CTS has come
+    PEAT_Signed_Num started_tx_index; // a send started by MPI_Start(all): its place among the sends of that call, -1 otherwise
     std::list<PET_Event *> blanks;
     std::vector<PET_Probe_Event *> waiting_probes; // rendezvous probes that saw this receive's message: woken by its RTS
 
   public:
     PET_ToR_Event(PET_Core *p) : PET_Local_Event(p), comm(0), t_bytes(0), tag(-1), peer_rank(-1), request(0), message(0),
-                                 peer_func_id(TMPI_FUNC_ID_NONE), peer_completion_func_id(TMPI_FUNC_ID_NONE),
-                                 peer_event(NULL), comp_event(NULL), block_override(false), rs_created(false)
+                                 peer_func_id(TMPI_FUNC_ID_NONE), peer_bind_func_id(TMPI_FUNC_ID_NONE),
+                                 peer_event(NULL), comp_event(NULL), block_override(false), rs_created(false),
+                                 partitions(0), part_ready(0), part_sent(0), part_sent_bytes(0), part_cts(false), started_tx_index(-1)
     {
     }
     PET_ToR_Event(const PET_ToR_Event &s) : PET_Local_Event(s.pet_core), comm(s.comm), t_bytes(s.t_bytes), tag(s.tag), peer_rank(s.peer_rank), request(s.request), message(s.message),
-                                            peer_ids(s.peer_ids), peer_func_id(s.peer_func_id), peer_completion_func_id(s.peer_completion_func_id),
-                                            peer_completion_ids(s.peer_completion_ids), peer_completion_init_ids(s.peer_completion_init_ids),
+                                            peer_ids(s.peer_ids), peer_init_ids(s.peer_init_ids), peer_func_id(s.peer_func_id), peer_bind_func_id(s.peer_bind_func_id),
                                             peer_event(s.peer_event), comp_event(s.comp_event),
                                             block_override(s.block_override), rs_created(s.rs_created),
                                             rts(s.rts), cts(s.cts), tx_message(s.tx_message), ack(s.ack),
-                                            p_rts(s.p_rts), p_cts(s.p_cts), rx_message(s.rx_message), p_ack(s.p_ack)                                            
+                                            p_rts(s.p_rts), p_cts(s.p_cts), rx_message(s.rx_message), p_ack(s.p_ack),
+                                            partitions(s.partitions), part_ready(0), part_sent(0), part_sent_bytes(0), part_cts(false), started_tx_index(-1)
     {
         treat_as_local = s.treat_as_local;
         func_id = s.func_id;
@@ -508,8 +558,9 @@ struct PET_ToR_Event : public PET_Local_Event {
         rank = s.rank;
         node = s.node;
         thread_id = s.thread_id;
-        parent_event = s.parent_event;
+        driver_event = s.driver_event;
         host_event = s.host_event;
+        container_event = s.container_event;
         parallel_section_begin = s.parallel_section_begin;
         estimation_started = s.estimation_started;
         finish_calculations = s.finish_calculations;
@@ -554,6 +605,10 @@ struct PET_ToR_Event : public PET_Local_Event {
     }
 
     virtual PEAT_Bool on_update(TE_Event *te_event);
+    // a started partitioned send whose transfer waits for its partitions to be ready (not PEAT_PARTITIONED_START)
+    PEAT_Bool is_partitioned_send() const;
+    void partitions_ready(PEAT_Num count, PEAT_Clock clk); // MPI_Pready* on its request marked count partitions at clk
+    void place_partitions(PEAT_Clock clk_start);           // sends the ready partitions not sent yet, as the mode says
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_TOR; }
     virtual ~PET_ToR_Event();
     virtual void notify_before_destroy(PET_Event *event);
@@ -601,6 +656,8 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Bool place_message(PEAT_Clock clk_start);
     PEAT_Bool place_ack(PEAT_Clock clk_start);
     PET_Transport_Event *get_send_event(PEAT_UID index);
+    // the index of this call's own send among its transport sends: a started send's place among the sends of its start
+    PEAT_UID send_event_index() const { return started_tx_index >= 0 ? started_tx_index : (driver_event == NULL ? 0L : sub_index()); }
     PET_Transport_Event *get_recv_event(PEAT_UID index);
     virtual PEAT_Bool is_rdv(PEAT_DIRECTION direction) const;
     virtual PEAT_Bool is_smp(PEAT_DIRECTION direction) const;
@@ -612,13 +669,9 @@ struct PET_ToR_Event : public PET_Local_Event {
         blanks.push_back(evt);
         return true;
     };
-    PEAT_Bool is_non_block() const
+    PEAT_Bool is_non_block() const // a call without PEAT_PROP_NON_BLOCK blocks
     {
-        if ((global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK) || is_persistent_init()) && !block_override)
-            return true;
-        if (global_func_id.check_property(func_id, PEAT_PROP_BLOCK) || block_override)
-            return false;
-        return !guess_blocking();
+        return (global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK) || is_persistent_init()) && !block_override;
     }
     virtual void set_block(PEAT_Bool b) { block_override = b; }
     PEAT_Bool get_block(PEAT_Bool b) { return block_override; }
@@ -662,46 +715,50 @@ struct PET_ToR_Event : public PET_Local_Event {
         return PEAT_ERROR_INVALID_RX_PARAM; //(MPI_ANY_SOURCE)
     }
 
-    virtual PET_Event *get_completion() const
+    virtual PET_Event *get_completion() const // read by the threads of other nodes too (the peer binding to this one)
     {
-        return comp_event;
+        PET_Event *completion;
+#pragma omp atomic read
+        completion = comp_event;
+        return completion;
     }
     virtual PET_Event *get_peer_for_send() const
     {
         if (check_tx())
-            return peer_event;
+            return get_peer();
         return NULL;
     }
     virtual PET_Event *get_peer_for_recv() const
     {
         if (check_rx())
-            return peer_event;
+            return get_peer();
         return NULL;
     }
     virtual void set_peer_for_send(PET_ToR_Event *event)
     {
         if (check_tx()) {
-            peer_event = event;
             peer_ids = event->bind_ids();
-            peer_completion_func_id = event->get_completion() ? event->get_completion()->func_id : event->func_id;
-            peer_completion_ids = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
-            peer_completion_init_ids = event->get_completion() ? event->get_completion()->init_ids : event->init_ids;
+            peer_init_ids = event->init_ids;
             peer_func_id = event->func_id;
+            peer_bind_func_id = event->bind_func_id();
+            publish_peer(peer_event, event);
         }
     }
     virtual void set_peer_for_recv(PET_ToR_Event *event)
     {
         if (check_rx()) {
-            peer_event = event;
             peer_ids = event->bind_ids();
-            peer_completion_func_id = event->get_completion() ? event->get_completion()->func_id : event->func_id;
-            // not used actually but set anyway
-            peer_completion_ids = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
-            peer_completion_init_ids = event->get_completion() ? event->get_completion()->init_ids : event->init_ids;
+            peer_init_ids = event->init_ids;
             peer_func_id = event->func_id;
+            peer_bind_func_id = event->bind_func_id();
+            publish_peer(peer_event, event);
         }
     }
-    virtual void set_completion(PET_Event *event) { comp_event = event; }
+    virtual void set_completion(PET_Event *event)
+    {
+#pragma omp atomic write
+        comp_event = event;
+    }
 
     virtual PEAT_Bool bind_own();
     virtual PET_Event *query_request(PEAT_MPI_Request req)
@@ -745,7 +802,21 @@ struct PET_ToR_Event : public PET_Local_Event {
             return rx_message;
         return tx_message;
     }
-    PET_Event *get_peer() const { return peer_event; }
+    PET_Event *get_peer() const { return read_peer(peer_event); }
+    /* the peer pointers are written by the record's own thread only, but read by the threads of other nodes (a
+       collective's member checks the others are bound): written last, after the peer's ids, and read atomically */
+    static PET_Event *read_peer(PET_Event *const &field)
+    {
+        PET_Event *peer;
+#pragma omp atomic read
+        peer = field;
+        return peer;
+    }
+    static void publish_peer(PET_Event *&field, PET_Event *peer)
+    {
+#pragma omp atomic write
+        field = peer;
+    }
     virtual PEAT_Bool is_bound() const
     {
         if (treat_as_local)
@@ -755,7 +826,7 @@ struct PET_ToR_Event : public PET_Local_Event {
     virtual PET_Event *get_real_event(PET_Event *evt);
     virtual PEAT_Bool completion_received() const
     {
-        return (!(comp_event == NULL)) || request == 0 || is_persistent_init() || treat_as_local;
+        return get_completion() != NULL || request == 0 || is_persistent_init() || treat_as_local;
     }
     virtual PEAT_Rank get_rx_peer_rank() const { return peer_rank; } // destination of the receive side's control messages (CTS, ACK)
     virtual PEAT_Bool ready_to_bind() const
@@ -797,8 +868,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     PEAT_MPI_Tag tag_2;
     PEAT_Rank peer_rank_2;
     PEAT_Event_IDs peer_ids_2;
-    PEAT_Event_IDs peer_completion_ids_2;
-    PEAT_MPI_Func_ID peer_func_id_2, peer_completion_func_id_2;
+    PEAT_MPI_Func_ID peer_func_id_2;
     /* mat treats the two directions of one sendrecv as two independent P2P records, each bound to its own
        (possibly different) peer; ids is the first physical line's own id path (send side), ids_2 the second
        line's (recv side) - captured so a bind-store lookup can resolve each direction separately. */
@@ -811,31 +881,27 @@ struct PET_TaR_Event : public PET_ToR_Event {
 
   public:
     PET_TaR_Event(PET_Core *p) : PET_ToR_Event(p), process_second_line(false), t_bytes_2(-1), tag_2(-1), peer_rank_2(-1),
-                                 peer_func_id_2(TMPI_FUNC_ID_NONE), peer_completion_func_id_2(TMPI_FUNC_ID_NONE),
+                                 peer_func_id_2(TMPI_FUNC_ID_NONE),
                                  request_tx(0), completion_event(NULL)
     {
     }
     PET_TaR_Event(const PET_TaR_Event &s) : PET_ToR_Event(s.pet_core), process_second_line(s.process_second_line),
                                             t_bytes_2(s.t_bytes_2), tag_2(s.tag_2), peer_rank_2(s.peer_rank_2),
-                                            peer_ids_2(s.peer_ids_2),
-                                            peer_completion_ids_2(s.peer_completion_ids_2),
-                                            peer_func_id_2(s.peer_func_id_2), peer_completion_func_id_2(s.peer_completion_func_id_2),
+                                            peer_ids_2(s.peer_ids_2), peer_func_id_2(s.peer_func_id_2),
                                             request_tx(s.request_tx), completion_event(s.completion_event)
     {
     }
     PET_TaR_Event(const PET_ToR_Event &s) : PET_ToR_Event(s.pet_core), process_second_line(false),
                                             t_bytes_2(-1), tag_2(-1), peer_rank_2(-1),
-                                            peer_func_id_2(TMPI_FUNC_ID_NONE), peer_completion_func_id_2(TMPI_FUNC_ID_NONE),
+                                            peer_func_id_2(TMPI_FUNC_ID_NONE),
                                             request_tx(0), completion_event(NULL)
     {
         if (s.check_tx()) {
             peer_func_id_2 = s.peer_func_id;
-            peer_completion_func_id_2 = s.peer_completion_func_id;
             peer_ids_2 = s.peer_ids;
-            peer_completion_ids_2 = s.peer_completion_ids;
-            peer_func_id = TMPI_FUNC_ID_NONE;
-            peer_completion_func_id = TMPI_FUNC_ID_NONE;
+            peer_func_id = peer_bind_func_id = TMPI_FUNC_ID_NONE;
             peer_ids.clear();
+            peer_init_ids.clear();
         }
     }
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_TAR; }
@@ -900,39 +966,43 @@ struct PET_TaR_Event : public PET_ToR_Event {
     virtual PEAT_Bool is_smp(PEAT_DIRECTION direction) const;
     virtual PEAT_Bool bind_own();
     virtual PEAT_MPI_Request get_mpi_request() const { return request; }
-    virtual PET_Event *get_completion() const
+    virtual PET_Event *get_completion() const // read by the threads of other nodes too (the peer binding to this one)
     {
-        return completion_event;
+        PET_Event *completion;
+#pragma omp atomic read
+        completion = completion_event;
+        return completion;
     }
     virtual PEAT_Bool completion_received() const
     {
-        return completion_event != NULL || request == 0 || treat_as_local;
+        return get_completion() != NULL || request == 0 || treat_as_local;
     }
     virtual PET_Event *get_peer_for_send() const
     {
-        return peer_event;
+        return read_peer(peer_event);
     }
     virtual PET_Event *get_peer_for_recv() const
     {
-        return comp_event;
+        return read_peer(comp_event);
     }
-    virtual void set_completion(PET_Event *event) { completion_event = event; }
+    virtual void set_completion(PET_Event *event)
+    {
+#pragma omp atomic write
+        completion_event = event;
+    }
     virtual void set_peer_for_send(PET_ToR_Event *event)
     {
-        peer_event = event;
-        peer_completion_func_id = event->get_completion() ? event->get_completion()->func_id : event->func_id;
-        peer_completion_ids = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
-        peer_completion_init_ids = event->get_completion() ? event->get_completion()->init_ids : event->init_ids;
         peer_func_id = event->func_id;
+        peer_bind_func_id = event->bind_func_id();
         peer_ids = event->bind_ids();
+        peer_init_ids = event->init_ids;
+        publish_peer(peer_event, event);
     }
     virtual void set_peer_for_recv(PET_ToR_Event *event)
     {
-        comp_event = event;
-        peer_completion_func_id_2 = event->get_completion() ? event->get_completion()->func_id : event->func_id;
-        peer_completion_ids_2 = event->get_completion() ? event->get_completion()->bind_ids() : event->bind_ids();
         peer_func_id_2 = event->func_id;
         peer_ids_2 = event->bind_ids();
+        publish_peer(comp_event, event);
     }
     virtual PEAT_Bool is_bound() const
     {

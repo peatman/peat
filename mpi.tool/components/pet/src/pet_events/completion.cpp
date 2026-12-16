@@ -84,15 +84,15 @@ PEAT_Bool PET_Completion_Event::override_children()
                     event->set_block(true);
                     event->clear_estimated();
                     event->ut_time = ut_time;
-                    if (event->get_parent_event() == NULL) {
+                    if (event->get_driver_event() == NULL) {
                         if (event->get_host_event() == NULL) {
                             get_core()->remove_entry(event); // standalone mpi_i_xxx
                         }
                     } else {
-                        PET_Start_Event *start = static_cast<PET_Start_Event *>(event->get_parent_event());
+                        PET_Start_Event *start = static_cast<PET_Start_Event *>(event->get_driver_event());
                         start->remove_event(event);
                     }
-                    event->set_parent_event(this);
+                    event->set_driver_event(this);
                 } break;
                 default:
                     pet_throw_error(pet_core, this, NULL, "Unknown Function Type.\n");
@@ -530,7 +530,13 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
         req.index = index;
         if (input_requests.at(index) == get_core()->get_comm()->get_MPI_REQUEST_NULL() || input_requests.at(index)==0) // NULL or inactive request
             continue;
-        PET_Event *event = get_core()->find_event_by_request(rank, input_requests.at(index));
+        // the operation mat completes with this record, if mat bound it: another thread may hold the same handle
+        const PET_Bind_Store &bind_store = get_core()->get_bind_store();
+        const PET_Bind_Key own_key = bind_key();
+        PET_Event *event = get_core()->get_pet_rank(rank)->find_event_by_request(input_requests.at(index), [&bind_store, &own_key](PET_Event *evt) {
+            const PET_Bind_Key *completion = bind_store.find_completion(evt->bind_key());
+            return completion == NULL || (!(*completion < own_key) && !(own_key < *completion));
+        });
         if (event == NULL) {
             event = find_event_by_request(input_requests.at(index), host);
         }
@@ -588,6 +594,13 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
             event = get_core()->find_bound_event(*post_key);
         if (event) {
             event->set_completion(this);
+            // mat's binding names the operation: an entry the status above found by the handle is replaced, not doubled
+            for (size_t i = 0; i < started.size(); i++) {
+                if (started[i].request == input_requests.at(0)) {
+                    started.erase(started.begin() + i);
+                    break;
+                }
+            }
             PET_Request req;
             req.event = event;
             req.index = 0;

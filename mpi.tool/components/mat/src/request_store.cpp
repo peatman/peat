@@ -21,6 +21,7 @@
 #include "request_store.h"
 
 #include <assert.h>
+#include <iterator>
 #include <sstream>
 
 Request_Store::Request_Store(PTP *p,int /*v*/) 
@@ -30,35 +31,51 @@ Request_Store::Request_Store(PTP *p,int /*v*/)
     resize_queues(ptp->get_rank_num());
 }
 
+static PEAT_Bool type_matches(Request_Store_Record_Type stored, Request_Store_Record_Type type)
+{
+    return stored == type || (stored == REQUEST_TYPE_PERSISTENT && type == REQUEST_TYPE_ANY_PERSISTENT) ||
+           ((stored == REQUEST_TYPE_USER_P2P || stored == REQUEST_TYPE_USER_COLLECTIVE || stored == REQUEST_TYPE_USER_COMM ||
+             stored == REQUEST_TYPE_USER_FIO || stored == REQUEST_TYPE_USER_OSC) &&
+            type == REQUEST_TYPE_ANY_NOT_PERSISTENT);
+}
 PEAT_Bool Request_Store::find_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Request_Store_Record_Type type, MAT_Request_Store_Record* ret_it, const PEAT_Bool erase)
 {
-    if (!queues[rank].empty()) {
-        std::map<PEAT_MPI_Request, std::list<MAT_Request_Store_Record>>::iterator req_it = queues[rank].find(request);
-        if(req_it != queues[rank].end()) {
-            for(std::list<MAT_Request_Store_Record >::iterator event_it = req_it->second.begin(); event_it != req_it->second.end(); ++event_it) {
-                if(event_it->request_type == type ||
-                    (event_it->request_type == REQUEST_TYPE_PERSISTENT && type == REQUEST_TYPE_ANY_PERSISTENT) ||
-                    ((event_it->request_type == REQUEST_TYPE_USER_P2P || event_it->request_type == REQUEST_TYPE_USER_COLLECTIVE ||
-                        event_it->request_type == REQUEST_TYPE_USER_COMM || event_it->request_type == REQUEST_TYPE_USER_FIO ||
-                        event_it->request_type == REQUEST_TYPE_USER_OSC) &&
-                        type == REQUEST_TYPE_ANY_NOT_PERSISTENT)) {
-                    *ret_it = *event_it;
-                    if(erase) {
-                        req_it->second.erase(event_it);
-                    }
-                    return true;
-                }
-            }
+    if (queues[rank].empty())
+        return false;
+    std::map<PEAT_MPI_Request, std::list<MAT_Request_Store_Record>>::iterator req_it = queues[rank].find(request);
+    if (req_it == queues[rank].end())
+        return false;
+    for (std::list<MAT_Request_Store_Record>::iterator event_it = req_it->second.begin(); event_it != req_it->second.end(); ++event_it) {
+        if (type_matches(event_it->request_type, type)) {
+            *ret_it = *event_it;
+            if (erase)
+                req_it->second.erase(event_it);
+            return true;
         }
     }
     return false;
 }
+static PEAT_Clock created_at(const MAT_Request_Store_Record &rec)
+{
+    return rec.record ? rec.record->get_ph().tsc_u_time.func.out : -1;
+}
 PEAT_Bool Request_Store::add_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const MAT_Request_Store_Record* rec)
 {
-	queues[rank][request].push_back(*rec);
+    std::list<MAT_Request_Store_Record> &list = queues[rank][request];
+    const PEAT_Clock created = created_at(*rec);
+    std::list<MAT_Request_Store_Record>::iterator pos = list.end();
+    if (created >= 0) { // after the last one created no later; mostly the end
+        while (pos != list.begin()) {
+            std::list<MAT_Request_Store_Record>::iterator prev = std::prev(pos);
+            const PEAT_Clock prev_created = created_at(*prev);
+            if (prev_created < 0 || prev_created <= created)
+                break;
+            pos = prev;
+        }
+    }
+    list.insert(pos, *rec);
     return true;
 }
-
 PEAT_Bool Request_Store::remove_request(const PEAT_Rank rank, const PEAT_MPI_Request request, Request_Store_Record_Type type, MAT_Request_Store_Record* req_it)
 {
 	return find_request(rank, request, type, req_it, true);

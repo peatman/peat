@@ -2442,6 +2442,8 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                            mv().tag,                               // 8
                            mv().transfer_bytes                     // 9
                 );
+                if (func_base == MPI_PSEND_INIT_ID || func_base == MPI_PRECV_INIT_ID)
+                    t_gzprintf(fps_mpi, ":%d", mv().partitions); // 10: partitions
 
     #ifdef _T_PER_INTERVAL_STAT_WRITE_
                 int group = gt_func_stat.get_group(mv().transfer_bytes);
@@ -2571,6 +2573,21 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                         } else {
                             t_gzprintf(fps_mpi, ":%lld", (*cur_exts_array)[*ext_count].value);
                         }
+                    }
+                }
+                if (func_base == MPI_PREADY_ID || func_base == MPI_PREADY_RANGE_ID || func_base == MPI_PREADY_LIST_ID || func_base == MPI_PARRIVED_ID) {
+                    for (int j = 0; j < 2; j++, (*ext_count)++) { /* the partitions named: count, first */
+                        if (*ext_count >= *max_ext_count && *max_ext_count > 0) {
+                            if (use_realtime_dump) {
+                                update_extras_pointers(tid, level, max_ext_count, cur_exts_array);
+                            } else {
+                                *cur_exts = (*cur_exts)->next;
+                                *max_ext_count = ((*cur_exts)->next == NULL) ? *ext_index : onetimealloc;
+                                *cur_exts_array = (msl_extra_info *)(*cur_exts)->events_array;
+                            }
+                            *ext_count = 0;
+                        }
+                        t_gzprintf(fps_mpi, ":%lld", (*cur_exts_array)[*ext_count].value);
                     }
                 }
             }

@@ -65,15 +65,15 @@ PEAT_Bool PET_TaR_Event::write_bind(File_Storage_GZ *gz_bind)
     // the send part: its receiver is the send-side peer (peer_*), not the one this call receives from (peer_*_2)
     if (check_tx()) {
         gz_bind->printf(rank, "%d:%s:%d:%s:%s:%d:%s:%lld\n", PEAT_RT_Bind_Peer,
-                        global_func_id.name_by_idx(func_id),
+                        global_func_id.name_by_idx(bind_func_id()),
                         rank, bind_ids_str().c_str(),
-                        global_func_id.name_by_idx(peer_completion_func_id),
-                        peer_rank, peat_bind_ids_string(peer_completion_ids, peer_completion_init_ids).c_str(), t_bytes);
+                        global_func_id.name_by_idx(peer_bind_func_id),
+                        peer_rank, peat_bind_ids_string(peer_ids, peer_init_ids).c_str(), t_bytes);
         get_core()->messages_bound[rank]++;
     }
     if (request > 0 && get_completion() != NULL) { // MPI_Isendrecv*
         gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
-                        global_func_id.name_by_idx(func_id),
+                        global_func_id.name_by_idx(bind_func_id()),
                         bind_ids_str().c_str(),
                         global_func_id.name_by_idx(get_completion()->func_id),
                         get_completion()->bind_ids_str().c_str());
@@ -129,8 +129,11 @@ PEAT_Bool PET_TaR_Event::bind_own()
             PET_Event *peer_event = get_core()->find_bound_event(*peer_key);
             if (peer_event) {
                 recv_event = static_cast<PET_ToR_Event *>(peer_event);
-                set_peer_for_send(recv_event);
-                recv_event->set_peer_for_recv(this);
+                PET_Core::Bind_Guard guard(get_core()); // the peer may belong to another node's thread (PET_ToR_Event::bind_own)
+                if (get_peer_for_send() == NULL)
+                    set_peer_for_send(recv_event);
+                if (recv_event->get_peer_for_recv() == NULL)
+                    recv_event->set_peer_for_recv(this);
             }
         }
     }
@@ -141,8 +144,11 @@ PEAT_Bool PET_TaR_Event::bind_own()
             PET_Event *peer_event = get_core()->find_bound_event(*peer_key);
             if (peer_event) {
                 send_event = static_cast<PET_ToR_Event *>(peer_event);
-                set_peer_for_recv(send_event);
-                send_event->set_peer_for_send(this);
+                PET_Core::Bind_Guard guard(get_core()); // the peer may belong to another node's thread (PET_ToR_Event::bind_own)
+                if (get_peer_for_recv() == NULL)
+                    set_peer_for_recv(send_event);
+                if (send_event->get_peer_for_send() == NULL)
+                    send_event->set_peer_for_send(this);
             }
         }
     }
@@ -179,11 +185,12 @@ PEAT_Bool PET_TaR_Event::estimate(Estimation_Event *event)
     // }
     if (is_estimated() || finish_calculations)
         return true;
-    if (has_nested() && !nested_all_estimated())
+    if (!nested_chain_done())
         return true; // wait for the records issued from progress inside this call
     if (estimation_started && is_non_block()) {
         // MPI_Isendrecv*: the call only posts both directions (handle_event started the send); the transfers
         // are waited for by the record completing its request, which takes this one as its child
+        fit_meat_to_nested();
         concatenate_event();
         finish_calculations = true;
         submit(e_time.func.out, EET_FUNC_END, this, this, NULL);

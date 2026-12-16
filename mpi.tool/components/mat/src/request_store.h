@@ -61,6 +61,9 @@ private:
 public:
     Request_Store(PTP* p, int v);
     PEAT_Bool find_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Request_Store_Record_Type type, MAT_Request_Store_Record* ret_it, const PEAT_Bool erase);
+    /* the requests of a handle are kept in the order they were created: the end of the call creating them. The records
+       come in the order the calls started, but a handle exists from the end of its call (another thread may free and get
+       it again meanwhile); a completion takes the first one. A request with no time keeps the order of the records. */
     PEAT_Bool add_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const MAT_Request_Store_Record* rec);
     PEAT_Bool remove_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Request_Store_Record_Type type, MAT_Request_Store_Record* rec);
 #ifdef PEAT_MPI

@@ -36,8 +36,6 @@ struct Coll_Storage {
     PEAT_MPI_Func_ID func_id;
     PEAT_Bool assembled; // true is all events assembled
     const std::vector<PET_Bind_Key> *members; // mat's members of this collective call (Bind_Collective); NULL: matched by comm and order
-    PEAT_Bool query_release();
-    PEAT_Bool update_release();
     PEAT_Bool shutdown_rank(PEAT_Rank rank)
     {
         if (events.count(rank) == 1) {

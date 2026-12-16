@@ -117,10 +117,15 @@ void Stat::add_mpi_stat(const PEAT_MPI_Func_ID func, const PEAT_Thread thread, c
     // The events of one thread have to come in the order of their ends (nested records are not counted here). The threads of a
     // rank (OpenMP workers) are estimated independently, so the events of the rank as a whole do not: it ends with its latest event.
     std::map<PEAT_Thread, PEAT_Clock>::iterator last = thread_last_out.find(thread);
-    if (last != thread_last_out.end() && out < last->second) {
+    if (last == thread_last_out.end() || out >= last->second) {
+        thread_last_out[thread] = out;
+    } else {
+#ifndef PET_STAT_CLIP_LATE_THREAD_END
         assert(0); //supposedly it should be monotonic within a thread
+#endif
+        // An OpenMP worker may report its implicit_task end after the master's parallel_end; such an end is read late and
+        // comes here after later events of its thread. It is counted but does not move the thread's end back.
     }
-    thread_last_out[thread] = out;
     if (rank_end < out) {
         rank_end = out;
     }

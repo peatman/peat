@@ -61,6 +61,7 @@ struct t_mpi_view {
     long long message, window, fh;       /* message, window, file handles */
     long long transfer_bytes, offset, count, size;
     int peer, tag, root, ctl;
+    int partitions; /* a partitioned init: its partitions */
     int sr_bytes[2];
     int input_request_num, triggered_request_num, flag;
     void *request_addr;

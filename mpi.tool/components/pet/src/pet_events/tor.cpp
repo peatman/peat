@@ -107,6 +107,8 @@ PEAT_Bool PET_ToR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
     extract(message, mpi_string.at(hdr.payload + 4), 16);
     extract(tag, mpi_string.at(hdr.payload + 5));
     extract(t_bytes, mpi_string.at(hdr.payload + 6));
+    if ((func_id == MPI_PSEND_INIT_ID || func_id == MPI_PRECV_INIT_ID) && mpi_string.size() > static_cast<size_t>(hdr.payload + 7))
+        extract(partitions, mpi_string.at(hdr.payload + 7));
     if (global_func_id.check_property(func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
         get_core()->add_persistent_request(rank, request, new PET_ToR_Event(*this));
     }
@@ -116,10 +118,10 @@ PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
 {
     if (check_tx()) {
         gz_bind->printf(rank, "%d:%s:%d:%s:%s:%d:%s:%lld\n", PEAT_RT_Bind_Peer,
-                        global_func_id.name_by_idx(func_id),
+                        global_func_id.name_by_idx(bind_func_id()),
                         rank, bind_ids_str().c_str(),
-                        global_func_id.name_by_idx(peer_completion_func_id),
-                        peer_rank, peat_bind_ids_string(peer_completion_ids, peer_completion_init_ids).c_str(), t_bytes);
+                        global_func_id.name_by_idx(peer_bind_func_id),
+                        peer_rank, peat_bind_ids_string(peer_ids, peer_init_ids).c_str(), t_bytes);
         get_core()->messages_bound[rank]++;
 
     } /*else {
@@ -135,7 +137,7 @@ PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
     // if (global_func_id.check_property(func_id, PEAT_PROP_DATA_RX)) get_peer()->dst_written();
     if (request > 0 && get_completion() != NULL) { // check for orphanity
         gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
-                        global_func_id.name_by_idx(func_id),
+                        global_func_id.name_by_idx(bind_func_id()),
                         bind_ids_str().c_str(),
                         global_func_id.name_by_idx(get_completion()->func_id),
                         get_completion()->bind_ids_str().c_str());
@@ -149,8 +151,11 @@ PET_Event *PET_ToR_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *
     if (host_event && !host_event->force_write)
         return this;
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%llx:%llx:%d:%lld\n",
+    gz_MPI->printf(rank, ":%d:%d:%llx:%llx:%d:%lld",
                    comm, peer_rank, request, message, tag, t_bytes);
+    if (partitions > 0)
+        gz_MPI->printf(rank, ":%lld", (long long)partitions);
+    gz_MPI->printf(rank, "\n");
     char annotation[32];
     snprintf(annotation, sizeof(annotation), "(%lld)", (long long)t_bytes);
     write_trace_line(gz_MPI, annotation);
@@ -215,6 +220,42 @@ PEAT_Bool PET_ToR_Event::place_message(PEAT_Clock clk_start)
     }
     return false;
 }
+PEAT_Bool PET_ToR_Event::is_partitioned_send() const
+{
+    return partitions > 0 && !is_persistent_init() && check_tx() && get_core()->get_partitioned_mode() != PEAT_PARTITIONED_START;
+}
+void PET_ToR_Event::partitions_ready(PEAT_Num count, PEAT_Clock clk)
+{
+    part_ready = __min__(partitions, part_ready + count);
+    if (estimation_started)
+        submit(clk, EET_MSG_TX, this, this, NULL);
+}
+void PET_ToR_Event::place_partitions(PEAT_Clock clk_start)
+{
+    if (is_rdv(PEAT_DIRECTION_TX) && !part_cts)
+        return; // the receiver is not there yet: its CTS sends what is ready by then
+    const PEAT_Num parts = part_ready - part_sent;
+    if (parts <= 0)
+        return;
+    if (get_core()->get_partitioned_mode() == PEAT_PARTITIONED_LAST && part_ready < partitions)
+        return;
+    const PEAT_Bool last = part_sent + parts >= partitions;
+    TE_Event send_evt;
+    send_evt.dst = peer_rank;
+    send_evt.src = rank;
+    send_evt.size = last ? t_bytes - part_sent_bytes : t_bytes * parts / partitions;
+    send_evt.owner = this;
+    send_evt.type = TE_Event_Message_TX;
+    send_evt.last_part = last;
+    get_core()->assign_transport(send_evt, translate_func_id(), translate_parent_func_id());
+    send_evt.start = clk_start + send_evt.tr_env.pre_delay;
+    send_evt.is_blocking = guess_blocking();
+    const TE_Event placed = *(get_core()->insert_te_event(&send_evt));
+    if (last)
+        tx_message = placed; // the transfer is the last part's (get_message_start/finish); before it nothing is sent
+    part_sent += parts;
+    part_sent_bytes += send_evt.size;
+}
 PEAT_Bool PET_ToR_Event::place_ack(PEAT_Clock clk_start)
 {
     if (ack.start < 0) {
@@ -248,13 +289,18 @@ PEAT_Bool PET_ToR_Event::bind_own()
     if (!peer_event)
         return false; // the peer record hasn't been read yet; bind() is retried later as estimation progresses
     PET_ToR_Event *event = static_cast<PET_ToR_Event *>(peer_event);
+    PET_Core::Bind_Guard guard(get_core()); // the peer may belong to another node's thread, which may be binding it now
+    if (is_bound())
+        return true; // the peer bound this one meanwhile
     if (check_tx()) {
         set_peer_for_send(event);
-        event->set_peer_for_recv(this);
+        if (event->get_peer_for_recv() == NULL)
+            event->set_peer_for_recv(this);
     }
     if (check_rx()) {
         set_peer_for_recv(event);
-        event->set_peer_for_send(this);
+        if (event->get_peer_for_send() == NULL)
+            event->set_peer_for_send(this);
     }
     return true;
 }
@@ -301,7 +347,7 @@ PEAT_Bool PET_ToR_Event::estimate(Estimation_Event *event)
 
 PEAT_Bool PET_ToR_Event::estimate_blocked()
 {
-    if (has_nested() && !nested_all_estimated())
+    if (!nested_chain_done())
         return true; // wait for the records issued from progress inside this call
     if (check_tx()) {
         if (estimation_started) {
@@ -385,9 +431,10 @@ PEAT_Bool PET_ToR_Event::estimate_blocked()
 
 PEAT_Bool PET_ToR_Event::estimate_nonblocked()
 {
-    if (has_nested() && !nested_all_estimated())
+    if (!nested_chain_done())
         return true; // wait for the records issued from progress inside this call
     if (is_persistent_init() && estimation_started && !finish_calculations) {
+        fit_meat_to_nested();
         concatenate_event();
         submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
         finish_calculations = true;
@@ -416,11 +463,13 @@ PEAT_Bool PET_ToR_Event::estimate_nonblocked()
                 // NIC protocol assumes no waiting (delayed send)
                 //  sub_t_ae = 0; // all events here are CPU based event_parts.meat;
             }
+            fit_meat_to_nested();
             concatenate_event();
             finish_calculations = true;
             submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
             return true;
         } else {
+            fit_meat_to_nested();
             concatenate_event();
             finish_calculations = true;
             submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
@@ -454,6 +503,7 @@ PEAT_Bool PET_ToR_Event::estimate_nonblocked()
             if (sub_t > event_parts.meat)
                 sub_t = event_parts.meat;
             event_parts.adjust(0, sub_t, 0);
+            fit_meat_to_nested();
             concatenate_event();
         } else {
             // no actual message received during nonbliocking recv, OK
@@ -461,6 +511,7 @@ PEAT_Bool PET_ToR_Event::estimate_nonblocked()
             // sub_t_ae_t += sub_t_ae;
             // event_parts.adjust(0, sub_t_ae, 0);
             // event_parts.stat.wait = event_parts.meat;
+            fit_meat_to_nested();
             concatenate_event();
         }
         finish_calculations = true;
@@ -813,7 +864,13 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         } else {
             split_event();
             if (!is_persistent_init()) {
-                if (check_tx()) {
+                if (is_partitioned_send()) { // a rendezvous one asks for the CTS now, the data waits for its partitions
+                    if (is_rdv(PEAT_DIRECTION_TX)) {
+                        submit(__max__(e_time.mpi.in + event_parts.prolog, event->start), EET_RTS, this, this, NULL);
+                    } else if (part_ready > 0) { // marked ready before this call was estimated (other threads)
+                        submit(__max__(e_time.mpi.in + event_parts.prolog, event->start), EET_MSG_TX, this, this, NULL);
+                    }
+                } else if (check_tx()) {
                     PEAT_Clock appx = 0; // is_non_block() ? event_parts.meat : 0;
                     if (is_rdv(PEAT_DIRECTION_TX)) {
                         submit(__max__(e_time.mpi.in + event_parts.prolog + appx, event->start), EET_RTS, this, this, NULL);
@@ -849,8 +906,8 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             put_transport_event_stat();
         if (get_completion_target()) {
             submit(event->start, EET_CHILD_COMPLETED, get_completion_target(), this, NULL);
-        } else if (!init_ids.empty() && parent_event) { // started by MPI_Start(all), which waits for all it started
-            submit(event->start, EET_NOTIFY, parent_event, this, NULL);
+        } else if (!init_ids.empty() && driver_event) { // started by MPI_Start(all), which waits for all it started
+            submit(event->start, EET_NOTIFY, driver_event, this, NULL);
         }
         break;
     case EET_CHILD_COMPLETED:
@@ -870,7 +927,7 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Persistent requests inits handled other way.\n");
         }
         {
-            PET_Transport_Event *send = get_send_event(parent_event == NULL ? 0L : sub_index());
+            PET_Transport_Event *send = get_send_event(send_event_index());
             PEAT_Clock start = event->start;
             if (send && send->is_non_block()) {
                 PEAT_Clock d = send->ut_time.mpi.out - ut_time.mpi.in;
@@ -914,7 +971,7 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         {
             PEAT_Clock start = event->start;
 #if 0
-				PET_Transport_Event* send = get_send_event(parent_event == NULL ? 0 : sub_index());
+				PET_Transport_Event* send = get_send_event(send_event_index());
 				if ( send && send->is_non_block() ) {
 					PEAT_Clock d = send->ut_time.mpi.out - ut_time.mpi.in;
 					start = e_time.mpi.in + d;
@@ -940,6 +997,7 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Persistent requests inits handled other way.\n");
         }
         p_cts = event->info;
+        part_cts = true;
         {
             PEAT_Clock cts_finish = get_cts_finish(PEAT_DIRECTION_TX);
             PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, cts_finish), event->start);
@@ -955,8 +1013,13 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         if (is_persistent_init()) {
             pet_throw_error(pet_core, this, event, "Persistent requests inits handled other way.\n");
         }
-        {
-            PET_Transport_Event *send = get_send_event(parent_event == NULL ? 0L : sub_index());
+        if (is_partitioned_send()) {
+            place_partitions(event->start);
+            if ((!is_non_block() || pe_type > 0) && estimation_started && !finish_calculations) {
+                handle_progress_messages(event->start, false);
+            }
+        } else {
+            PET_Transport_Event *send = get_send_event(send_event_index());
             PEAT_Clock start = event->start;
 #if 1
             if (send && send->is_non_block()) {
@@ -1048,16 +1111,16 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
     if (host_event && event->type != EET_FUNC_END) {
         submit(event->start, EET_NOTIFY, host_event, this, NULL);
     }
-    if (parent_event && parent_event != host_event && parent_event != current_event) {
-        submit(event->start, EET_NOTIFY, parent_event, this, NULL);
-    } else if (parent_event && parent_event != host_event && parent_event == current_event && finish_calculations &&
+    if (driver_event && driver_event != host_event && driver_event != current_event) {
+        submit(event->start, EET_NOTIFY, driver_event, this, NULL);
+    } else if (driver_event && driver_event != host_event && driver_event == current_event && finish_calculations &&
                (event->type == EET_MSG_RECV || event->type == EET_ACK_RECV || event->type == EET_CTS_RECV || event->type == EET_RTS_RECV ||
                 (event->type == EET_NOTIFY && event->info.owner == this))) {
         // this call is over and its completion (MPI_Wait & co.) waits for it: an arrival delivered through someone
         // else's progress (the sender's progress ping came before this call started and went to the then-current
         // call) must still wake the completion up, or it never sees the transfer finish. So must the end of its own
         // sending, which the transport timeline reports to it alone (EET_NOTIFY carrying the transport event)
-        submit(event->start, EET_NOTIFY, parent_event, this, NULL);
+        submit(event->start, EET_NOTIFY, driver_event, this, NULL);
     }
     get_core()->delete_ee_entry(event);
 }
@@ -1139,7 +1202,8 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
     PET_ToR_Event *peer;
     switch (te_event->type) {
     case TE_Event_Message_TX:
-        tx_message = *te_event;
+        if (te_event->last_part) // a part of a partitioned send: the transfer is over with its last part
+            tx_message = *te_event;
         peer = (PET_ToR_Event *)get_peer_for_send();
         get_core()->repeat_last_ee_entry(this);
         submit(te_event->finish, EET_NOTIFY, this, this, te_event);
@@ -1153,6 +1217,8 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
         }
         break;
     case TE_Event_Message_RX:
+        if (!te_event->last_part) // the receive is complete with the last part of a partitioned send
+            break;
         rx_message = *te_event;
         get_core()->repeat_last_ee_entry(this);
         if (estimation_started) {
@@ -1245,8 +1311,8 @@ PEAT_Bool PET_ToR_Event::check_completion()
 }
 PET_ToR_Event::~PET_ToR_Event()
 {
-    if (parent_event)
-        parent_event->notify_before_destroy(this);
+    if (driver_event)
+        driver_event->notify_before_destroy(this);
     for (size_t i = 0; i < waiting_probes.size(); i++)
         waiting_probes[i]->recv_destroyed();
 }
@@ -1315,7 +1381,7 @@ PEAT_Bool PET_Probe_Event::estimate(Estimation_Event *event)
     handle_event(event); // start/end/nested like any blocking point-to-point call; neither direction sends anything
     if (is_estimated() || finish_calculations || !estimation_started)
         return true;
-    if (has_nested() && !nested_all_estimated())
+    if (!nested_chain_done())
         return true;
     if (probe_recv == NULL || probe_recv->p_rts.finish < 0)
         return true; // the RTS of the message isn't there yet: the receive wakes this probe when it arrives
@@ -1364,8 +1430,8 @@ PET_Event *PET_Probe_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
 
 void PET_ToR_Event::notify_before_destroy(PET_Event *event)
 {
-    if (parent_event == event) {
-        parent_event = NULL;
+    if (driver_event == event) {
+        driver_event = NULL;
     }
     PET_Event *completion = get_completion();
     if (completion == event) {
