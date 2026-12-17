@@ -80,6 +80,57 @@ PEAT_Bool Request_Store::remove_request(const PEAT_Rank rank, const PEAT_MPI_Req
 {
 	return find_request(rank, request, type, req_it, true);
 }
+static const char *request_type_name(Request_Store_Record_Type type)
+{
+    switch (type) {
+    case REQUEST_TYPE_USER_P2P:
+        return "point-to-point";
+    case REQUEST_TYPE_USER_COLLECTIVE:
+        return "collective";
+    case REQUEST_TYPE_USER_FIO:
+        return "file I/O";
+    case REQUEST_TYPE_USER_COMM:
+        return "communicator";
+    case REQUEST_TYPE_USER_OSC:
+        return "one-sided";
+    default:
+        return "other";
+    }
+}
+void Request_Store::check_never_completed() const
+{
+    struct Never_Completed {
+        PEAT_Num count;
+        PEAT_Event_IDs first_ids;
+        PEAT_Clock first_created;
+    };
+    for (size_t rank = 0; rank < queues.size(); rank++) {
+        std::map<std::pair<Request_Store_Record_Type, PEAT_MPI_Func_ID>, Never_Completed> by_func; // started persistent ones under their MPI_Start(all)
+        for (std::map<PEAT_MPI_Request, std::list<MAT_Request_Store_Record>>::const_iterator req_it = queues[rank].begin(); req_it != queues[rank].end(); ++req_it) {
+            for (std::list<MAT_Request_Store_Record>::const_iterator rec_it = req_it->second.begin(); rec_it != req_it->second.end(); ++rec_it) {
+                if (!type_matches(rec_it->request_type, REQUEST_TYPE_ANY_NOT_PERSISTENT) || !rec_it->record)
+                    continue;
+                const Phase &ph = rec_it->record->get_ph();
+                const PEAT_Clock created = created_at(*rec_it);
+                const std::pair<Request_Store_Record_Type, PEAT_MPI_Func_ID> key(rec_it->request_type, ph.func_id);
+                std::map<std::pair<Request_Store_Record_Type, PEAT_MPI_Func_ID>, Never_Completed>::iterator f = by_func.find(key);
+                if (f == by_func.end()) {
+                    Never_Completed first = {1, ph.ids, created};
+                    by_func[key] = first;
+                } else {
+                    f->second.count++;
+                    if (created < f->second.first_created) {
+                        f->second.first_ids = ph.ids;
+                        f->second.first_created = created;
+                    }
+                }
+            }
+        }
+        for (std::map<std::pair<Request_Store_Record_Type, PEAT_MPI_Func_ID>, Never_Completed>::const_iterator f = by_func.begin(); f != by_func.end(); ++f)
+            fprintf(stderr, "Warning: rank %zu: %lld %s requests of %s were never completed (no MPI_Test/Wait*, MPI_Request_free or MPI_Cancel of them in the trace), the first ids %s; pet cannot estimate such a trace\n",
+                    rank, (long long)f->second.count, request_type_name(f->first.first), global_func_id.name_by_idx(f->first.second), peat_ids_string(f->second.first_ids).c_str());
+    }
+}
 
 #ifdef PEAT_MPI
 PEAT_Bool Request_Store::find_thrown_away_request(PEAT_Num queue_type, PEAT_Rank rank, PEAT_MPI_Request request, PEAT_Bool erase)

@@ -491,7 +491,7 @@ struct Global_Parameters {
                           HBM_enabled(false), MPI_CPI_ratio(1.0), user_regions_CPI_ratio(1.0),
                           ddr_bw_o(0.0), qpi_bw_o(0.0), nic_bw_o(0.0), ddr_bw_t(0.0), qpi_bw_t(0.0), nic_bw_t(0.0), ddr_pft(1.2), qpi_pft(1.5), nic_pft(1.5),
                           clk_per_shmem_call(CLK_PER_SHMEM_CALL), clk_per_netmod_call(CLK_PER_NETMOD_CALL),
-                          short_to_med(64), med_to_long(2048), read_ahead_ratio(0.0), gather_transport_stat(0), onetime_pass_per_rank(-1), max_list_size(100), aggregate_funcs(true),
+                          short_to_med(64), med_to_long(2048), read_ahead_ratio(0.0), gather_transport_stat(0), onetime_pass_per_rank(-1), garbage_limit_per_rank(1000), max_list_size(100), aggregate_funcs(true),
 #ifdef PEAT_MPI
                           comm_compute(MPI_COMM_NULL), cycle_events(0),
 #endif
@@ -555,7 +555,11 @@ struct Global_Parameters {
     PET_Transport_Selector transport_selector;
     PET_Part_Receiver part_receiver;
     int gather_transport_stat;
-    PEAT_Num onetime_pass_per_rank;
+    PEAT_Signed_Num onetime_pass_per_rank;
+    /* pet: process_events() repeats its passes while they change something; written events are destroyed only after it
+       returns, and every pass walks the written ones still in the lists: it returns once more than this many written
+       events per rank wait to be destroyed (--garbage-limit) */
+    PEAT_Num garbage_limit_per_rank;
     size_t max_list_size;
     PEAT_Bool aggregate_funcs;
 #ifdef PEAT_MPI

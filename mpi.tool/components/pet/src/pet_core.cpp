@@ -47,7 +47,7 @@
 #define PCDELIM '|'
 #define SEC_OUTPUT(x) fixed << std::setprecision(0) << x << " ( " << std::setprecision(2) << x / freq << " sec)"
 
-PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), iteration_stalled(false), ranks_read_num(0), globals(glob), model_id(model_id_storage)
+PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), events_destroyed(0), garbage_limit(0), iteration_stalled(false), ranks_read_num(0), globals(glob), model_id(model_id_storage)
 {
     ptp = 0;
     user_region_file = 0;
@@ -127,6 +127,7 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
             PCCOUT << "Target PPN is set according to input trace\n";
         }
     }
+    garbage_limit = (PEAT_UID)glob.garbage_limit_per_rank * trace_comm_size;
     if (glob.onetime_pass_per_rank > 0) {
         event_processed_delta = glob.onetime_pass_per_rank * trace_comm_size;
     } else {
@@ -415,7 +416,7 @@ PEAT_Bool PET_Core::process_events()
                             if (event_it == (*thread_it)->active_events.end()) {
                                 if ((*thread_it)->thread_num == 0) { // emergency read events if current queue become processed
                                     if (!is_rank_read(rank_it->first)) {
-                                        PEAT_Num local_reads = 0;
+                                        PEAT_Signed_Num local_reads = 0;
                                         PET_Event *read_event = NULL;
 #ifdef PEAT_OMP
                                         read_mutexes[rank_it->first].lock(); // the threads of other nodes read it too (read_suggestion)
@@ -432,6 +433,7 @@ PEAT_Bool PET_Core::process_events()
 #endif
                                         if (local_reads > 0)
                                             goto continue_thread;
+                                        break; // a thread of another node read the rank to its end meanwhile: the next pass takes its records
                                     } else {
                                         break;
                                     }
@@ -456,6 +458,7 @@ PEAT_Bool PET_Core::process_events()
                                 continue;
                             (*thread_it)->start_event_it = (*thread_it)->cached_event_it = event_it;
                             // (*thread_it)->event_being_estimated = evt;
+                            PEAT_Rank rebind_tried_for_rank = -1; // bind() was tried once more after another thread read this rank to its end
                         handle_again:
                             handle_err = handle_event(evt);
                             if (handle_err == EVENT_NOT_BOUND) { //|| handle_err == EVENT_NOT_READY
@@ -464,7 +467,7 @@ PEAT_Bool PET_Core::process_events()
 #ifdef PEAT_OMP
                                     read_mutexes[r].lock(); // its own thread and the threads of other nodes read the rank
 #endif
-                                    PEAT_Num local_reads = 0;
+                                    PEAT_Signed_Num local_reads = 0;
                                     PEAT_MPI_Func_ID missing = evt->missing_event();
                                     PET_Event *read_event = NULL;
                                     do {
@@ -489,9 +492,12 @@ PEAT_Bool PET_Core::process_events()
                                                 }
                                                 break;
                                             };
-                                            { // a thread of another node may have read r to its end meanwhile and so bound this event
+                                            // a thread of another node may have read r to its end meanwhile: the records this event needs
+                                            // may be there now, but nothing has bound them yet - bind() once more (handle_event)
+                                            {
                                                 const PEAT_Rank r_now = evt->is_bound() ? -1 : evt->read_suggestion();
-                                                if (r_now < 0 || (r_now != r && !is_rank_read(r_now))) {
+                                                if (r_now < 0 || (r_now != r && !is_rank_read(r_now)) || rebind_tried_for_rank != r) {
+                                                    rebind_tried_for_rank = r;
 #ifdef PEAT_OMP
                                                     read_mutexes[r].unlock();
 #endif
@@ -554,7 +560,7 @@ PEAT_Bool PET_Core::process_events()
 									read_mutexes[rank_it->first].lock();
 #endif
 									PEAT_MPI_Func_ID missing = evt->missing_event();
-									PEAT_Num local_reads = 0;
+									PEAT_Signed_Num local_reads = 0;
 									do {
 										read_event = get_event(rank_it->first, trace_line_MPI, trace_line_TRC);
 										//assert(read_event);
@@ -677,7 +683,8 @@ PEAT_Bool PET_Core::process_events()
                     break;
             }
         }
-    } while (e_timeline_state_changed && previous_processed_events + event_processed_delta > event_processed);
+    } while (e_timeline_state_changed && previous_processed_events + event_processed_delta > event_processed &&
+             event_processed < events_destroyed + garbage_limit);
     // some event is not ready (nothing was estimated then), nothing is left to read and no timeline changed:
     // the next pass repeats this one exactly
     iteration_stalled = !enough_events && !e_timeline_state_changed && previous_processed_events == event_processed && is_all_read();
@@ -1032,14 +1039,14 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                 is_not_verified = !evt->guess_blocking();
             }
         }
-        stat.add_event_stat(Event_Set_Stat::tst_orig, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
+        stat.add_event_stat(Event_Set_Stat::tst_orig, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, 0, event->stat_counts_volume(), event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
                             event->o_event_parts.prolog, event->o_event_parts.meat, event->get_centre_code(Event_Set_Stat::tst_orig), event->o_event_parts.epilog,
                             event->o_event_parts.stat.wait, event->o_event_parts.stat.overlap, is_rndv, is_not_verified);
-        stat.add_event_stat(Event_Set_Stat::tst_trc, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
+        stat.add_event_stat(Event_Set_Stat::tst_trc, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, 0, event->stat_counts_volume(), event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
                             event->o_event_parts.prolog, event->o_event_parts.meat, event->get_centre_code(Event_Set_Stat::tst_trc), event->o_event_parts.epilog,
                             event->o_event_parts.stat.wait, event->o_event_parts.stat.overlap, is_rndv, is_not_verified);
         if (!no_estimation()) {
-            stat.add_event_stat(Event_Set_Stat::tst_post, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
+            stat.add_event_stat(Event_Set_Stat::tst_post, event->get_msg_transport_id(), event->rank, event->func_id, event->parent_func_id, 0, event->stat_counts_volume(), event->get_ranks_num(), event->get_real_tx_bytes(), event->get_real_rx_bytes(),
                                 event->event_parts.prolog, event->event_parts.stat.transport, event->get_centre_code(Event_Set_Stat::tst_post), event->event_parts.epilog,
                                 event->event_parts.stat.wait, event->event_parts.stat.overlap, is_rndv, is_not_verified);
         }
@@ -1048,8 +1055,12 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
             //		stat.add_ts_fs_event_stat(Event_Set_Stat::tst_post, event);
         }
 
+#ifdef PET_HOST_OWNS_PROGRESS
+        const PEAT_Clock foreign_orig = 0, foreign_trc = 0, foreign_post = 0;
+#else
         // time this call spent progressing other (nonblocking) collectives is not its own: subtract it here, credit the owners below
         PEAT_Clock foreign_orig = event->foreign_progress_time(0), foreign_trc = event->foreign_progress_time(1), foreign_post = event->foreign_progress_time(2);
+#endif
         stat.add_mpi_event_stat(Event_Set_Stat::tst_orig, event->rank, event->func_id, event->thread_id,
                                 event->o_time.func.in,
                                 event->o_time.func.out,
@@ -1071,6 +1082,9 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
         if (event->get_first_child_event() != event) {
             for (PET_Event *evt = event->get_first_child_event(); evt != event; evt = event->get_next_child_event()) {
                 PEAT_MPI_Func_ID stat_parent_func = event->parent_func_id;
+                // a nested record of the trace, or a part pet split the compound call into (no container): one level down
+                const PEAT_Num stat_level = __max__(evt->nesting_level(), (PEAT_Num)1);
+#ifndef PET_HOST_OWNS_PROGRESS
                 if (evt->is_foreign_progress()) { // owned by another collective: its statistics go there
                     stat_parent_func = evt->progress_owner->func_id;
                     if (evt->container_event == NULL || !evt->container_event->is_foreign_progress()) { // count a foreign subtree once
@@ -1080,6 +1094,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                             stat.add_progress_stat(Event_Set_Stat::tst_post, evt->rank, stat_parent_func, evt->e_time.func.duration());
                     }
                 }
+#endif
                 if (evt->check_real_tx()) {
                     stat.add_mpi_length_stat(Event_Set_Stat::tst_orig, evt->rank, evt->func_id, evt->get_real_tx_bytes(), evt->o_event_parts.meat);
                     stat.add_mpi_length_stat(Event_Set_Stat::tst_trc, evt->rank, evt->func_id, evt->get_real_tx_bytes(), evt->o_event_parts.meat);
@@ -1095,14 +1110,14 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                         is_not_verified = evt_x->guess_blocking();
                     }
                 }
-                stat.add_event_stat(Event_Set_Stat::tst_orig, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
+                stat.add_event_stat(Event_Set_Stat::tst_orig, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                     evt->o_event_parts.prolog, evt->o_event_parts.meat, evt->get_centre_code(Event_Set_Stat::tst_orig), evt->o_event_parts.epilog,
                                     evt->o_event_parts.stat.wait, evt->o_event_parts.stat.overlap, is_rndv, is_not_verified);
-                stat.add_event_stat(Event_Set_Stat::tst_trc, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
+                stat.add_event_stat(Event_Set_Stat::tst_trc, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                     evt->o_event_parts.prolog, evt->o_event_parts.meat, evt->get_centre_code(Event_Set_Stat::tst_trc), evt->o_event_parts.epilog,
                                     evt->o_event_parts.stat.wait, evt->o_event_parts.stat.overlap, is_rndv, is_not_verified);
                 if (!no_estimation()) {
-                    stat.add_event_stat(Event_Set_Stat::tst_post, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
+                    stat.add_event_stat(Event_Set_Stat::tst_post, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                         evt->event_parts.prolog, evt->event_parts.stat.transport, evt->get_centre_code(Event_Set_Stat::tst_post), evt->event_parts.epilog,
                                         evt->event_parts.stat.wait, evt->event_parts.stat.overlap, is_rndv, is_not_verified);
                 }
@@ -1493,61 +1508,63 @@ void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat
     profile_file.printf(0, "\n");
 
     SEPARATORGZ(profile_file_ptr, 0, separator_length);
-    PEAT_Message_Size total_send_length_sum = 0,
-                      total_recv_length_sum = 0;
-    PEAT_Num num_events_sum = 0;
-
-    for (std::map<PEAT_Rank, std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>>>::iterator MPI_Event_Stat_it = stat.get_func_stat(type).begin(); MPI_Event_Stat_it != stat.get_func_stat(type).end(); ++MPI_Event_Stat_it) {
-        PEAT_Clock cpu_sum = 0,
-                   transport_sum = 0,
-                   wait_sum = 0,
-                   overlap_sum = 0;
-        std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>> &mpi_event_stat = MPI_Event_Stat_it->second;
-        profile_file.printf(0, "%d:Rank %d\n", PEAT_RT_Remark, MPI_Event_Stat_it->first);
-        SEPARATORGZ(profile_file_ptr, 0, separator_length);
-        for (std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>>::const_iterator func_id_it = mpi_event_stat.begin(); func_id_it != mpi_event_stat.end(); ++func_id_it) {
-            std::ostringstream func_name;
-            func_name << global_func_id.name_by_idx(func_id_it->first.id) << "(" << func_id_it->first.id << ")" << global_func_id.name_by_idx(func_id_it->first.parent_id) << "(" << func_id_it->first.parent_id << ")";
-            for (std::map<PEAT_Message_Size, MPI_Event_Stat>::const_iterator msg_it = func_id_it->second.begin(); msg_it != func_id_it->second.end(); ++msg_it) {
-                const MPI_Event_Stat &event_stat = msg_it->second;
-                profile_file.printf(0, "%d", PEAT_RT_Event_Stat);
-                profile_file.printf(0, ":%-*s", name_len, func_name.str().c_str());
-                profile_file.printf(0, ":%*lld", len, msg_it->first);
-                profile_file.printf(0, ":%*lld", len, event_stat.num_events);
-                num_events_sum += event_stat.num_events;
-                profile_file.printf(0, ":%*lld/%*lld", len, event_stat.total_send_length, len, event_stat.total_recv_length);
-                total_send_length_sum += event_stat.total_send_length;
-                total_recv_length_sum += event_stat.total_recv_length;
-                profile_file.printf(0, ":%*lld", len, event_stat.cpu());
-                cpu_sum += event_stat.prolog + event_stat.epilog;
-                profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.cpu()) / max_ranks_app_len);
-                profile_file.printf(0, ":%*lld", len, event_stat.transport);
-                transport_sum += event_stat.transport;
-                profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.transport) / max_ranks_app_len);
-                profile_file.printf(0, ":%*lld", len, event_stat.wait);
-                wait_sum += event_stat.wait;
-                profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.wait) / max_ranks_app_len);
-                profile_file.printf(0, ":%*lld", len, event_stat.overlap);
-                overlap_sum += event_stat.overlap;
-                profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.overlap) / max_ranks_app_len);
-                profile_file.printf(0, "\n");
+    typedef std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>> level_stat_type;
+    typedef std::map<PEAT_Num, level_stat_type> rank_stat_type;
+    for (std::map<PEAT_Rank, rank_stat_type>::iterator rank_it = stat.get_func_stat(type).begin(); rank_it != stat.get_func_stat(type).end(); ++rank_it) {
+        for (rank_stat_type::iterator level_it = rank_it->second.begin(); level_it != rank_it->second.end(); ++level_it) {
+            // every level is summed on its own: the records of a level run inside the calls of the level above
+            PEAT_Message_Size total_send_length_sum = 0, total_recv_length_sum = 0;
+            PEAT_Num num_events_sum = 0;
+            PEAT_Clock cpu_sum = 0,
+                       transport_sum = 0,
+                       wait_sum = 0,
+                       overlap_sum = 0;
+            level_stat_type &mpi_event_stat = level_it->second;
+            profile_file.printf(0, "%d:Rank %d, nesting level %lld\n", PEAT_RT_Remark, rank_it->first, (long long)level_it->first);
+            SEPARATORGZ(profile_file_ptr, 0, separator_length);
+            for (level_stat_type::const_iterator func_id_it = mpi_event_stat.begin(); func_id_it != mpi_event_stat.end(); ++func_id_it) {
+                std::ostringstream func_name;
+                func_name << global_func_id.name_by_idx(func_id_it->first.id) << "(" << func_id_it->first.id << ")" << global_func_id.name_by_idx(func_id_it->first.parent_id) << "(" << func_id_it->first.parent_id << ")";
+                for (std::map<PEAT_Message_Size, MPI_Event_Stat>::const_iterator msg_it = func_id_it->second.begin(); msg_it != func_id_it->second.end(); ++msg_it) {
+                    const MPI_Event_Stat &event_stat = msg_it->second;
+                    profile_file.printf(0, "%d", PEAT_RT_Event_Stat);
+                    profile_file.printf(0, ":%-*s", name_len, func_name.str().c_str());
+                    profile_file.printf(0, ":%*lld", len, msg_it->first);
+                    profile_file.printf(0, ":%*lld", len, event_stat.num_events);
+                    num_events_sum += event_stat.num_events;
+                    profile_file.printf(0, ":%*lld/%*lld", len, event_stat.total_send_length, len, event_stat.total_recv_length);
+                    total_send_length_sum += event_stat.total_send_length;
+                    total_recv_length_sum += event_stat.total_recv_length;
+                    profile_file.printf(0, ":%*lld", len, event_stat.cpu());
+                    cpu_sum += event_stat.prolog + event_stat.epilog;
+                    profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.cpu()) / max_ranks_app_len);
+                    profile_file.printf(0, ":%*lld", len, event_stat.transport);
+                    transport_sum += event_stat.transport;
+                    profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.transport) / max_ranks_app_len);
+                    profile_file.printf(0, ":%*lld", len, event_stat.wait);
+                    wait_sum += event_stat.wait;
+                    profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.wait) / max_ranks_app_len);
+                    profile_file.printf(0, ":%*lld", len, event_stat.overlap);
+                    overlap_sum += event_stat.overlap;
+                    profile_file.printf(0, ":%*.3f", len1, 100 * PEAT_Ratio(event_stat.overlap) / max_ranks_app_len);
+                    profile_file.printf(0, "\n");
+                }
             }
+            SEPARATORGZ(profile_file_ptr, 0, separator_length);
+            profile_file.printf(0, "%d", PEAT_RT_Event_Stat_Total);
+            profile_file.printf(0, ":%*lld", name_len + 2 * len + 2, num_events_sum);
+            profile_file.printf(0, ":%*lld/%*lld", len, total_send_length_sum, len, total_recv_length_sum);
+            profile_file.printf(0, ":%*lld", len, cpu_sum);
+            profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(cpu_sum) / max_ranks_app_len);
+            profile_file.printf(0, ":%*lld", len, transport_sum);
+            profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(transport_sum) / max_ranks_app_len);
+            profile_file.printf(0, ":%*lld", len, wait_sum);
+            profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(wait_sum) / max_ranks_app_len);
+            profile_file.printf(0, ":%*lld", len, overlap_sum);
+            profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(overlap_sum) / max_ranks_app_len);
+            profile_file.printf(0, "\n");
+            SEPARATORGZ(profile_file_ptr, 0, separator_length);
         }
-        SEPARATORGZ(profile_file_ptr, 0, separator_length);
-        profile_file.printf(0, "%d", PEAT_RT_Event_Stat_Total);
-        profile_file.printf(0, ":%*lld", name_len + 2 * len + 2, num_events_sum);
-        profile_file.printf(0, ":%*lld/%*lld", len, total_send_length_sum, len, total_recv_length_sum);
-        profile_file.printf(0, ":%*lld", len, cpu_sum);
-        profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(cpu_sum) / max_ranks_app_len);
-        // profile_file.printf(0, ":%*lld", 4 * len + 3, active_sum);
-        profile_file.printf(0, ":%*lld", len, transport_sum);
-        profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(transport_sum) / max_ranks_app_len);
-        profile_file.printf(0, ":%*lld", len, wait_sum);
-        profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(wait_sum) / max_ranks_app_len);
-        profile_file.printf(0, ":%*lld", len, overlap_sum);
-        profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(overlap_sum) / max_ranks_app_len);
-        profile_file.printf(0, "\n");
-        SEPARATORGZ(profile_file_ptr, 0, separator_length);
     }
 }
 #if 0

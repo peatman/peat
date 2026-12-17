@@ -43,7 +43,10 @@ PET_Event::PET_Event(PET_Core *p) : PET_Time_Event(), pet_core(p), pet_node(NULL
                                     ids(1, -1), rank(-1), node(-1), thread_id(-1),
                                     is_user_code_applied(false), estimation_started(false), is_written(false), is_initiated(false),
                                     pending_reason(pr_event_not_estimated), addrs(p->model_id.num_addrs),
-                                    driver_event(NULL), host_event(NULL), container_event(NULL), nested_index_being_estimated(-1), progress_owner(NULL), 
+                                    driver_event(NULL), host_event(NULL), container_event(NULL), nested_index_being_estimated(-1),
+#ifndef PET_HOST_OWNS_PROGRESS
+                                    progress_owner(NULL),
+#endif
                                     parallel_section_begin(NULL), prev_event(NULL), next_event(NULL),
                                     sub_t_applied(false), sub_t_ae(0), sub_t_t(0), sub_t_ae_t(0), sub_t_t_t(0),
                                     uc_length(0), uco_length(0), finish_calculations(false), remaining_ee_events(0), treat_as_local(false), int_event_index(0), force_write(false), subtree_bound(false)
@@ -59,10 +62,12 @@ PET_Event::~PET_Event()
 {
     if (pet_rank) // cached pointer, set in assign_cache_pointers(): safe even during PET_Core teardown, unlike re-deriving via nodes[node].ranks[rank]
         pet_rank->unregister_event_by_ids(this);
+#ifndef PET_HOST_OWNS_PROGRESS
     if (progress_owner) {
         progress_owner->notify_before_destroy(this);
         progress_owner = NULL;
     }
+#endif
     while (!nested_events.empty()) { // nested records are owned by their container
         PET_Event *evt = nested_events.back();
         nested_events.pop_back();
@@ -270,6 +275,7 @@ PEAT_Clock PET_Event::move_nested_from(PET_Event *from, PEAT_Clock sub_t)
     return found ? sub_t : 0;
 }
 
+#ifndef PET_HOST_OWNS_PROGRESS
 PEAT_Clock PET_Event::foreign_progress_time(int which) const
 {
     PEAT_Clock total = 0;
@@ -285,6 +291,7 @@ PEAT_Clock PET_Event::foreign_progress_time(int which) const
     }
     return total;
 }
+#endif
 
 PEAT_Num PET_Event::nested_count_total() const
 {

@@ -103,10 +103,12 @@ struct PET_Event : public PET_Time_Event {
     PET_Event *container_event;
     std::vector<PET_Event *> nested_events;
     PEAT_Signed_Num nested_index_being_estimated;
+#ifndef PET_HOST_OWNS_PROGRESS
     /* Foreign progress: a colt record the progress engine issued on behalf of another, still outstanding
        nonblocking collective (matched by communicator and tag). It stays in its container for the timeline,
        but its owner accounts for it: completion time and statistics. NULL for the call's own records. */
     PET_Collective_Event *progress_owner;
+#endif
     PET_OMPT_Event *parallel_section_begin;
     PET_Event *prev_event; // caching purposes
     PET_Event *next_event; // caching purposes
@@ -168,6 +170,26 @@ struct PET_Event : public PET_Time_Event {
     {
         return flat_events.empty() ? nested_events : flat_events;
     }
+    /* statistics: does the volume of this record go to its own row. The bytes of a point-to-point operation completed by
+       a record of its own go to that completion (MPI_Wait*, MPI_Test*, ...), where the time waiting for them is; a Start
+       sums the bytes of the operations it starts, which their completions count. A nonblocking collective keeps its
+       volume: its completion has none. */
+    PEAT_Bool stat_counts_volume() const
+    {
+        const PET_Event_Type type = get_event_type();
+        if (type == PET_EVENT_TYPE_START)
+            return false;
+        if ((type == PET_EVENT_TYPE_TOR || type == PET_EVENT_TYPE_TAR) && get_completion() != NULL)
+            return false;
+        return true;
+    }
+    PEAT_Num nesting_level() const // 0: a top-level call, 1: a record nested in it, 2: a record nested in that one, ...
+    {
+        PEAT_Num level = 0;
+        for (const PET_Event *c = container_event; c != NULL; c = c->container_event)
+            level++;
+        return level;
+    }
     PET_Event *get_prev_child_event(PET_Event *event);   // the previous record on the level of a nested record of this call, NULL for the first
     std::string header_str() const;                      // header of the trace-specific output line: ids, thread, children
     /* the trace-specific line of the record (header, timestamps, addresses), written after its function-specific line;
@@ -192,8 +214,10 @@ struct PET_Event : public PET_Time_Event {
     void grow_to(PEAT_Clock finish); // after concatenate_event(): the call ends at finish, its length and the events after it follow
     PEAT_Clock move_nested_from(PET_Event *from, PEAT_Clock sub_t);
     PEAT_Num nested_count_total() const;                // number of records in the nested subtree (colt count for trace output)
+#ifndef PET_HOST_OWNS_PROGRESS
     PEAT_Bool is_foreign_progress() const { return progress_owner != NULL; }
     PEAT_Clock foreign_progress_time(int which) const;  // time of foreign progress records inside this one: 0 original, 1 traced, 2 estimated
+#endif
     void assign_parallel_section_begin(PET_OMPT_Event *r) { parallel_section_begin = r; };
     virtual PET_OMPT_Event *get_parallel_section_begin();
     virtual PET_OMPT_Event *get_parallel_section_end();
@@ -681,6 +705,35 @@ struct PET_ToR_Event : public PET_Local_Event {
     virtual PEAT_MPI_Comm get_comm() const { return comm; }
     virtual PEAT_Bool get_tx_paired() const { return peer_event != NULL; };
     virtual PEAT_Bool get_rx_paired() const { return peer_event != NULL; };
+    // a nonblocking receive is traced with the size of its buffer and maybe MPI_ANY_SOURCE/MPI_ANY_TAG: its completion's
+    // status gives the size received, the source (a rank of MPI_COMM_WORLD, translated by the tracer) and the tag
+    virtual void set_t_bytes(PEAT_LNum b)
+    {
+        if (check_rx() && b >= 0)
+            t_bytes = b;
+    }
+    virtual void set_recv_tag(PEAT_MPI_Tag t)
+    {
+        if (!check_rx() || t < 0)
+            return;
+        if (tag != t && tag >= 0) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "Tag Mismatch %d received %d rank %d,ids=%s\n", tag, t, rank, ids_str().c_str());
+            pet_throw_error(pet_core, this, NULL, buf);
+        }
+        tag = t;
+    }
+    virtual void set_src(PEAT_Rank r)
+    {
+        if (!check_rx() || r < 0)
+            return;
+        if (peer_rank != r && peer_rank >= 0) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "Rank Mismatch %d received %d rank %d,ids=%s\n", peer_rank, r, rank, ids_str().c_str());
+            pet_throw_error(pet_core, this, NULL, buf);
+        }
+        peer_rank = r;
+    }
 
     virtual PEAT_MPI_Tag get_send_tag() const
     {
@@ -961,6 +1014,11 @@ struct PET_TaR_Event : public PET_ToR_Event {
         }
         peer_rank_2 = r;
     }
+    virtual void set_t_bytes(PEAT_LNum b)
+    {
+        if (check_rx() && b >= 0)
+            t_bytes_2 = b;
+    }
 
     virtual PEAT_Bool is_rdv(PEAT_DIRECTION direction) const;
     virtual PEAT_Bool is_smp(PEAT_DIRECTION direction) const;
@@ -1059,7 +1117,9 @@ struct PET_Collective_Event : public PET_Local_Event { // a collective operation
     PET_Event *completion_event;
     std::map<PEAT_Rank, PEAT_Rank> ranks;
     PEAT_Bool block_override;
+#ifndef PET_HOST_OWNS_PROGRESS
     std::vector<PET_Event *> progress_events; // records issued for this (nonblocking) collective from inside other calls
+#endif
 
   public:
     PET_Collective_Event(PET_Core *p) : PET_Local_Event(p), comm(0), in_coll_store(false), root(-1), request(0), message(0), completion_event(NULL), block_override(false) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
@@ -1099,11 +1159,13 @@ struct PET_Collective_Event : public PET_Local_Event { // a collective operation
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_COLLECTIVE; }
     virtual PEAT_MPI_Request get_mpi_request() const { return request; }
     PEAT_Bool is_nonblocking_collective() const { return request != 0 && host_event == NULL && !is_persistent_init(); }
+#ifndef PET_HOST_OWNS_PROGRESS
     PEAT_Bool uses_tag(PEAT_MPI_Comm c, PEAT_MPI_Tag t) const; // does the schedule of this collective use this comm/tag
     void add_progress_event(PET_Event *event);
     virtual void notify_before_destroy(PET_Event *event);
     PEAT_Bool progress_events_estimated() const;
     PEAT_Clock get_records_finish() const; // latest transfer/record finish over own and progress records, -1 if unknown yet
+#endif
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual void post_read_event();
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
@@ -1377,7 +1439,20 @@ struct PET_OMPT_Event : public PET_Local_Event {
     ~PET_OMPT_Event();
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_OMPT; }
     virtual PEAT_Bool estimate(Estimation_Event *event);
-    void set_hold_for_child(PEAT_Bool hold) { hold_for_child = hold; }
+    /* hold_for_child and pair_event are written by the thread reading the rank, which may be a thread of another node
+       (read_suggestion), and read by the rank's own thread: written and read atomically */
+    void set_hold_for_child(PEAT_Bool hold)
+    {
+#pragma omp atomic write
+        hold_for_child = hold;
+    }
+    PEAT_Bool is_held_for_child() const
+    {
+        PEAT_Bool hold;
+#pragma omp atomic read
+        hold = hold_for_child;
+        return hold;
+    }
     PEAT_Bool can_nest_wait(const PET_OMPT_Event *wait) const; // wait: this barrier's sync_region_wait, see hold_for_child
 #ifdef PET_OMPT_NEST_IN_SYNC_REGION
     /* a record that may become a nested record of an open sync_region of its thread: not the records of the region
@@ -1394,7 +1469,18 @@ struct PET_OMPT_Event : public PET_Local_Event {
     virtual void insert();
     void insert(PEAT_Bool skip_nested); // special version for children
 
-    void assign_pair_event(PET_OMPT_Event *r) { pair_event = r; };
+    void assign_pair_event(PET_OMPT_Event *r)
+    {
+#pragma omp atomic write
+        pair_event = r;
+    }
+    PET_OMPT_Event *get_pair_event() const
+    {
+        PET_OMPT_Event *pair;
+#pragma omp atomic read
+        pair = pair_event;
+        return pair;
+    }
     void set_t0(PET_OMPT_Event *event) { t0 = event; }
     virtual PEAT_Bool is_estimated() const
     {
@@ -1428,7 +1514,7 @@ struct PET_OMPT_Event : public PET_Local_Event {
         if (func_id == OMPT_PARALLEL_END_ID)
             return this;
         if (func_id == OMPT_PARALLEL_BEGIN_ID)
-            return pair_event;
+            return get_pair_event();
         return PET_Event::get_parallel_section_end();
     }
     virtual PET_Event *get_prev_event(PEAT_Bool hint);
@@ -1436,7 +1522,7 @@ struct PET_OMPT_Event : public PET_Local_Event {
     virtual PEAT_Bool bind() // the records inside a parallel region or sync_region are bound on their own
     {
 #ifdef PET_OMPT_NEST_IN_SYNC_REGION
-        if (hold_for_child)
+        if (is_held_for_child())
             return false; // an open sync_region: records of its thread inside it may still be unread (get_rank_read_suggestion)
 #endif
         if (func_id == OMPT_PARALLEL_BEGIN_ID && get_parallel_section_end() == NULL)
@@ -1445,7 +1531,7 @@ struct PET_OMPT_Event : public PET_Local_Event {
     };
     virtual PEAT_Bool ready_to_estimate()
     {
-        if (hold_for_child)
+        if (is_held_for_child())
             return false; // its wait may still be unread (hold_for_child)
         if (func_id == OMPT_PARALLEL_BEGIN_ID && thread_id > 0 && t0)
             return t0->ready_to_estimate();
@@ -1465,17 +1551,17 @@ struct PET_OMPT_Event : public PET_Local_Event {
     virtual PEAT_Bool initiate();
     virtual PEAT_Rank get_rank_read_suggestion()
     {
-        if (func_id == OMPT_PARALLEL_BEGIN_ID && pair_event == NULL)
+        if (func_id == OMPT_PARALLEL_BEGIN_ID && get_pair_event() == NULL)
             return rank;
 #ifdef PET_OMPT_NEST_IN_SYNC_REGION
-        if (hold_for_child)
+        if (is_held_for_child())
             return rank; // read on until the next record of this thread after the end of the region (or the end of the trace)
 #endif
         return -1;
     }
     virtual PEAT_MPI_Func_ID missing_event()
     {
-        if (func_id == OMPT_PARALLEL_BEGIN_ID && pair_event == NULL)
+        if (func_id == OMPT_PARALLEL_BEGIN_ID && get_pair_event() == NULL)
             return OMPT_PARALLEL_END_ID;
         return TMPI_FUNC_ID_NONE;
     }

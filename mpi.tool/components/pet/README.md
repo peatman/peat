@@ -56,6 +56,9 @@ Options list:
 --eager-thresholds=(-e) <smp_eager_threshold,netmod_eager_threshold>
 --target-cpu-freq=freq specifies target CPU frequency,
 --target-ppn=<ppn,numa_pp> specifies target Processes Per Node and Processes Per NUMA Node
+--garbage-limit=<N> destroy the written events once more than N per rank wait for it (default 1000): a pass of the
+  estimation walks the written events still kept, so on large traces a high limit slows it down, a low one makes it
+  destroy them more often
 
 
 

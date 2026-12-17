@@ -49,8 +49,7 @@ P2PAL::P2PAL(File_Storage_GZ *f, int s, int pos,
 #ifdef PEAT_MPI
                                                             , active_deliveries(ad), mat_compute_comm(mat_cc), whole_ranks(wR), my_ranks(mRs), my_rank(m_r)
 #endif
-                                                            //, adaptive_blocking_threshold(INITIAL_ABF)
-
+ 
 {
     q_name_s[qt_send] = "Send";
     q_name_s[qt_recv] = "Recv";
@@ -856,9 +855,7 @@ void P2PAL::process_unbound_events(PEAT_Rank /*my_rank*/)
                     bind_pair(event_it, matching_rec_it);
                     event_it = next;
                 } else {
-                    peat_warning("Unpaired Event Found\n");
-                    print_func_err(**event_it);
-                    ++event_it;
+                    ++event_it; // reported by report_unpaired() (--check-trace)
                 }
             }
         }
@@ -872,9 +869,22 @@ void P2PAL::process_unbound_events(PEAT_Rank /*my_rank*/)
                     bind_pair(matching_rec_it, event_it);
                     event_it = next;
                 } else {
-                    peat_warning("Unpaired Event Found\n");
+                    ++event_it; // reported by report_unpaired() (--check-trace)
+                }
+            }
+        }
+    }
+}
+void P2PAL::report_unpaired()
+{
+    const char *kind[] = {"send", "receive"};
+    const PEAT_Num queue[] = {qt_send, qt_recv};
+    for (int q = 0; q < 2; q++) {
+        for (matching_event_type::iterator rank_it = matching_queues[queue[q]].begin(); rank_it != matching_queues[queue[q]].end(); ++rank_it) {
+            for (std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>::iterator key_it = rank_it->begin(); key_it != rank_it->end(); ++key_it) {
+                for (std::list<MAT_P2P_Record *>::iterator event_it = key_it->second.begin(); event_it != key_it->second.end(); ++event_it) {
+                    fprintf(stderr, "Warning: unpaired %s (peer %d, tag %d) ", kind[q], (*event_it)->peer_rank, static_cast<int>((*event_it)->tag));
                     print_func_err(**event_it);
-                    ++event_it;
                 }
             }
         }

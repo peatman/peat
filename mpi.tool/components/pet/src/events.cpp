@@ -38,6 +38,7 @@
 #endif
 
 
+#ifndef PET_HOST_OWNS_PROGRESS
 /* The progress engine, spun by a blocking call, executes the schedules of outstanding nonblocking collectives:
    their transfers show up as colt records of the spinning call. Match them by communicator and tag to the
    collective that owns them (its own records carry the tag); internal completions follow the records they complete. */
@@ -86,8 +87,7 @@ void PET_Core::attribute_progress_records(PET_Event *host)
         }
     }
 }
-
-
+#endif
 
 // fill_next_event
 PET_Event *PET_Core::get_next_event(PET_Event *event)
@@ -352,9 +352,8 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
 #ifndef PET_OMPT_NEST_IN_SYNC_REGION
     PET_OMPT_Event *ompt_barrier = NULL;
     if (host_evt == NULL && container == NULL && func_id == OMPT_SYNC_REGION_ID) {
-        ompt_barrier = dynamic_cast<PET_OMPT_Event *>(event);
-        if (ompt_barrier)
-            ompt_barrier->set_hold_for_child(true);
+        ompt_barrier = static_cast<PET_OMPT_Event *>(event);
+        ompt_barrier->set_hold_for_child(true);
     }
 #endif
     if (global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX)) {
@@ -396,9 +395,11 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         if (child_event == NULL)
             break; // truncated trace
     }
+#ifndef PET_HOST_OWNS_PROGRESS
     // some records were issued from progress for another, still outstanding nonblocking collective
     if (host_evt == NULL && event->has_nested())
         attribute_progress_records(event);
+#endif
 #ifdef _DEBUG
 	// just to display in local variables in debugger
     PET_Node *event_node = get_pet_node(event->node);
@@ -411,7 +412,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         // a taskwait inside such a task, ...) are its nested records: the thread runs them inside the region, not after it.
         // A region stays open (hold_for_child: not bound, so pet reads on) until a record of its thread begins after its end
         // or the trace of the rank ends. The records keep their own ids (unique in the rank, any number of id columns).
-        PET_OMPT_Event *ompt_event = (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) ? dynamic_cast<PET_OMPT_Event *>(event) : NULL;
+        PET_OMPT_Event *ompt_event = (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) ? static_cast<PET_OMPT_Event *>(event) : NULL;
         std::vector<PET_OMPT_Event *> &open_regions = event_rank->open_sync_regions[event->thread_id];
         for (size_t i = 0; i < open_regions.size(); i++) {
             if (event->o_time.func.in >= open_regions[i]->o_time.func.out) { // this one and the ones inside it are complete

@@ -33,8 +33,6 @@
 #include <string>
 #include <vector>
 
-#define INITIAL_ABF 10
-#define USE_FAST_CHECK
 class Requests;
 class P2PAL : public Outputs
 {
@@ -105,12 +103,7 @@ class P2PAL : public Outputs
     {
         return (global_func_id.check_property(func_id, PEAT_PROP_DATA_RX));
     }
-    /*
-    PEAT_Bool is_rank_blocked(const PEAT_Rank rank) {
-        return (queue_size_at_rank(rank, qt_send) > adaptive_blocking_threshold || queue_size_at_rank(rank, qt_recv) > adaptive_blocking_threshold);
-    }
-    PEAT_Num increase_abf(void) { return ++adaptive_blocking_threshold; }
-    */
+    
     std::string q_name_s[qt_size];
     std::map<int, std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>> printed_p2p;
 
@@ -130,7 +123,6 @@ class P2PAL : public Outputs
     Request_Store* req_store;
     Requests* request_func_store;
     int verbose;
-    // PEAT_Num adaptive_blocking_threshold;
   public:
     void resize_queues(size_t size)
     {
@@ -229,6 +221,7 @@ class P2PAL : public Outputs
     PEAT_Bool match_peer(matching_event_type &queues, std::list<MAT_P2P_Record *>::iterator &ret_it, const MAT_P2P_Record &input_record) const;
     PEAT_Bool add_pers_req_start(const PEAT_Rank rank, PEAT_MPI_Func_ID init_func_id, MAT_P2P_Record *record);
     void process_unbound_events(PEAT_Rank my_rank);
+    void report_unpaired(); // --check-trace, after process_unbound_events(): the records left without a peer
     PEAT_Signed_Num check_unbound_events();
     PEAT_Bool is_wild_card(const MAT_P2P_Record &r) const
     {

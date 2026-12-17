@@ -261,8 +261,9 @@ PEAT_Bool PET_OMPT_Event::can_be_destroyed()
 {
     PEAT_Bool answer = true;
     if (func_id == OMPT_PARALLEL_BEGIN_ID) {
-        assert(pair_event);
-        answer = pair_event->is_all_estimated;
+        PET_OMPT_Event *pair = get_pair_event();
+        assert(pair);
+        answer = pair->is_all_estimated;
     }
     return answer && PET_Event::can_be_destroyed();
 }

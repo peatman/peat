@@ -918,6 +918,9 @@ void Mat::process()
 void Mat::check_trace()
 {
     comm_func_store->check_comm_free(globals);
+    req_store->check_never_completed();
+    p2p_func_store->report_unpaired();
+    coll_func_store->report_unbound(globals.comm_rank);
 }
 void Mat::write_trace_info(const std::string &name)
 {

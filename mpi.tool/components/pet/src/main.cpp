@@ -78,6 +78,10 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
                 extract(glob_param.onetime_pass_per_rank, optarg);
                 break;
             }
+            if (0 == strcasecmp(long_options[option_index].name, "garbage-limit")) {
+                extract(glob_param.garbage_limit_per_rank, optarg);
+                break;
+            }
             if (0 == strcasecmp(long_options[option_index].name, "read-ahead-ratio")) {
                 extract(glob_param.read_ahead_ratio, optarg);
                 break;
@@ -348,6 +352,7 @@ int main(int argc, char **argv)
         {"target-ppn", required_argument, 0, 0},
         {"read-ahead-ratio", required_argument, 0, 0},
         {"onetime-pass-per-rank", required_argument, 0, 0},
+        {"garbage-limit", required_argument, 0, 0},
         {0, 0, 0, 0},
     };
     const char short_options[] = "gvi:a:w:e:t:f:s:c:u:r:d:p:";

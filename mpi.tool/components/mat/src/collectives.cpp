@@ -815,14 +815,12 @@ PEAT_Bool Collectives::get_flown_away_req(const PEAT_Rank rank, const PEAT_MPI_R
 */
 #endif
 
-void Collectives::process_unbound_events(PEAT_Rank my_rank)
+void Collectives::report_unbound(PEAT_Rank my_rank)
 {
     for (std::map<collective_key, collective_list_struct>::iterator coll_it = coll_queues.begin(); coll_it != coll_queues.end(); ++coll_it) {
-        if (!coll_it->second.collectives.empty()) {
-            peat_warning("Collective queue not empty\n");
-            for (collective_list::iterator it = coll_it->second.collectives.begin(); it != coll_it->second.collectives.end(); ++it) {
-                print_collective_err(coll_get_record(it),my_rank);
-            }
+        for (collective_list::iterator it = coll_it->second.collectives.begin(); it != coll_it->second.collectives.end(); ++it) {
+            fputs("Warning: collective not entered on all its ranks: ", stderr);
+            print_collective_err(coll_get_record(it), my_rank);
         }
     }
 }

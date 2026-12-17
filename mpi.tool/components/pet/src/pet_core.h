@@ -345,7 +345,9 @@ class PET_Core
     {
         return get_pet_rank(rank)->find_event_by_pers_request(request);
     };
+#ifndef PET_HOST_OWNS_PROGRESS
     void attribute_progress_records(PET_Event *host); // hand records issued for another nonblocking collective to it
+#endif
     PEAT_Bool is_rank_read(PEAT_Rank rank)
     {
         PEAT_Bool &flag = ranks_read.at(rank);
@@ -429,6 +431,13 @@ class PET_Core
     void check_progress(PEAT_Bool, std::list<PET_Event *> &);
     long useless_iterations, useful_iterations;
     PEAT_UID event_processed, event_processed_delta;
+    PEAT_UID events_destroyed; // written events destroyed by collect_garbage(): the rest of event_processed waits for it
+    PEAT_UID garbage_limit;    // --garbage-limit for all ranks of the trace
+    void count_destroyed()
+    {
+#pragma omp atomic
+        events_destroyed++;
+    }
     PEAT_Bool iteration_stalled; // the last process_events() changed nothing although every rank is read: it never will
     /* the collective storages are changed under coll_mutex (handle_coll, the writes of their members); the threads of
        the other nodes read them under a shared lock of it */

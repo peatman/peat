@@ -48,6 +48,7 @@ int main(int argc, char **argv)
     long tune_mask = -1;
     long size_mask = -1;
     long long t_start, t_stop;
+    double w_start, w_stop; // MPI_Wtime at the same points: the time in seconds and the TSC frequency
     MPI_Init_thread(&argc, &argv, requested, &provided);
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -91,6 +92,7 @@ int main(int argc, char **argv)
         buf2[i] = 1073741824 + 1000 - i;
     }
 #endif
+    w_start = MPI_Wtime();
     t_start = __rdtsc();
     if (rank == 0)
         printf("Rank %d. Testing MPI_Send...\n", rank);
@@ -520,6 +522,11 @@ int main(int argc, char **argv)
                 if (rank == 0)
                     printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                 for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
+                    if ((long)j * size > 1073741824 + 1000) { // the root's send buffer holds j bytes for every rank
+                        if (rank == 0)
+                            printf("Rank %d. Skipped sizes from %d: %d ranks need more than the send buffer.\n", rank, j, size);
+                        break;
+                    }
                     for (i = 0; i < iterations[k]; i++) {
                         if (rank & 1) {
                             if (recv_delay > 0)
@@ -723,10 +730,11 @@ int main(int argc, char **argv)
 
     MPI_Alltoall(buf, 65536, MPI_CHAR, buf2, 65536, MPI_CHAR, MPI_COMM_WORLD);
     t_stop = __rdtsc();
-    double t_time = ((double)t_stop - (double)t_start);
-    t_time /= 3500000000.0;
+    w_stop = MPI_Wtime();
+    double t_time = w_stop - w_start;
+    double tsc_freq = t_time > 0 ? ((double)t_stop - (double)t_start) / t_time : 0;
 
-    printf("rank=%d, time=%lld %lld %lld (%lf)\n", rank, t_start, t_stop, t_stop - t_start, t_time);
+    printf("rank=%d, time=%lld %lld %lld (%lf s, TSC %.3f GHz)\n", rank, t_start, t_stop, t_stop - t_start, t_time, tsc_freq / 1e9);
 #ifdef DYNAMIC_ALLOC
     free(buf);
     free(buf2);

@@ -160,6 +160,7 @@ PEAT_Clock PET_Collective_Event::get_message_start() const
     // pet_throw_error(pet_core, this, NULL, "Function is not implemented.\n");
     // return -1;
 }
+#ifndef PET_HOST_OWNS_PROGRESS
 static PEAT_Clock record_finish(PET_Event *evt)
 {
     // a transfer ends when its message (or ack) is through; if that is not modelled yet fall back to the record end
@@ -202,19 +203,25 @@ PEAT_Clock PET_Collective_Event::get_records_finish() const
     }
     return finish;
 }
+#endif
 
 PEAT_Clock PET_Collective_Event::get_message_finish() const
 {
+#ifdef PET_HOST_OWNS_PROGRESS
+    return e_time.mpi.out + event_parts.epilog;
+#else
     if (progress_events.empty())
         return e_time.mpi.out + event_parts.epilog;
     // a nonblocking collective driven from other calls ends with its last record, wherever that ran
     return get_records_finish();
+#endif
 }
 PEAT_Clock PET_Collective_Event::get_ack_finish() const
 {
     return get_message_finish();
 }
 
+#ifndef PET_HOST_OWNS_PROGRESS
 PEAT_Bool PET_Collective_Event::uses_tag(PEAT_MPI_Comm c, PEAT_MPI_Tag t) const
 {
     if (c != comm)
@@ -255,6 +262,7 @@ void PET_Collective_Event::notify_before_destroy(PET_Event *event)
         }
     }
 }
+#endif
 PEAT_Message_Size PET_Collective_Event::get_real_tx_bytes() const
 {
     return tx_bytes.get_total();
@@ -280,9 +288,11 @@ void PET_Collective_Event::post_read_event()
 {
     PET_Event::post_read_event();
     get_core()->handle_coll(this);
+#ifndef PET_HOST_OWNS_PROGRESS
     if (is_nonblocking_collective()) {
         get_rank()->register_nb_collective(this); // later calls may progress it, see PET_Core::attribute_progress_records()
     }
+#endif
 }
 
 PEAT_Bool PET_Collective_Event::is_assembled() const
@@ -373,9 +383,11 @@ PET_Collective_Event::~PET_Collective_Event()
 {
     if (driver_event)
         driver_event->notify_before_destroy(this);
+#ifndef PET_HOST_OWNS_PROGRESS
     for (PEAT_Num i = 0; i < progress_events.size(); i++) {
         progress_events[i]->progress_owner = NULL;
     }
     if (is_nonblocking_collective() && get_rank())
         get_rank()->unregister_nb_collective(this);
+#endif
 }

@@ -75,15 +75,17 @@ void help(int rank)
         printf("%s\n", tstring.c_str());
         printf("--help (-h) print this help\n");
         printf("--input=<mask> (-i) select input file mask (default tractor_t)\n");
-        printf("--output=<dir> (-o) select output directory (default: the working directory; with --full ./out)\n");
+        printf("--output=<dir> (-o) select output directory (default: the input directory, see --wdir; with --full its out subdirectory)\n");
         printf("--wdir=<dir> (-w) select working (input) directory (default current one)\n");
         printf("By default mat only writes the .bind files (next to the trace, where pet reads them with the raw trace) and does not\n"
                "read the timestamps of the trace.\n");
-        printf("--full (-f) also rewrite the .mpi files (into ./out by default), read the timestamps, correct negative times and\n"
+        printf("--full (-f) also rewrite the .mpi files (into <input directory>/out by default), read the timestamps, correct negative times and\n"
                "calculate the imbalance statistics\n");
         printf("--matching-only (-m) the default, accepted for old command lines\n");
         printf("--check-trace warn about what is suspicious in the trace though not an error of the program: communicators that\n"
-               "MPI_Comm_free was called for on some of their ranks only, or on none (MPI_Comm_free is local)\n");
+               "MPI_Comm_free was called for on some of their ranks only, or on none (MPI_Comm_free is local); nonblocking\n"
+               "requests never completed (no MPI_Test/Wait*, MPI_Request_free or MPI_Cancel of them in the trace); point-to-point\n"
+               "records left without a peer and collectives not entered on all their ranks (only reported with this option)\n");
         printf("--verbose (-v) print additional info\n");
         printf("\n");
     }

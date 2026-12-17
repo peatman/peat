@@ -127,7 +127,9 @@ class PET_Rank
     static PEAT_LNum total_transport_events_removed;
     PET_Event *last_read_event;
     PEAT_Bool orphans_processed;
+#ifndef PET_HOST_OWNS_PROGRESS
     std::list<PET_Collective_Event *> nb_collectives; // outstanding nonblocking collectives (owners of foreign progress records)
+#endif
     std::map<PEAT_Event_IDs, PET_Event *> events_by_ids; // every currently-live event of this rank, keyed by its full id path (any nesting depth)
     PEAT_Mutex ids_mutex; // events_by_ids: changed by the rank's reader, searched by the threads of other nodes too (binding)
     /* per thread: the sync_regions being read whose end has not been passed yet, outermost first (PET_OMPT_NEST_IN_SYNC_REGION).
@@ -135,8 +137,10 @@ class PET_Rank
     std::map<PEAT_Thread, std::vector<PET_OMPT_Event *>> open_sync_regions;
 
   public:
+#ifndef PET_HOST_OWNS_PROGRESS
     void register_nb_collective(PET_Collective_Event *event) { nb_collectives.push_back(event); }
     void unregister_nb_collective(PET_Collective_Event *event) { nb_collectives.remove(event); }
+#endif
     void register_event_by_ids(PET_Event *event)
     {
         std::unique_lock<PEAT_Mutex> guard(ids_mutex);
@@ -155,6 +159,7 @@ class PET_Rank
         std::map<PEAT_Event_IDs, PET_Event *>::iterator it = events_by_ids.find(ids);
         return it == events_by_ids.end() ? NULL : it->second;
     }
+#ifndef PET_HOST_OWNS_PROGRESS
     PET_Collective_Event *find_nb_collective(PEAT_MPI_Comm comm, PEAT_MPI_Tag tag, const PET_Event *exclude)
     {
         // most recent first: tags are reused once a collective is done
@@ -164,6 +169,7 @@ class PET_Rank
         }
         return NULL;
     }
+#endif
     PET_Rank() : tractor_overhead_time(0), sub_time(0), rank_finished(false), last_progress_notify(0), last_read_event(NULL), orphans_processed(false)
     {
         verbose = 1;

@@ -221,7 +221,9 @@ std::ostream &operator<<(std::ostream &dbg, const Stat &stat)
         << PEAT_Ratio(stat.uncovered_UR_length) / rank_len << ")"
         << ", mpi_active_len " << stat.cpu_len
         << ", mpi_passive_len " << stat.transport_len
+#ifndef PET_HOST_OWNS_PROGRESS
         << ", mpi_progress_len " << stat.progress_len_total
+#endif
         << std::setprecision(2) << "(" << PEAT_Ratio(mpi_func_len) / rank_len << ")";
     return dbg;
 }
@@ -265,7 +267,7 @@ void Event_Set_Stat::add_ts_fs_event_stat(const t_stat_type t, PET_Event *event)
     return;
 }
 
-void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports ct, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_MPI_Func_ID parent_func, const PEAT_Rank num_ranks, const PEAT_Message_Size send_size, const PEAT_Message_Size recv_size,
+void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports ct, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_MPI_Func_ID parent_func, const PEAT_Num level, const PEAT_Bool count_volume, const PEAT_Rank num_ranks, const PEAT_Message_Size send_size, const PEAT_Message_Size recv_size,
                                     const PEAT_Clock prolog, const PEAT_Clock transport, const PEAT_Clock centre, const PEAT_Clock epilog, const PEAT_Clock wait, const PEAT_Clock overlap, PEAT_Bool is_rndv, PEAT_Bool is_not_verified)
 {
     if (func == TMPI_FUNC_ID_NONE) {
@@ -274,54 +276,24 @@ void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports c
         pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
     }
     PEAT_Func_ID_Pair fid_pair(func, parent_func);
-    if (send_size >= 0 && recv_size >= 0) {
-        MPI_Event_Stat &sendrecv_stat = stat_per_func[t][rank][fid_pair][recv_size];
-        ++sendrecv_stat.num_events;
-        sendrecv_stat.prolog += prolog;
-        sendrecv_stat.transport += transport;
-        sendrecv_stat.epilog += epilog;
-        sendrecv_stat.wait += wait;
-        sendrecv_stat.overlap += overlap;
-        if (send_size >= 0)
-            sendrecv_stat.total_send_length += send_size;
-        if (recv_size >= 0)
-            sendrecv_stat.total_recv_length += recv_size;
-        sendrecv_stat.cpu_min = __min__(sendrecv_stat.cpu_min, prolog + epilog);
-        sendrecv_stat.cpu_max = __max__(sendrecv_stat.cpu_max, prolog + epilog);
-        sendrecv_stat.transport_min = __min__(sendrecv_stat.transport_min, transport);
-        sendrecv_stat.transport_max = __max__(sendrecv_stat.transport_max, transport);
-    }
-    if (send_size >= 0) {
-        MPI_Event_Stat &send_stat = stat_per_func[t][rank][fid_pair][send_size];
-        ++send_stat.num_events;
-        send_stat.prolog += prolog;
-        send_stat.transport += transport;
-        send_stat.epilog += epilog;
-        send_stat.wait += wait;
-        send_stat.overlap += overlap;
-        if (send_size >= 0)
-            send_stat.total_send_length += send_size;
-        send_stat.cpu_min = __min__(send_stat.cpu_min, prolog + epilog);
-        send_stat.cpu_max = __max__(send_stat.cpu_max, prolog + epilog);
-        send_stat.transport_min = __min__(send_stat.transport_min, transport);
-        send_stat.transport_max = __max__(send_stat.transport_max, transport);
-        return;
-    }
-    if (recv_size >= 0) {
-        MPI_Event_Stat &recv_stat = stat_per_func[t][rank][fid_pair][recv_size];
-        ++recv_stat.num_events;
-        recv_stat.prolog += prolog;
-        recv_stat.transport += transport;
-        recv_stat.epilog += epilog;
-        recv_stat.wait += wait;
-        recv_stat.overlap += overlap;
-        if (recv_size >= 0)
-            recv_stat.total_recv_length += recv_size;
-        recv_stat.cpu_min = __min__(recv_stat.cpu_min, prolog + epilog);
-        recv_stat.cpu_max = __max__(recv_stat.cpu_max, prolog + epilog);
-        recv_stat.transport_min = __min__(recv_stat.transport_min, transport);
-        recv_stat.transport_max = __max__(recv_stat.transport_max, transport);
-    }
+    // one row per record: a record with both sizes (sendrecv, collectives) under the larger one; -1: a call that transfers
+    // nothing by design (MPI_Comm_create, MPI_Comm_rank, ...), a row of its own, not the one of transfers of 0 bytes
+    const PEAT_Message_Size size = __max__(__max__(send_size, recv_size), (PEAT_Message_Size)-1);
+    MPI_Event_Stat &event_stat = stat_per_func[t][rank][level][fid_pair][size];
+    ++event_stat.num_events;
+    event_stat.prolog += prolog;
+    event_stat.transport += transport;
+    event_stat.epilog += epilog;
+    event_stat.wait += wait;
+    event_stat.overlap += overlap;
+    if (count_volume && send_size >= 0)
+        event_stat.total_send_length += send_size;
+    if (count_volume && recv_size >= 0)
+        event_stat.total_recv_length += recv_size;
+    event_stat.cpu_min = __min__(event_stat.cpu_min, prolog + epilog);
+    event_stat.cpu_max = __max__(event_stat.cpu_max, prolog + epilog);
+    event_stat.transport_min = __min__(event_stat.transport_min, transport);
+    event_stat.transport_max = __max__(event_stat.transport_max, transport);
 }
 
 void Event_Set_Stat::add_mpi_event_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_Thread thread, const PEAT_Clock in, const PEAT_Clock out, const PEAT_Clock len_in, const PEAT_Clock cpu_len_in)

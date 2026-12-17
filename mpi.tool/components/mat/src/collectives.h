@@ -227,7 +227,7 @@ class Collectives : public Outputs
     PEAT_Bool add_pers_req_start(const PEAT_Rank rank, MAT_Collectives_Record* record);
 
 
-    void process_unbound_events(PEAT_Rank my_rank);
+    void report_unbound(PEAT_Rank my_rank); // --check-trace, after the whole trace: the collectives some ranks never entered
 #ifdef PEAT_MPI
     PEAT_Signed_Num check_unbound_events();
 #endif

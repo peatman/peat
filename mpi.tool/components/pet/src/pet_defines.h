@@ -18,6 +18,12 @@
 
 #ifndef __PET_DEFINES_H__
 #define __PET_DEFINES_H__
+/* Records the MPI progress engine runs inside a call on behalf of another, still outstanding nonblocking collective (the
+   steps of its schedule) belong to that call: it estimates them as its nested records and its statistics include their
+   time. The collective ends with its own records; its completion comes later in its thread anyway.
+   Off: such records are matched by communicator and tag to the collective they progress (PET_Core::
+   attribute_progress_records), the collective ends no earlier than the last of them and gets their time in statistics. */
+#define PET_HOST_OWNS_PROGRESS
 void pet_throw_error(const void *pet_core_ptr, const void *event_ptr, const void *aux_event_ptr, const char *str);
 void pet_warning(const void *pet_core_ptr, const void *event_ptr, const char *str);
 #endif

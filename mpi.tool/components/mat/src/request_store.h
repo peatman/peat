@@ -66,6 +66,9 @@ public:
        it again meanwhile); a completion takes the first one. A request with no time keeps the order of the records. */
     PEAT_Bool add_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const MAT_Request_Store_Record* rec);
     PEAT_Bool remove_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Request_Store_Record_Type type, MAT_Request_Store_Record* rec);
+    /* --check-trace, after the whole trace: the nonblocking user requests still in the store were never completed (no
+       MPI_Test/Wait* of them, no MPI_Request_free or MPI_Cancel in the trace); one warning per rank and creating function */
+    void check_never_completed() const;
 #ifdef PEAT_MPI
     PEAT_Bool find_thrown_away_request(PEAT_Num queue_type, PEAT_Rank rank, PEAT_MPI_Request request, PEAT_Bool erase);
     std::map<PEAT_Rank, std::map<PEAT_MPI_Request, MAT_Request_Record>> flown_away_internal_requests, flown_away_pers_requests; // requests to be handled on another rank
