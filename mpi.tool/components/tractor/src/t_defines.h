@@ -289,11 +289,11 @@ struct msl_event {
             MPI_Request request; /* actual request or "0" if no request */
         } __attribute__((packed)) __attribute__((aligned(4))) one_sided_comm;
         /*          File IO     */
-        struct { // 8 + 8 + 4 + 4
+        struct { // 8 + 8 + 4 + 4 + 4 with MPICH's int handles
             PEAT_Message_Size transfer_bytes;
             MPI_Offset offset;
             MPI_Comm comm;
-            MPI_File fh;
+            MPI_Fint fh;         /* MPI_File_c2f of the file handle (an MPI_File is a pointer in ROMIO and Open MPI) */
             MPI_Request request; /* actual request or "0" if no request */
         } __attribute__((packed)) __attribute__((aligned(4))) mpi_fio;
 

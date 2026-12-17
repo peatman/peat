@@ -21,6 +21,7 @@
 #include "request_store.h"
 
 #include <assert.h>
+#include <iterator>
 #include <sstream>
 
 Request_Store::Request_Store(PTP *p,int v) 
@@ -53,9 +54,25 @@ PEAT_Bool Request_Store::find_request(const PEAT_Rank rank, const PEAT_MPI_Reque
     }
     return false;
 }
+static PEAT_Clock created_at(const MAT_Request_Store_Record &rec)
+{
+    return rec.record ? rec.record->get_ph().tsc_u_time.func.out : -1;
+}
 PEAT_Bool Request_Store::add_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const MAT_Request_Store_Record* rec)
 {
-	queues[rank][request].push_back(*rec);
+    std::list<MAT_Request_Store_Record> &list = queues[rank][request];
+    const PEAT_Clock created = created_at(*rec);
+    std::list<MAT_Request_Store_Record>::iterator pos = list.end();
+    if (created >= 0) { // after the last one created no later; mostly the end
+        while (pos != list.begin()) {
+            std::list<MAT_Request_Store_Record>::iterator prev = std::prev(pos);
+            const PEAT_Clock prev_created = created_at(*prev);
+            if (prev_created < 0 || prev_created <= created)
+                break;
+            pos = prev;
+        }
+    }
+    list.insert(pos, *rec);
     return true;
 }
 

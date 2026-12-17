@@ -2048,7 +2048,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                     }
     #else
                 t_gzprintf(fps_mpi, ":%llx:%llx:%llx:%lld:%lld",
-                           rec.mpi_fio.fh, // 4
+                           (long long)rec.mpi_fio.fh, // 4
                            get_global_comm_id(rec.mpi_fio.comm,
                                               tsc_mpi_entry, 0), // 5
                            t_check_dummy(rec.mpi_fio.request), // 6

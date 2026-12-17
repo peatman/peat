@@ -200,15 +200,26 @@ EOF
 
 print STDERR "Parsing file $mpifuncids\n";
 my $enumCounter=0;
+my $in_enum=0; # inside the enum TMPIfunc_id: every enumerator takes a value, function ID or not
 while( <IN> ) {
   chomp($_);
   my $line=$_;
   last if ($line =~/exit_parsing_here/);
+  if ($line =~/typedef\s+enum\s+TMPIfunc_id/) { $in_enum=1; next; }
 
   $line=~s/\/\/.*//g;
   $line=~s/,//g;
   $line=~s/ //g;
-  if ($line =~ "^MPI" || $line =~ "^SMP" || $line =~ "^PSM" || $line =~ "^IBV" || $line =~ "^PROCESS" || $line =~ "^CL" || $line =~ "^ZE" || $line =~ "^OMPT") {
+  my $is_func_id = ($line =~ "^MPI" || $line =~ "^SMP" || $line =~ "^PSM" || $line =~ "^IBV" || $line =~ "^PROCESS" || $line =~ "^CL" || $line =~ "^ZE" || $line =~ "^OMPT");
+  $in_enum=0 if ($in_enum && $line =~/^\}/);
+  if ($in_enum && $line =~/^[A-Za-z_]\w*(=\d+)?$/ && !$is_func_id) {
+    # an enumerator that is no function ID (TMPI_FUNC_ID_NONE = 0, VERBS_START_GROUP = 1499): counted, not listed
+    my @line1 = split('=',$line);
+    $enumCounter = $line1[1] if ($line1[1] ne "");
+    $enumCounter++;
+    next;
+  }
+  if ($is_func_id) {
     my @line1 = split('=',$line);
 #    print STDERR "$line1[0]  $line1[1] \n";
     if ($line1[1] eq "") {

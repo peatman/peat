@@ -101,13 +101,17 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
         assert(tsc_time.mpi.out >= 0);
         assert(tsc_time.func.out >= 0);
 #else // correction instead of assert
-        assert(tsc_time.func.in >= 0);
+        // no check of tsc_time.func.in: it is the step from the start of the previous record of the merged trace, negative
+        // when a record of another thread started before the last nested record written (threads with nested records)
         assert(tsc_time.mpi.in >= 0);
         if (tsc_time.mpi.out < tsc_time.mpi.in)
             tsc_time.mpi.out = tsc_time.mpi.in;
         if (tsc_time.func.out < tsc_time.mpi.out)
             tsc_time.func.out = tsc_time.mpi.out;
 #endif
+    } else { // binding only: the start and the end of the call (relative, mat makes them absolute), for the request handles
+        extract(tsc_u_time.func.in, line_trace.at(h), 10);
+        extract(tsc_u_time.func.out, line_trace.at(h + 3), 10);
     }
     if (func_id == MPI_PCONTROL_ID) {
         extract(PControl.ctl, line_mpi.at(b + 1));

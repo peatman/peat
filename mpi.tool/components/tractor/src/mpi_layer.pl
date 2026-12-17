@@ -357,9 +357,9 @@ $tag_peer="$tag_peer event->$basic_struct.peer=mpi_internal_get_rank_from_comm(c
 
 $pre_handle="event->$basic_struct.window=win;" if $properties=~/WINDOW/ && $properties=~/CLASS_OSC/;
 $pre_handle="event->$basic_struct.window=*win;" if $properties=~/PWINDOW/ && $properties=~/CLASS_OSC/;
-$pre_handle="event->$basic_struct.fh=fh;" if $properties=~/FILE_HANDLE/ && $properties=~/CLASS_FIO/;
-$pre_handle="event->$basic_struct.fh=*fh;" if $properties=~/FILE_POINTER_INPUT/ && $properties=~/CLASS_FIO/;
-$post_handle="event->$basic_struct.fh=*fh;" if $properties=~/FILE_POINTER_OUTPUT/ && $properties=~/CLASS_FIO/;
+$pre_handle="event->$basic_struct.fh=MPI_File_c2f(fh);" if $properties=~/FILE_HANDLE/ && $properties=~/CLASS_FIO/;
+$pre_handle="event->$basic_struct.fh=MPI_File_c2f(*fh);" if $properties=~/FILE_POINTER_INPUT/ && $properties=~/CLASS_FIO/;
+$post_handle="event->$basic_struct.fh=MPI_File_c2f(*fh);" if $properties=~/FILE_POINTER_OUTPUT/ && $properties=~/CLASS_FIO/;
 
 $offset="event->$basic_struct.offset=offset;" if $properties=~/OFFSET/ && $properties=~/CLASS_FIO/;
 $pre_event_message="event->$basic_struct.message=*message;" if $properties=~/MESSAGE/ && $properties=~/CLASS_P2P/;
@@ -678,7 +678,7 @@ my $return="return rv;";
 my $Preturn="rv";
 my $prototype=$c_prototype;
 my $basic_struct="mpi_fio";
-my $event_handle="event->mpi_fio.fh=*fh;";
+my $event_handle="event->mpi_fio.fh=MPI_File_c2f(*fh);";
 
 my $print_code=`cat pinc/create_alloc.code.inc`;
 eval $print_code;
