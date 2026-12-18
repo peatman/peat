@@ -289,6 +289,12 @@ PEAT_Bool PET_Start_Event::can_be_destroyed()
 {
     if (find_started([](PET_Event *evt) { return !evt->can_be_destroyed(); }))
         return false;
+    // an operation its completion took over is not driven by this call any more, but the destructor still deletes it
+    for (size_t i = 0; i < started.size(); i++) {
+        PET_Event *evt = started[i].event;
+        if (started[i].adopted && !started[i].driven && evt && evt->host_event == NULL && !evt->can_be_destroyed())
+            return false;
+    }
     return PET_Event::can_be_destroyed();
 }
 
@@ -421,6 +427,7 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                     break;
                 }
                 evt->set_driver_event(this);
+                evt->starter_event = this;
                 // evt->event_parts=event_parts;
                 // evt->o_event_parts = o_event_parts;
                 evt->init_ids = evt_t->ids; // the persistent request's init: bind files name it (this start, its init)
@@ -450,6 +457,7 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 if (evt->func_id == TMPI_FUNC_ID_NONE)
                     pet_throw_error(pet_core, this, NULL, "No nonblocking counterpart of a persistent collective.\n");
                 evt->set_driver_event(this);
+                evt->starter_event = this;
                 evt->init_ids = evt_t->ids; // the persistent request's init: bind files name it (this start, its init)
                 evt->start_ids = ids;
                 evt->start_func_id = func_id;

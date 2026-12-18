@@ -383,6 +383,8 @@ PET_Collective_Event::~PET_Collective_Event()
 {
     if (driver_event)
         driver_event->notify_before_destroy(this);
+    if (starter_event && starter_event != driver_event) // its completion destroys it first
+        starter_event->notify_before_destroy(this);
 #ifndef PET_HOST_OWNS_PROGRESS
     for (PEAT_Num i = 0; i < progress_events.size(); i++) {
         progress_events[i]->progress_owner = NULL;

@@ -63,6 +63,9 @@ struct TE_Event {
     PEAT_Clock ideal_finish;
     TE_Event_Type type;
     PEAT_Message_Size size;
+#ifdef PET_CHECK_REFS
+    PET_Event *counted_peer = NULL; // besides the owner, see count_refs()
+#endif
     PEAT_LNum num_units;
     PEAT_LNum remainder;
     PEAT_Rank src, dst;

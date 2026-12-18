@@ -40,14 +40,19 @@ short format
 -o comma_separated_values
 
 Options list:
---verbose - produce debug output
+--verbose - produce debug output (a line on stderr for every event written and destroyed among it: large on big traces)
 --func-id-print - print func ids at the begining
 --parallel-progress - enables parallel progress for messages in progress engines if not specified handling progress will be limited to MPI functons
 --use-up - turns on unreliable protocol (usualy UD). In this case ack packets will be produced.
 --input= (-i) - name of input file mask (tractor_t is the default)
 --transport-file= (-t) - name of transport profile file (required)
 --user-region-file= (-u) - name of user region file (optional)
---gather-transport-stat= (-g) write new transport profile at the end (useful for correction)
+--gather-transport-stat (-g) write a new transport profile, 0.transport_stat.trc.txt in the current directory, at the end;
+  it can be given to --transport-file. The trace does not tell the parallelism, packet and unit sizes, chains, latency,
+  left/right ratios and cross-packet delay of a transport: its line 80 has neutral values for them, to be tuned by hand.
+  On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty
+--no-pe-split= (-p) [prolog,meat,epilog] the part that gets the whole time of a call without transport-API records
+  (default epilog: CPU time; meat: transfer time)
 --transport-selection= (-s) [min,avg,max] select values from (transport) profile
 --config-file (-c)  - specifies config file (where options may be specified instead of writing them into command line)
 --function-split-file= (-f) - name of function split file (not used yet)
@@ -56,9 +61,9 @@ Options list:
 --eager-thresholds=(-e) <smp_eager_threshold,netmod_eager_threshold>
 --target-cpu-freq=freq specifies target CPU frequency,
 --target-ppn=<ppn,numa_pp> specifies target Processes Per Node and Processes Per NUMA Node
---garbage-limit=<N> destroy the written events once more than N per rank wait for it (default 1000): a pass of the
-  estimation walks the written events still kept, so on large traces a high limit slows it down, a low one makes it
-  destroy them more often
+--garbage-limit=<N> destroy the written events once N per rank have been written since the last time (default 1000): a
+  pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one
+  makes it destroy them more often
 
 
 

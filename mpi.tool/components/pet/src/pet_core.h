@@ -76,7 +76,7 @@ class PET_Core
     PEAT_Bool e_timeline_state_changed;
     Estimation_Event global_min_event;
     std::map<PEAT_Rank, PEAT_Bool> ranks_read; // every rank from the constructor on: the threads only flip the flags
-    PEAT_Rank ranks_read_num;                 // ranks read to the end
+    PEAT_UID records_read;                    // records get_event() has read, of all ranks
 #ifdef _DEBUG_CURRENT_EVENTS_
     std::map<PEAT_Rank, std::map<PEAT_Thread, PET_Event *>> dbg_event_being_estimated;
     std::map<PEAT_Clock, PET_Event *> dbg_event_being_estimated_clock;
@@ -359,29 +359,14 @@ class PET_Core
     void set_rank_read(PEAT_Rank rank) // the trace of the rank is read to its end
     {
         PEAT_Bool &flag = ranks_read.at(rank);
-        PEAT_Bool was;
-#pragma omp atomic capture
-        {
-            was = flag;
-            flag = true;
-        }
-        if (!was) {
-#pragma omp atomic
-            ranks_read_num++;
-        }
+#pragma omp atomic write
+        flag = true;
     }
     PEAT_Bool is_rank_finished(PEAT_Rank rank)
     {
         PEAT_Node node = ptp->get_tgt_node(rank);
         PEAT_Bool finished = nodes.at(node).is_rank_finished(rank);
         return finished;
-    }
-    PEAT_Bool is_all_read()
-    {
-        PEAT_Rank read;
-#pragma omp atomic read
-        read = ranks_read_num;
-        return read == (PEAT_Rank)globals.pe_MPI_files_in_rank.size();
     }
     PEAT_Bool is_all_finished()
     {
@@ -431,14 +416,8 @@ class PET_Core
     void check_progress(PEAT_Bool, std::list<PET_Event *> &);
     long useless_iterations, useful_iterations;
     PEAT_UID event_processed, event_processed_delta;
-    PEAT_UID events_destroyed; // written events destroyed by collect_garbage(): the rest of event_processed waits for it
-    PEAT_UID garbage_limit;    // --garbage-limit for all ranks of the trace
-    void count_destroyed()
-    {
-#pragma omp atomic
-        events_destroyed++;
-    }
-    PEAT_Bool iteration_stalled; // the last process_events() changed nothing although every rank is read: it never will
+    PEAT_UID garbage_limit; // --garbage-limit for all ranks of the trace
+    PEAT_Bool iteration_stalled; // the last process_events() read and changed nothing: the next one will not either
     /* the collective storages are changed under coll_mutex (handle_coll, the writes of their members); the threads of
        the other nodes read them under a shared lock of it */
     struct Coll_Read_Guard {

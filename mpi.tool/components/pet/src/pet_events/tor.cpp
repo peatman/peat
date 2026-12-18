@@ -1311,8 +1311,14 @@ PEAT_Bool PET_ToR_Event::check_completion()
 }
 PET_ToR_Event::~PET_ToR_Event()
 {
+#ifdef PET_CHECK_REFS
+    if (!get_core()->no_estimation() && !check_completion()) // its peer may still have the transfer to start
+        refs_error("destroyed before its transfer is over");
+#endif
     if (driver_event)
         driver_event->notify_before_destroy(this);
+    if (starter_event && starter_event != driver_event) // its completion destroys it first
+        starter_event->notify_before_destroy(this);
     for (size_t i = 0; i < waiting_probes.size(); i++)
         waiting_probes[i]->recv_destroyed();
 }

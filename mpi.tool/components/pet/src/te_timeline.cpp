@@ -77,6 +77,36 @@ PEAT_Clock TE_Timeline::get_multiplexing_lat(TE_Event *evt)
     return (PEAT_Clock)evt->tr_env.cross_packet_delay;
 }
 
+#ifdef PET_CHECK_REFS
+/* a transfer names its owner and, on the sending side, the event it goes to: the owner of its receiving part, which
+   convert_event() creates when the sending one is over */
+static void count_refs(TE_Event &evt)
+{
+    switch (evt.type) {
+    case TE_Event_RTS:
+    case TE_Event_Message_TX:
+        evt.counted_peer = evt.owner->get_peer_for_send();
+        break;
+    case TE_Event_CTS:
+    case TE_Event_ACK:
+        evt.counted_peer = evt.owner->get_peer_for_recv();
+        break;
+    default:
+        evt.counted_peer = NULL;
+        break;
+    }
+    evt.owner->increase_te_events();
+    if (evt.counted_peer)
+        evt.counted_peer->increase_te_events();
+}
+static void uncount_refs(const TE_Event &evt)
+{
+    evt.owner->decrease_te_events();
+    if (evt.counted_peer)
+        evt.counted_peer->decrease_te_events();
+}
+#endif
+
 PEAT_Bool TE_Timeline::remove_event(TE_Event *evt)
 {
     PEAT_Bool deleted = false;
@@ -101,6 +131,9 @@ PEAT_Bool TE_Timeline::remove_event(TE_Event *evt)
     if (queue == TE_Read) {
         if (read_requests.count(evt->uniq_id) > 0) {
             if (read_requests.at(evt->uniq_id).owner == evt->owner) {
+#ifdef PET_CHECK_REFS
+                uncount_refs(read_requests.at(evt->uniq_id));
+#endif
                 read_requests.erase(evt->uniq_id);
                 deleted = true;
             } else {
@@ -111,6 +144,9 @@ PEAT_Bool TE_Timeline::remove_event(TE_Event *evt)
     if (queue == TE_Write) {
         if (write_requests.count(evt->uniq_id) > 0) {
             if (write_requests.at(evt->uniq_id).owner == evt->owner) {
+#ifdef PET_CHECK_REFS
+                uncount_refs(write_requests.at(evt->uniq_id));
+#endif
                 write_requests.erase(evt->uniq_id);
                 deleted = true;
             } else {
@@ -154,6 +190,9 @@ TE_Event *TE_Timeline::insert(TE_Event *evt)
 #pragma omp atomic
         global_order_id++;
         (*write_requests_local)[evt->uniq_id] = *evt;
+#ifdef PET_CHECK_REFS
+        count_refs(write_requests_local->at(evt->uniq_id));
+#endif
         if (fp_debug)
             evt->print(fp_debug, "INSERTED: ");
         event_mutex->unlock();
@@ -166,8 +205,10 @@ TE_Event *TE_Timeline::insert(TE_Event *evt)
         std::map<PEAT_UID, TE_Event> *read_requests_local;
         read_requests_local = &evt->dst_timeline->get_read_requests();
         while (read_requests_local->count(evt->uniq_id) > 0) {
-            if (read_requests_local->at(evt->uniq_id) == *evt)
+            if (read_requests_local->at(evt->uniq_id) == *evt) {
+                event_mutex->unlock();
                 return &empty_event;
+            }
             evt->uniq_id++;
         }
         /*if (evt->start < last_evt.finish) {
@@ -183,6 +224,9 @@ TE_Event *TE_Timeline::insert(TE_Event *evt)
             global_order_id++;
         }
         (*read_requests_local)[evt->uniq_id] = *evt;
+#ifdef PET_CHECK_REFS
+        count_refs(read_requests_local->at(evt->uniq_id));
+#endif
         if (fp_debug)
             evt->print(fp_debug, "INSERTED: ");
         evt->dst_timeline->clear_cache(true);
@@ -555,6 +599,9 @@ TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
                 update_completed_event(true);
                 return &tur_event;
             } else {
+#ifdef PET_CHECK_REFS
+                uncount_refs(*evt);
+#endif
                 req_it = read_requests.erase(req_it);
             }
         }

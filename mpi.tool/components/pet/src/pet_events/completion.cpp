@@ -474,8 +474,9 @@ PET_Event *find_event_by_request(PEAT_MPI_Request request, PET_Event *event)
         return NULL;
     const std::vector<PET_Event *> &kids = event->child_iteration_list(); // nested records included
     for (size_t i = 0; i < kids.size(); i++) {
-        if (kids[i] && kids[i]->query_request(request))
-            return kids[i];
+        PET_Event *found = kids[i] ? kids[i]->query_request(request) : NULL;
+        if (found) // the child or a record inside it
+            return found;
     }
     return NULL;
 }

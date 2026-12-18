@@ -197,7 +197,7 @@ PEAT_Trasport_Environment PEAT_Transport::get_env(int which, PEAT_MPI_Func_ID fu
     if (te_mod[which].corrections[fid_pair].empty()) {
         // crutch: create "speedoflight" transport;
     }
-    if (te_mod[which].corrections.count(fid_pair) == 1)
+    if (te_mod[which].corrections.at(fid_pair).size() == 1)
         return cvt_env(te_mod[which].corrections.at(fid_pair).at(0), ts);
 
     if (te_mod[which].corrections.at(fid_pair).size() == 2)
@@ -289,8 +289,9 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
             PEAT_Ratio r = (PEAT_Ratio)bwlat_frequency / (PEAT_Ratio)tmp.frequency;
             extract(tmp.general_bw, line.at(8));
             extract(tmp.general_lat, line.at(9));
+            // both are given in the clocks of bwlat_frequency: there are fewer bytes in a shorter tick, but more ticks in a latency
             tmp.general_bw = (PEAT_BW)(tmp.general_bw * r);
-            tmp.general_lat = (PEAT_LAT)(tmp.general_lat * r);
+            tmp.general_lat = (PEAT_LAT)(tmp.general_lat / r);
             extract(tmp.left_ratio_num, line.at(10));
             extract(tmp.left_ratio, line.at(11));
             extract(tmp.right_ratio_num, line.at(12));

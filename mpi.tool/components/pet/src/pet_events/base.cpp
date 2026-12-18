@@ -43,13 +43,17 @@ PET_Event::PET_Event(PET_Core *p) : PET_Time_Event(), pet_core(p), pet_node(NULL
                                     ids(1, -1), rank(-1), node(-1), thread_id(-1),
                                     is_user_code_applied(false), estimation_started(false), is_written(false), is_initiated(false),
                                     pending_reason(pr_event_not_estimated), addrs(p->model_id.num_addrs),
-                                    driver_event(NULL), host_event(NULL), container_event(NULL), nested_index_being_estimated(-1),
+                                    driver_event(NULL), host_event(NULL), container_event(NULL), starter_event(NULL), nested_index_being_estimated(-1),
 #ifndef PET_HOST_OWNS_PROGRESS
                                     progress_owner(NULL),
 #endif
                                     parallel_section_begin(NULL), prev_event(NULL), next_event(NULL),
                                     sub_t_applied(false), sub_t_ae(0), sub_t_t(0), sub_t_ae_t(0), sub_t_t_t(0),
-                                    uc_length(0), uco_length(0), finish_calculations(false), remaining_ee_events(0), treat_as_local(false), int_event_index(0), force_write(false), subtree_bound(false)
+                                    uc_length(0), uco_length(0), finish_calculations(false), remaining_ee_events(0),
+#ifdef PET_CHECK_REFS
+                                    remaining_te_events(0),
+#endif
+                                    treat_as_local(false), int_event_index(0), force_write(false), subtree_bound(false)
 {
 }
 
@@ -58,8 +62,21 @@ PET_Event *PET_Event::get_current_event()
     return get_thread()->event_being_estimated;
 }
 
+#ifdef PET_CHECK_REFS
+void PET_Event::refs_error(const char *what) const
+{
+    fprintf(stderr, "PET_CHECK_REFS: %s: %s rank %d thread %d ids %s, estimation events %lld, transfers %lld\n", what,
+            global_func_id.name_by_idx(func_id), rank, (int)thread_id, ids_str().c_str(), (long long)remaining_ee_events, (long long)remaining_te_events);
+    abort();
+}
+#endif
+
 PET_Event::~PET_Event()
 {
+#ifdef PET_CHECK_REFS
+    if (remaining_ee_events != 0 || remaining_te_events != 0)
+        refs_error("destroyed while still in use");
+#endif
     if (pet_rank) // cached pointer, set in assign_cache_pointers(): safe even during PET_Core teardown, unlike re-deriving via nodes[node].ranks[rank]
         pet_rank->unregister_event_by_ids(this);
 #ifndef PET_HOST_OWNS_PROGRESS
@@ -737,14 +754,14 @@ PET_Event *PET_Event::get_estimated_event()
 }
 PET_Event *PET_Event::query_request(PEAT_MPI_Request req)
 {
-    if (!is_compound())
-        return NULL;
+    // not only of a compound call: MPI_Send, MPI_Recv, ... hold the records the progress engine issued inside them
     const std::vector<PET_Event *> &kids = child_iteration_list(); // includes nested records
     for (size_t i = 0; i < kids.size(); i++) {
         if (kids[i] == NULL)
             break; // this part is not yet filled
-        if (kids[i]->query_request(req))
-            return kids[i];
+        PET_Event *found = kids[i]->query_request(req);
+        if (found) // the child or a record inside it
+            return found;
     }
     return NULL;
 }

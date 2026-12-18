@@ -557,8 +557,8 @@ struct Global_Parameters {
     int gather_transport_stat;
     PEAT_Signed_Num onetime_pass_per_rank;
     /* pet: process_events() repeats its passes while they change something; written events are destroyed only after it
-       returns, and every pass walks the written ones still in the lists: it returns once more than this many written
-       events per rank wait to be destroyed (--garbage-limit) */
+       returns, and every pass walks the written ones still in the lists: it returns once this many events per rank have
+       been written since (--garbage-limit) */
     PEAT_Num garbage_limit_per_rank;
     size_t max_list_size;
     PEAT_Bool aggregate_funcs;

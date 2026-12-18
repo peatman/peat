@@ -47,7 +47,7 @@
 #define PCDELIM '|'
 #define SEC_OUTPUT(x) fixed << std::setprecision(0) << x << " ( " << std::setprecision(2) << x / freq << " sec)"
 
-PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), events_destroyed(0), garbage_limit(0), iteration_stalled(false), ranks_read_num(0), globals(glob), model_id(model_id_storage)
+PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), garbage_limit(0), iteration_stalled(false), records_read(0), globals(glob), model_id(model_id_storage)
 {
     ptp = 0;
     user_region_file = 0;
@@ -382,6 +382,7 @@ PEAT_Bool PET_Core::process_events()
     std::list<PET_Event *> broken_events;
 #endif
     PEAT_UID previous_processed_events = event_processed;
+    const PEAT_UID previous_records_read = records_read;
     do {
         e_timeline_state_changed = false;
         ;
@@ -406,14 +407,36 @@ PEAT_Bool PET_Core::process_events()
                 PEAT_Clock clk;
                 for (std::map<PEAT_Rank, PET_Rank>::iterator rank_it = node_it->ranks.begin(); rank_it != node_it->ranks.end(); ++rank_it) {
                     for (std::vector<PET_Thread *>::iterator thread_it = rank_it->second.threads.begin(); thread_it != rank_it->second.threads.end(); ++thread_it) {
+#ifdef PEAT_OMP
+                        // the threads of other nodes append what they read for this rank (read_suggestion) under its lock
+                        PEAT_Mutex *list_mutex = omp_get_num_threads() > 1 ? &read_mutexes[rank_it->first] : NULL;
+#else
+                        PEAT_Mutex *list_mutex = NULL;
+#endif
                     continue_thread:
+                        if (list_mutex)
+                            list_mutex->lock_shared();
                         if ((*thread_it)->event_being_estimated == NULL || (*thread_it)->start_event_it == (*thread_it)->active_events.end()) {
                             (*thread_it)->start_event_it = (*thread_it)->active_events.begin();
                         }
+                        if (list_mutex)
+                            list_mutex->unlock_shared();
                         PET_Event *evt = NULL;
+                        auto step = [list_mutex](std::list<PET_Event *>::iterator &it) {
+                            if (list_mutex)
+                                list_mutex->lock_shared();
+                            ++it;
+                            if (list_mutex)
+                                list_mutex->unlock_shared();
+                        };
                         HANDLE_EVENT_CODE handle_err = EVENT_OK;
-                        for (std::list<PET_Event *>::iterator event_it = (*thread_it)->start_event_it; handle_err == EVENT_OK; ++event_it) {
-                            if (event_it == (*thread_it)->active_events.end()) {
+                        for (std::list<PET_Event *>::iterator event_it = (*thread_it)->start_event_it; handle_err == EVENT_OK; step(event_it)) {
+                            if (list_mutex)
+                                list_mutex->lock_shared();
+                            PET_Event *const listed = event_it == (*thread_it)->active_events.end() ? NULL : *event_it;
+                            if (list_mutex)
+                                list_mutex->unlock_shared();
+                            if (listed == NULL) {
                                 if ((*thread_it)->thread_num == 0) { // emergency read events if current queue become processed
                                     if (!is_rank_read(rank_it->first)) {
                                         PEAT_Signed_Num local_reads = 0;
@@ -452,8 +475,8 @@ PEAT_Bool PET_Core::process_events()
                                     break;
                                 }
                             }
-                            clk = (*event_it)->e_time.func.in;
-                            evt = *event_it;
+                            clk = listed->e_time.func.in;
+                            evt = listed;
                             if (evt->is_written)
                                 continue;
                             (*thread_it)->start_event_it = (*thread_it)->cached_event_it = event_it;
@@ -461,7 +484,29 @@ PEAT_Bool PET_Core::process_events()
                             PEAT_Rank rebind_tried_for_rank = -1; // bind() was tried once more after another thread read this rank to its end
                         handle_again:
                             handle_err = handle_event(evt);
-                            if (handle_err == EVENT_NOT_BOUND) { //|| handle_err == EVENT_NOT_READY
+                            if (handle_err == EVENT_NOT_READY) {
+                                // bound, but waiting for a record not read yet: e.g. a nonblocking call its peer bound before
+                                // this rank read the call's completion. Read on what it suggests; a rank read to its end, or
+                                // no suggestion, leaves it to the next pass as before
+                                const PEAT_Rank r = evt->read_suggestion();
+                                if (r >= 0 && !is_rank_read(r)) {
+                                    PEAT_Signed_Num local_reads = 0;
+#ifdef PEAT_OMP
+                                    read_mutexes[r].lock(); // its own thread and the threads of other nodes read the rank
+#endif
+                                    do {
+                                        if (get_event(r, trace_line_MPI, trace_line_TRC) == NULL)
+                                            break;
+                                        ++local_reads;
+                                    } while (local_reads < globals.onetime_pass_per_rank);
+#ifdef PEAT_OMP
+                                    read_mutexes[r].unlock();
+#endif
+                                    if (local_reads > 0)
+                                        goto handle_again;
+                                }
+                            }
+                            if (handle_err == EVENT_NOT_BOUND) {
                                 PEAT_Rank r = evt->read_suggestion();
                                 if (r >= 0) {
 #ifdef PEAT_OMP
@@ -684,10 +729,10 @@ PEAT_Bool PET_Core::process_events()
             }
         }
     } while (e_timeline_state_changed && previous_processed_events + event_processed_delta > event_processed &&
-             event_processed < events_destroyed + garbage_limit);
-    // some event is not ready (nothing was estimated then), nothing is left to read and no timeline changed:
-    // the next pass repeats this one exactly
-    iteration_stalled = !enough_events && !e_timeline_state_changed && previous_processed_events == event_processed && is_all_read();
+             event_processed < previous_processed_events + garbage_limit);
+    // some event is not ready (nothing was estimated then), nothing was read and no timeline changed: the next pass
+    // repeats this one exactly. Some ranks may be not read to the end: their events wait for the one that is not ready
+    iteration_stalled = !enough_events && !e_timeline_state_changed && previous_processed_events == event_processed && previous_records_read == records_read;
     return false;
 }
 void PET_Core::write_ompt_regions()
@@ -903,7 +948,7 @@ void PET_Core::estimate()
         process_exhaust_events();
         stalled_passes = iteration_stalled && !finished ? stalled_passes + 1 : 0;
         if (stalled_passes > 100) {
-            fprintf(stderr, "Error: estimation cannot continue after %lld of %lld events: the whole trace is read, but no "
+            fprintf(stderr, "Error: estimation cannot continue after %lld of %lld events: nothing is left to read for the waiting events and no "
                             "event can be estimated any more. Some event waits for a record the trace does not have, e.g. "
                             "nonblocking requests without completions (completion calls excluded from tracing?).%s\n",
                     (long long)event_processed, (long long)total_event_num, globals.verbose ? "" : " Rerun with --verbose for the state of the ranks.");
@@ -1015,7 +1060,8 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
         if (event->is_written)
             return false;
     }
-    std::cerr << global_func_id.name_by_idx(event->func_id) << " Rank:" << event->rank << "(" << event->thread_id << ").ID:" << event->ids_str() << ". Done." << std::endl;
+    if (globals.verbose)
+        std::cerr << global_func_id.name_by_idx(event->func_id) << " Rank:" << event->rank << "(" << event->thread_id << ").ID:" << event->ids_str() << ". Done." << std::endl;
     event = event->write_event(output_MPI, output_bind);
     if (!event)
         return false;

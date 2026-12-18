@@ -101,6 +101,7 @@ struct PET_Event : public PET_Time_Event {
        see get_completion_target()), container_event is the direct parent. The tree comes from the trace (nested
        format), see PET_Core::get_event(). */
     PET_Event *container_event;
+    PET_Event *starter_event; // the MPI_Start(all) that created it and owns it; driver_event moves on to the completion
     std::vector<PET_Event *> nested_events;
     PEAT_Signed_Num nested_index_being_estimated;
 #ifndef PET_HOST_OWNS_PROGRESS
@@ -119,6 +120,9 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Clock uc_length, uco_length;
     PEAT_Bool finish_calculations;
     PEAT_LNum remaining_ee_events;
+#ifdef PET_CHECK_REFS
+    PEAT_LNum remaining_te_events;
+#endif
     std::list<PET_Transport_Event> transport_events;
     std::list<PET_Transport_Event> uc_transport_events;
     PEAT_Bool treat_as_local;
@@ -236,6 +240,23 @@ struct PET_Event : public PET_Time_Event {
         }
         remaining_ee_events++;
     }
+#ifdef PET_CHECK_REFS
+    void decrease_te_events()
+    {
+        remaining_te_events--;
+        if (remaining_te_events < 0) {
+            pet_throw_error(get_core(), this, NULL, "Number of associated transfers falls below 0.\n");
+        }
+    }
+    void increase_te_events()
+    {
+        if (remaining_te_events < 0) {
+            pet_throw_error(get_core(), this, NULL, "Number of associated transfers falls below 0.\n");
+        }
+        remaining_te_events++;
+    }
+    void refs_error(const char *what) const;
+#endif
     virtual PEAT_Bool check_tx() const
     {
         return (global_func_id.check_property(func_id, PEAT_PROP_DATA_TX) || global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX));
@@ -818,7 +839,7 @@ struct PET_ToR_Event : public PET_Local_Event {
     {
         if ((req == request) && (get_completion() == NULL))
             return this;
-        return NULL;
+        return PET_Event::query_request(req); // a record the progress engine issued inside this call
     }
     virtual PEAT_MPI_Request get_mpi_request() const { return request; }
     virtual PEAT_MPI_Message get_mpi_message() const { return message; }
@@ -1308,6 +1329,8 @@ struct PET_Start_Event : public PET_Local_Event {
         PET_Event *evt = driven_by_request(req, true, true);
         if (evt == NULL)
             evt = driven_by_request(req, false, true);
+        if (evt == NULL) // a record of a started collective's schedule or of the progress engine, issued inside this call
+            evt = PET_Event::query_request(req);
         return evt;
     }
     virtual PET_Event *get_real_event(PET_Event *evt);

@@ -456,7 +456,7 @@ void PTP::parse_PTPD_record(PEAT_Rank rank, const Times_Sync &ptpd_times)
     PEAT_Rank freqfrank = SMP_to_master_src.at(rank);
     // assert(refrank == rank); //they should be the same now
     PTPD_master_adjustments[refrank][parsed_PTPD_records[refrank]] = ptpd_times;
-    PEAT_FREQ freq_rank = PTPD_proc_freq.count(freqfrank) == 1 ? PTPD_proc_freq.at(freqfrank) : MPM_proc_freq.count(freqfrank);
+    PEAT_FREQ freq_rank = PTPD_proc_freq.count(freqfrank) == 1 ? PTPD_proc_freq.at(freqfrank) : MPM_proc_freq.at(freqfrank);
     PEAT_FREQ freq_master_node = PTPD_proc_freq.count(master_node) == 1 ? PTPD_proc_freq.at(master_node) : MPM_proc_freq.at(master_node);
 
     PTPD_deliveries[refrank][parsed_PTPD_records[refrank]] = (ptpd_times.t2 - ptpd_times.t3) + (ptpd_times.t4 - ptpd_times.t1) * freq_rank / freq_master_node;
