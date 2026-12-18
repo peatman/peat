@@ -515,6 +515,14 @@ struct Event_Set_Stat {
     void add_event_stat(const t_stat_type t, const PEAT_Transports ct, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_MPI_Func_ID parent_func, const PEAT_Num level, const PEAT_Bool count_volume, const PEAT_Rank num_ranks, const PEAT_Message_Size send_size, const PEAT_Message_Size recv_size,
                         const PEAT_Clock prolog, const PEAT_Clock transport, const PEAT_Clock centre, const PEAT_Clock epilog, const PEAT_Clock wait, const PEAT_Clock overlap, PEAT_Bool is_rndv, PEAT_Bool is_not_verified);
     void add_ts_fs_event_stat(const t_stat_type t, PET_Event *event);
+    // prologs and epilogs measured, for the function split file (see PEAT_Function_Splitter), by function, number of ranks, size
+    struct Split_Samples {
+        std::vector<PEAT_Clock> prologs, epilogs;
+    };
+    typedef std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, Split_Samples>>> Split_Stat;
+    void add_split_stat(PET_Event *event);
+    Split_Stat &get_split_stat(const PEAT_Transports t) { return split_stat[t]; }
+    PEAT_LNum split_not_measured = 0; // calls left out
     void add_mpi_event_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_Thread thread, const PEAT_Clock in, const PEAT_Clock out, const PEAT_Clock len_in, const PEAT_Clock cpu_len_in);
     void add_uc_event_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_Clock len_in, const PEAT_Bool changed);
     void add_mpi_length_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_Message_Size msg_size, const PEAT_Clock msg_len);
@@ -529,6 +537,7 @@ struct Event_Set_Stat {
     std::map<PEAT_Rank, Stat> stat[tst_size];
     std::map<PEAT_Rank, std::map<PEAT_Num, std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>>>> stat_per_func[tst_size];
     std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> ts_fs_stat[tst_size][PEAT_TRANSPORT_MAX];
+    Split_Stat split_stat[PEAT_TRANSPORT_MAX];
 };
 
 #endif // __STAT_H__

@@ -810,7 +810,7 @@ void PET_Core::build_transport_events_list(PET_Event *event)
     // build UC events first
     PET_Rank *r = get_pet_rank(event);
     if (event->uc_transport_events.empty()) { // for children avoid putting events twice
-        std::list<PET_Transport_Event>::iterator transport_event_it = r->transport_events.begin();
+        std::deque<PET_Transport_Event>::iterator transport_event_it = r->first_transport_event(min_clock);
 
         for (; transport_event_it != r->transport_events.end(); ++transport_event_it) {
             PET_Transport_Event &evt = *transport_event_it;
@@ -849,7 +849,7 @@ void PET_Core::build_transport_events_list(PET_Event *event)
     min_clock = event->ut_time.func.in;
     max_clock = event->ut_time.func.out;
     if (event->transport_events.empty()) { // for children avoid putting events twice
-        std::list<PET_Transport_Event>::iterator transport_event_it = r->transport_events.begin();
+        std::deque<PET_Transport_Event>::iterator transport_event_it = r->first_transport_event(min_clock);
         for (; transport_event_it != r->transport_events.end(); ++transport_event_it) {
             PET_Transport_Event &evt = *transport_event_it;
             if (evt.ut_time.func.out < min_clock)

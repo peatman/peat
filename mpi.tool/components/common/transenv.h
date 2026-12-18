@@ -22,7 +22,7 @@
 #include "limits.h"
 
 struct PEAT_Trasport_Environment {
-    PEAT_FREQ frequency = -1; //(in Hz)
+    PEAT_FREQ frequency = -1; //(in Hz) of the ticks
                               // all times below are in ticks
     PEAT_BW general_bw = 0.0;
     PEAT_LAT general_lat = 0;
@@ -42,6 +42,7 @@ struct PEAT_Trasport_Environment {
     };
 };
 struct PEAT_Ext_Trasport_Environment : public PEAT_Trasport_Environment {
+    PEAT_FREQ cpu_frequency = 0; // of the processor the profile was measured on, 0: the profile does not tell
     PEAT_MPI_Message message_size;
     PEAT_Ratio mult_lat = 0.0;
     PEAT_LAT min_pre_delay = 0;

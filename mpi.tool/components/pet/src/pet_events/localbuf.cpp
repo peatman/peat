@@ -57,6 +57,6 @@ PEAT_Bool PET_Local_Buf_Event::read_event(PEAT_Rank r_rank, const String_Split &
 PET_Event *PET_Local_Buf_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d\n", inbuf_size, outbuf_size);
+    gz_MPI->printf(rank, ":%zu:%zu\n", inbuf_size, outbuf_size);
     return write_trace_line(gz_MPI);
 }

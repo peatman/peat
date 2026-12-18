@@ -267,6 +267,22 @@ void Event_Set_Stat::add_ts_fs_event_stat(const t_stat_type t, PET_Event *event)
     return;
 }
 
+void Event_Set_Stat::add_split_stat(PET_Event *event)
+{
+    PEAT_Transports t;
+    PEAT_Rank num_ranks;
+    PEAT_Message_Size size;
+    if (!event->init_ids.empty() || !event->get_split_key(t, num_ranks, size)) // started by MPI_Start(all): the parts are those of the start
+        return;
+    if (event->cpu_prolog < 0 || event->cpu_epilog < 0 || t >= PEAT_TRANSPORT_MAX) {
+        split_not_measured++;
+        return;
+    }
+    Split_Samples &samples = split_stat[t][PEAT_Func_ID_Pair(event->func_id, event->parent_func_id)][num_ranks][size];
+    samples.prologs.push_back(event->cpu_prolog);
+    samples.epilogs.push_back(event->cpu_epilog);
+}
+
 void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports ct, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_MPI_Func_ID parent_func, const PEAT_Num level, const PEAT_Bool count_volume, const PEAT_Rank num_ranks, const PEAT_Message_Size send_size, const PEAT_Message_Size recv_size,
                                     const PEAT_Clock prolog, const PEAT_Clock transport, const PEAT_Clock centre, const PEAT_Clock epilog, const PEAT_Clock wait, const PEAT_Clock overlap, PEAT_Bool is_rndv, PEAT_Bool is_not_verified)
 {

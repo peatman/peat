@@ -82,6 +82,20 @@ class PTP
             return PTPD_proc_freq.at(rank);
         }
     }
+    // the frequency of the processor of the rank; the ticks of the trace are get_trace_freq(), the processor's clocks only if
+    // its timer was the TSC. A trace that does not tell the processor frequency: the one of the timer
+    PEAT_FREQ get_trace_cpu_freq(const PEAT_Rank rank) const
+    {
+        std::map<PEAT_Rank, PEAT_Rank>::const_iterator master_it = SMP_to_master_src.find(rank);
+        if (master_it != SMP_to_master_src.end()) {
+            std::map<PEAT_Rank, PEAT_FREQ>::const_iterator freq_it = MPM_cpu_freq.find(master_it->second);
+            if (freq_it != MPM_cpu_freq.end() && freq_it->second > 0)
+                return freq_it->second;
+        }
+        return get_trace_freq(rank);
+    }
+    // cpu, nic, mpi of rank 0, as tractor recorded them; without those the trace does not tell
+    const std::map<std::string, std::string> &get_trace_info() const { return trace_info; }
     void add_rank_MPI(const PEAT_Rank rank, PEAT_Clock val)
     {
         if (rank_MPI.count(rank)) {
@@ -131,9 +145,11 @@ class PTP
     void parse(const String_Split &line, PEAT_Rank rank); // temp
     PEAT_Bool parse_node_map(File_Storage_GZ &input_map);
 
+    std::map<std::string, std::string> trace_info; // PEAT_RT_Profile_Info
     std::map<PEAT_Rank, std::string> MPM_host_names;
     std::map<std::string, PEAT_Node> map_host_names;
-    std::map<PEAT_Rank, PEAT_FREQ> MPM_proc_freq;
+    std::map<PEAT_Rank, PEAT_FREQ> MPM_proc_freq; // timer
+    std::map<PEAT_Rank, PEAT_FREQ> MPM_cpu_freq;  // processor, by the master rank of the node
     std::map<PEAT_Rank, std::string> PTPD_host_names; // used in consystency check only
     std::map<PEAT_Rank, PEAT_FREQ> PTPD_proc_freq;
     std::map<PEAT_Rank, PEAT_Clock> rank_MPI;

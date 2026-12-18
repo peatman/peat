@@ -157,7 +157,7 @@ void Comm::check_comm_free(const Global_Parameters &globals)
 void Comm::print_comm_out(const Tractor_Event &event)
 {
 #ifdef MAT_PROCESS_MPI_OUTPUT
-    output_MPI->printf(event.rank, "%s:%x:%x:%x:%llx", global_func_id.name_by_idx(event.func_id),
+    output_MPI->printf(event.rank, "%s:%llx:%llx:%llx:%llx", global_func_id.name_by_idx(event.func_id),
                        event.Comms.comm,
                        event.Comms.newcomm,
                        event.Comms.remote_comm,

@@ -130,8 +130,8 @@ PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
 PET_Event *PET_Collective_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%x:%d:%llx:%d:%d",
-                   comm, root, request, tx_bytes.size(), rx_bytes.size());
+    gz_MPI->printf(rank, ":%llx:%d:%llx:%zu:%zu",
+                   comm, (int)root, request, tx_bytes.size(), rx_bytes.size());
     for (int i = 0; i < (int)tx_bytes.size(); i++) {
         gz_MPI->printf(rank, ":%lld", tx_bytes.get(i));
     }

@@ -104,8 +104,8 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
         if (globals.verbose)
             bind_store.print_stats(stderr);
     }
-    func_split = new PEAT_Function_Splitter(globals);
-    transport = new PEAT_Transport(glob, get_target_freq());
+    func_split = new PEAT_Function_Splitter(globals, get_trace_freq(), ptp->get_trace_cpu_freq(0), ptp->get_trace_info());
+    transport = new PEAT_Transport(glob, get_trace_freq(), ptp->get_trace_cpu_freq(0), get_target_freq());
     nodes.resize(ptp->get_tgt_node_num());
     messages_bound.resize(ptp->get_rank_num());
     events_processed.resize(ptp->get_rank_num());
@@ -118,7 +118,8 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
         ranks_read[it->first] = false;
     }
     if (0 == globals.comm_rank) {
-        PCCOUT << "CPU frequency is set to " << get_trace_freq() << "\n";
+        PCCOUT << "Trace timer frequency is " << get_trace_freq() << "\n";
+        PCCOUT << "Trace CPU frequency is " << ptp->get_trace_cpu_freq(0) << "\n";
         PCCOUT << "Target CPU frequency is set to " << get_target_freq() << "\n";
         PCCOUT << "Eager/Rendevous thresholds are set to " << globals.smp_eager_threshold << "," << globals.nic_eager_threshold << "\n";
         if (globals.target_ppn > 0) {
@@ -150,6 +151,7 @@ PET_Rank *PET_Core::find_pet_rank(PEAT_Node node, PEAT_Rank rank)
 
 PET_Core::~PET_Core()
 {
+    pet_print_repeated_warnings();
     delete ptp;         // ptp = 0;
     delete transport;   // prof_hw = 0;
     delete com_store;   // com_store = 0;
@@ -182,7 +184,7 @@ PEAT_Ratio PET_Core::get_user_code_ratio(PET_Event *prev_event, PET_Event *this_
     const Event_Address_Info &c_addr = this_event->addrs;
     const Event_Address_Info &p_addr = prev_event->addrs;
     PEAT_Clock uc_len = this_event->get_user_code_length(prev_event);
-    PEAT_Ratio r = 1.0 / globals.user_regions_CPI_ratio;
+    PEAT_Ratio r = get_cpu_freq_ratio(this_event->rank) / globals.user_regions_CPI_ratio;
 #pragma omp critical(pet_stat) // the statistics are shared by the threads of all nodes
     if (find_ucr(c_addr, p_addr, r)) {
         stat.add_uc_event_stat(Event_Set_Stat::tst_orig, this_event->rank, uc_len, true);
@@ -191,7 +193,7 @@ PEAT_Ratio PET_Core::get_user_code_ratio(PET_Event *prev_event, PET_Event *this_
     } else {
         stat.add_uc_event_stat(Event_Set_Stat::tst_orig, this_event->rank, uc_len, false);
         stat.add_uc_event_stat(Event_Set_Stat::tst_trc, this_event->rank, uc_len, false);
-        stat.add_uc_event_stat(Event_Set_Stat::tst_post, this_event->rank, uc_len, false);
+        stat.add_uc_event_stat(Event_Set_Stat::tst_post, this_event->rank, (PEAT_Clock)(uc_len * r), false);
     }
     return r;
 }
@@ -1098,6 +1100,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
         }
         if (globals.gather_transport_stat) {
             stat.add_ts_fs_event_stat(Event_Set_Stat::tst_trc, event);
+            stat.add_split_stat(event);
             //		stat.add_ts_fs_event_stat(Event_Set_Stat::tst_post, event);
         }
 
@@ -1169,6 +1172,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                 }
                 if (globals.gather_transport_stat) {
                     stat.add_ts_fs_event_stat(Event_Set_Stat::tst_trc, evt);
+                    stat.add_split_stat(evt);
                     //				stat.add_ts_fs_event_stat(Event_Set_Stat::tst_post, evt);
                 }
             }
@@ -1211,9 +1215,7 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type, const 
     PEAT_Clock worst_covered_rank_covered = 0, worst_covered_rank_non_covered = 0, non_covered_max = 0,
                min_transport_len = LLONG_MAX, min_transport_rank_len = 0;
     PEAT_FREQ local_freq = 0; // get_trace_freq();//TODO add option to set it in 1 to show TSC instead second
-    if (Event_Set_Stat::tst_post == type) {
-        local_freq = get_target_freq();
-    } else if (Event_Set_Stat::tst_orig == type || Event_Set_Stat::tst_trc == type) {
+    if (Event_Set_Stat::tst_post == type || Event_Set_Stat::tst_orig == type || Event_Set_Stat::tst_trc == type) {
         local_freq = get_trace_freq();
     } else {
         assert(!"unknown Event_Set_Stat in PET_Core::print_report");
@@ -1396,9 +1398,7 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
     }
 
     PEAT_Clock local_freq = 0; // get_trace_freq();//TODO add option to set it in 1 to show TSC instead second
-    if (Event_Set_Stat::tst_post == type) {
-        local_freq = get_target_freq();
-    } else if (Event_Set_Stat::tst_orig == type || Event_Set_Stat::tst_trc == type) {
+    if (Event_Set_Stat::tst_post == type || Event_Set_Stat::tst_orig == type || Event_Set_Stat::tst_trc == type) {
         local_freq = get_trace_freq();
     } else {
         assert(!"unknow Event_Set_Stat in PET_Core::print_report");
@@ -1598,7 +1598,7 @@ void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat
             }
             SEPARATORGZ(profile_file_ptr, 0, separator_length);
             profile_file.printf(0, "%d", PEAT_RT_Event_Stat_Total);
-            profile_file.printf(0, ":%*lld", name_len + 2 * len + 2, num_events_sum);
+            profile_file.printf(0, ":%*lld", (int)(name_len + 2 * len + 2), (long long)num_events_sum);
             profile_file.printf(0, ":%*lld/%*lld", len, total_send_length_sum, len, total_recv_length_sum);
             profile_file.printf(0, ":%*lld", len, cpu_sum);
             profile_file.printf(0, ":%*.2f", len1, 100 * PEAT_Ratio(cpu_sum) / max_ranks_app_len);
@@ -1673,7 +1673,7 @@ void PET_Core::write_trace_info(const std::string &name)
                              globals.trace_files.c_str(),
                              globals.mpi_files.c_str(), globals.bind_files.c_str(), globals.transport_files.c_str(), globals.com_ext.c_str(), globals.app_ext.c_str());
         traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_CPU_Freq, ptp->get_trace_freq(0));
-        traceinfo_file.printf(0, "%d|%d|%d|%d\n", PEAT_RT_Var_Block_Info, model_id.num_tscs, model_id.num_hwcs, model_id.num_addrs);
+        traceinfo_file.printf(0, "%d|%zu|%zu|%zu\n", PEAT_RT_Var_Block_Info, model_id.num_tscs, model_id.num_hwcs, model_id.num_addrs);
         if (collectives_bound > 0)
             traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_Bind_Collective, collectives_bound);
         if (!messages_bound.empty()) {
@@ -1735,7 +1735,8 @@ PEAT_Ratio PET_Core::analyze(const std::string &output_file)
     if (!no_estimation()) {
         write_event_profile(globals.input_path + DIR_DELIMITER + "0.event_stat.post.txt", Event_Set_Stat::tst_post);
         write_transport_profile("0.transport_stat.trc.txt", Event_Set_Stat::tst_trc);
-        write_function_split_profile("0.function_split_stat.trc.txt");
+        if (globals.gather_transport_stat)
+            write_function_split_profile("0.function_split_stat.trc.txt");
     }
     return tractor / estimated;
 }

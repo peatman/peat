@@ -1433,7 +1433,7 @@ void TV::handle_info_item_clicked(QTreeWidgetItem *item, int column)
     QTreeWidget *info_view = item->treeWidget();
     if (!CommunicatorsDialog::load(info_view, elements->get_trace_info(), communicators_data))
         return;
-    const std::vector<PEAT_MPI_Comm> only(1, comm_data.toInt());
+    const std::vector<PEAT_MPI_Comm> only(1, comm_data.toULongLong());
     CommunicatorsDialog dialog(info_view);
     dialog.setWindowTitle(tr("Communicator %1").arg(QString::number(only[0], 16)));
     dialog.set_communicators(communicators_data->communicators, &only);

@@ -249,7 +249,7 @@ inline void extract(long long &val, const char *str, const int base = 10, const 
 {
     errno = 0;
     char *endptr = 0;
-    val = strtoll(str, &endptr, base);
+    val = base == 16 ? static_cast<long long>(strtoull(str, &endptr, 16)) : strtoll(str, &endptr, base); // hex: the bits, a negative value too
     CHECKERRNO();
     CHECKENDPTR();
     CHECKENDPTR2();
@@ -257,7 +257,7 @@ inline void extract(long long &val, const char *str, const int base = 10, const 
 inline void extract(long long &val, const char *str, char **endptr, const int base = 10)
 {
     errno = 0;
-    val = strtoll(str, endptr, base);
+    val = base == 16 ? static_cast<long long>(strtoull(str, endptr, 16)) : strtoll(str, endptr, base);
     CHECKERRNO();
 }
 

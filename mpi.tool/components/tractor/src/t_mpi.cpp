@@ -384,11 +384,11 @@ static int t_mpi_real_rank(long long comm64, int rank_in, long long tsc, int is_
     return -rank_in; // to signalize error
 }
 
-static int t_mpi_global_comm_id(long long comm64, long long tsc, int is_internal, int resolve)
+static PEAT_MPI_Comm t_mpi_global_comm_id(long long comm64, long long tsc, int is_internal, int resolve)
 {
     const MPI_Comm comm = t_from64<MPI_Comm>(comm64);
     if (!resolve)
-        return (PEAT_MPI_Comm)((PEAT_MPI_Long_Comm)comm);
+        return peat_handle_id64(comm);
     if (comm == MPI_COMM_WORLD)
         return 2;
     if (comm == MPI_COMM_SELF)
@@ -412,7 +412,18 @@ static void t_mpi_write_global_comms_report(void *gz, int line_prefix)
 }
 static void t_mpi_write_predefined(void *gz, int line_prefix)
 {
-    gzprintf((gzFile)gz, "%d:%d:%x:%x:%x:%x:%d:%d:%d:%x:%d\n", line_prefix, MPI_SUCCESS, MPI_UNDEFINED, MPI_COMM_WORLD, MPI_COMM_SELF, MPI_COMM_NULL, MPI_PROC_NULL, MPI_ANY_TAG, MPI_ANY_SOURCE, MPI_REQUEST_NULL, MPI_ROOT);
+    gzprintf((gzFile)gz, "%d:%d:%x:%llx:%llx:%llx:%d:%d:%d:%llx:%d\n", line_prefix, MPI_SUCCESS, MPI_UNDEFINED, peat_handle_id64(MPI_COMM_WORLD), peat_handle_id64(MPI_COMM_SELF), peat_handle_id64(MPI_COMM_NULL), MPI_PROC_NULL, MPI_ANY_TAG,
+             MPI_ANY_SOURCE, peat_handle_id64(MPI_REQUEST_NULL), MPI_ROOT);
+    char version[MPI_MAX_LIBRARY_VERSION_STRING + 1] = "", value[128];
+    int length = 0;
+    if (PMPI_Get_library_version(version, &length) == MPI_SUCCESS) { // allowed after MPI_Finalize, too
+        char *comma = strchr(version, ','); // Open MPI: the package and the build follow
+        if (comma)
+            *comma = 0;
+        peat_info_value(version, value, sizeof(value));
+        if (value[0])
+            gzprintf((gzFile)gz, "%d:mpi:%s\n", PEAT_RT_Profile_Info, value);
+    }
 }
 static void t_mpi_write_layout(void *gz, int line_prefix, int record_size, int transport_size)
 {

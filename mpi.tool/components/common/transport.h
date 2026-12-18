@@ -36,7 +36,7 @@ class PEAT_Transport
     PEAT_Ext_Trasport_Environment te_orig[PEAT_TRANSPORT_MAX];
     Global_Parameters globals;
     std::map<PEAT_Num, std::map<PEAT_MPI_Func_ID, Function_Environment>> func_env; // either statistical or real
-    PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ target_freq = 1000000000);
+    PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ timeline_freq, const PEAT_FREQ trace_cpu_freq, const PEAT_FREQ target_cpu_freq);
     virtual ~PEAT_Transport();
     PEAT_Trasport_Environment get_env(int which, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_func_id, PEAT_Message_Size message_size, PEAT_Num numa_ppn, PET_Transport_Selector ts);
     PEAT_Trasport_Environment cvt_env(const PEAT_Ext_Trasport_Environment &evt_in, PET_Transport_Selector ts);
@@ -46,7 +46,9 @@ class PEAT_Transport
     void write_func_profile(const std::string &dir, const std::string &name) const;
     void parse(const String_Split &line, PEAT_Rank rank);
     void convert_profiles();
-    PEAT_FREQ tgt_freq;
+    PEAT_Ratio get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environment &profile) const;
+    PEAT_FREQ timer_freq;              // ticks of the timelines
+    PEAT_FREQ src_cpu_freq, tgt_cpu_freq; // processors of the trace and of the target
 };
 
 #endif // __TRANSPORT_H__

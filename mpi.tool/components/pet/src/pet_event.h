@@ -83,6 +83,10 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Event_IDs start_ids; // an operation started by MPI_Start(all) (a copy of its init): the start's ids; ids are [start, index]
     PEAT_Event_IDs init_ids;  // such an operation: the ids of the MPI_*_init it was started from; empty for any other record
     PEAT_Time_Parts event_parts, o_event_parts;
+    PEAT_Bool parts_measured = false; // the parts come from transport or nested records
+    PEAT_Bool parts_from_profile = false; // the parts come from the function split file; neither: from --no-pe-split
+    PEAT_Clock cpu_prolog = -1, cpu_epilog = -1; // own cpu time before the first and after the last transfer, as traced; -1: not measured
+    PEAT_Clock nested_in_prolog = 0, nested_in_epilog = 0; // time of nested records inside these parts: not cpu time of this call
     PEAT_Rank rank;
     PEAT_Node node;
     PEAT_Thread thread_id;
@@ -385,7 +389,19 @@ struct PET_Event : public PET_Time_Event {
     }
     virtual PEAT_Bool split_event();
     PEAT_Bool split_from_records(); // duration_from_records(): the parts come from the first and the last record
+    void scale_code_around_records(PEAT_Ratio ratio); // a call split by split_from_records(): the code before, between and after the records
     virtual PEAT_Bool get_bounds();
+    // e_time / ut_time of the call: the transport records are in ut_time, with the tracer's overhead of the nested records
+    PEAT_Ratio get_ut_ratio() const { return ut_time.mpi.duration() > 0 ? (PEAT_Ratio)e_time.mpi.duration() / (PEAT_Ratio)ut_time.mpi.duration() : 1.0; }
+    PEAT_Bool drop_transport_of_nested();                  // leaves the transport calls of its own; true: there were others
+    void fit_bounds_to_nested(PEAT_Bool transport_traced); // pe window: the own work, up to the end of the last nested record
+    PEAT_Clock nested_time(PEAT_Clock till) const;         // of the nested records over by then (o_time scale)
+    PEAT_Bool nested_is_own_work() const;                  // false: its nested records are progress of other calls
+    const char *parts_source() const;                      // where prolog and epilog come from, for the trace written
+    void measure_cpu_parts();                              // cpu_prolog, cpu_epilog
+    PEAT_Bool split_by_profile();                          // false: the function split file does not have this call
+    PEAT_Bool get_split_key(PEAT_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size); // its entry there; false: none, not a call that transfers
+    void split_by_polls();                                 // a completion with nested records: waiting begins with the first poll
     virtual void concatenate_event();
     virtual PEAT_Clock nested_meat(PEAT_Clock span) const { return span; } // meat of a call timed by its records (duration_from_records()); span: first in to last out of them
     virtual PEAT_Clock scale_cpu_part(PEAT_Ratio ratio);
@@ -720,7 +736,6 @@ struct PET_ToR_Event : public PET_Local_Event {
     }
     virtual void set_block(PEAT_Bool b) { block_override = b; }
     PEAT_Bool get_block(PEAT_Bool b) { return block_override; }
-    virtual PEAT_Bool split_event();
     virtual PEAT_Bool get_bounds();
 
     virtual PEAT_MPI_Comm get_comm() const { return comm; }
@@ -1374,6 +1389,7 @@ struct PET_Completion_Event : public PET_Start_Event {
     virtual PEAT_Bool split_event();
     virtual PEAT_Bool estimate(Estimation_Event *event);
     virtual PEAT_Bool duration_from_records() const { return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; } // those two are local calls
+    PEAT_Bool is_request_release() const { return func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID; } // internal: frees a request already over
     PEAT_Bool override_children();
     PEAT_Clock get_event_start() const;  // when its first record starts (estimated), its own start without records; -1 not yet
     PEAT_Clock get_event_finish() const; // when its last record ends (estimated), its own start without records; -1 not yet

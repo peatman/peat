@@ -116,14 +116,14 @@ void Collectives::print_collective_out(const Tractor_Event &event)
 #ifdef MAT_PROCESS_MPI_OUTPUT
     switch(event.func_class) {
     case PEAT_PROP_CLASS_FIO:
-        output_MPI->printf(event.rank, "%s:%x:%llx:%llx:%lld:%lld", global_func_id.name_by_idx(event.func_id),
+        output_MPI->printf(event.rank, "%s:%llx:%llx:%llx:%lld:%lld", global_func_id.name_by_idx(event.func_id),
             event.MPIFIO.comm, event.MPIFIO.fh, event.MPIFIO.request, event.MPIFIO.offset, event.MPIFIO.bytes);
         break;
     case PEAT_PROP_CLASS_COMM:
 		comm_func_store->print_comm_out(event); // writes both lines of the record
         return;
     case PEAT_PROP_CLASS_COLLECTIVE:
-        output_MPI->printf(event.rank, "%s:%x:%d:%llx:%d:%d", global_func_id.name_by_idx(event.func_id),
+        output_MPI->printf(event.rank, "%s:%llx:%d:%llx:%d:%d", global_func_id.name_by_idx(event.func_id),
                            event.Collective.comm, event.Collective.root, event.Collective.request, event.Collective.rw_fields0, event.Collective.rw_fields1);
         for (PEAT_Signed_Num j = 0; j < event.Collective.rw_fields0; j++) {
             output_MPI->printf(event.rank, ":%lld", event.send_bytes[j]);

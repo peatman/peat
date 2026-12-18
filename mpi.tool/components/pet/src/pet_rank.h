@@ -19,6 +19,7 @@
 #ifndef __PET_RANK_H__
 #define __PET_RANK_H__
 
+#include <deque>
 #include <mutex>
 #include <shared_mutex>
 #include "common_types.h"
@@ -121,7 +122,8 @@ class PET_Rank
     int verbose; // if true, add algo debug output
     std::map<Completion_Entry, Completion_Chain> completion_chains;
     std::map<PEAT_MPI_Request, PET_Event *> pers_store; // persistent request -> a copy of its MPI_*_init (owned), copied again by every start
-    std::list<PET_Transport_Event> transport_events;
+    std::deque<PET_Transport_Event> transport_events; // of the trace, in the order of their begin
+    PEAT_Clock longest_transport_event = 0;
     static PEAT_LNum total_transport_events;
     static PEAT_LNum total_transport_events_added;
     static PEAT_LNum total_transport_events_removed;
@@ -454,6 +456,7 @@ class PET_Rank
     std::map<PEAT_Signed_Num, std::list<PET_Region>> parallel_regions;
     PEAT_Bool insert_transport_event(PET_Transport_Event &event);
     PEAT_Bool remove_transport_events(PEAT_Clock clk);
+    std::deque<PET_Transport_Event>::iterator first_transport_event(PEAT_Clock clk); // no record before it reaches clk
     PEAT_Num check_for_outstanding_progress_messages(PEAT_Clock clk)
     {
         PEAT_Num event_processed = 0;

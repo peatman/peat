@@ -51,7 +51,7 @@ PEAT_Bool PET_Comm_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_s
 PET_Event *PET_Comm_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%x:%x:%x:%x", comm, newcomm, remotecomm, request);
+    gz_MPI->printf(rank, ":%llx:%llx:%llx:%llx", comm, newcomm, remotecomm, request);
     gz_MPI->printf(rank, "\n");
     write_trace_line(gz_MPI);
     std::list<Coll_Storage>::iterator collective;

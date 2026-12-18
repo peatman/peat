@@ -151,7 +151,7 @@ PET_Event *PET_ToR_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *
     if (host_event && !host_event->force_write)
         return this;
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%llx:%llx:%d:%lld",
+    gz_MPI->printf(rank, ":%llx:%d:%llx:%llx:%d:%lld",
                    comm, peer_rank, request, message, tag, t_bytes);
     if (partitions > 0)
         gz_MPI->printf(rank, ":%lld", (long long)partitions);
@@ -761,45 +761,6 @@ PEAT_Trasport_Environment *PET_ToR_Event::get_pre_transport()
     get_core()->assign_transport(fake_evt, func_id, parent_func_id);
     return &fake_evt.tr_env;
 }
-PEAT_Bool PET_ToR_Event::split_event()
-{
-    if (event_parts.duration() > 0)
-        return true;
-    if (is_persistent_init() || get_core()->no_estimation()) {
-        return PET_Local_Event::split_event(); //  persistent request inits are like  locals
-    }
-    PEAT_Time_Parts *core_suggestion = get_core()->get_func_split(this, get_pre_transport()->t_id, t_bytes);
-    if (core_suggestion) {
-        event_parts = *core_suggestion;
-        event_parts.meat = e_time.mpi.duration() - event_parts.cpu_duration();
-        o_time.pe.in = o_time.mpi.in + o_event_parts.prolog;
-        o_time.pe.out = o_time.mpi.out - o_event_parts.epilog;
-    } else {
-        // PEAT_Num num_sends = 0, num_recvs = 0, num_isends = 0, num_irecvs = 0, num_waits = 0;
-        PET_Local_Event::split_event();
-        /*
-        for ( std::list <PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it ) {
-            if ( transport_event_it->is_wait() || transport_event_it->is_test() ) {
-                num_waits++;
-            }
-            if ( transport_event_it->is_isend() && check_tx() ) {
-                num_isends++;
-            }
-            if ( transport_event_it->is_irecv() && check_rx() ) {
-                num_irecvs++;
-            }
-            if ( transport_event_it->is_send() && check_tx() ) {
-                num_sends++;
-            }
-            if ( transport_event_it->is_recv() && check_rx() ) {
-                num_recvs++;
-            }
-        }*/
-    }
-    // if (num_waits >= num_isends + num_irecvs || num_sends > 0 || num_recvs > 0) is_verified = true;
-    return true;
-}
-
 PEAT_Bool PET_ToR_Event::get_bounds()
 {
     if (transport_events.empty() && !is_persistent_init() && is_send() && !is_non_block()) {
@@ -1420,7 +1381,7 @@ PET_Event *PET_Probe_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
     if (host_event && !host_event->force_write)
         return this;
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%llx:%llx:%d:%lld\n",
+    gz_MPI->printf(rank, ":%llx:%d:%llx:%llx:%d:%lld\n",
                    comm, peer_rank, request, message, tag, t_bytes);
     char annotation[32];
     snprintf(annotation, sizeof(annotation), "(%lld)", (long long)t_bytes);

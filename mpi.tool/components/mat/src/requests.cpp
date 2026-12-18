@@ -559,7 +559,7 @@ void Requests::print_req_out(const Tractor_Event &event)
                        event.Requests.input_request_num,
                        event.Requests.triggered_request_num,
                        event.Requests.flag);
-    output_MPI->printf(event.rank, ":%llx", event.Requests.buf);
+    output_MPI->printf(event.rank, ":%llx", (long long)(intptr_t)event.Requests.buf);
     for (int i = 0; i < event.Requests.input_request_num; i++) {
         output_MPI->printf(event.rank, ":%llx", event.requests[i]);
     }

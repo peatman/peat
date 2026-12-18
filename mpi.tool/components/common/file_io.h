@@ -213,6 +213,9 @@ class File_Storage_GZ
         fptr.at(rank).write_lock.unlock();
 #endif
     }
+#ifdef __GNUC__
+    __attribute__((format(printf, 3, 4))) // -Wformat checks the calls
+#endif
     virtual void printf(PEAT_Rank rank, const char *format, ...)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {

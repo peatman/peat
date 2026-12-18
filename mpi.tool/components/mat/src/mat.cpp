@@ -741,7 +741,7 @@ void Mat::process()
                 for (std::map<MAT_Collective_Record, MAT_Collective_Clocks>::iterator cIt = coll_func_store->printed_collective[tm_it->first].begin(); cIt != coll_func_store->printed_collective[tm_it->first].end(); ++cIt) {
                     MAT_Collective_Record record = cIt->first;
                     MAT_Collective_Clocks clocks = cIt->second;
-                    printf("%15s %10x %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
+                    printf("%15s %10llx %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
                     std::map<PEAT_Rank, PEAT_Rank> coll_ranks = comm_store->get_ranks_map_from_comm(record.comm);
                     for (std::map<PEAT_Rank, PEAT_Rank>::iterator rIt = coll_ranks.begin(); rIt != coll_ranks.end(); ++rIt) {
                         PEAT_Rank o_rank = rIt->first;
@@ -789,7 +789,7 @@ void Mat::process()
         for (std::map<MAT_Collective_Record, MAT_Collective_Clocks>::iterator cIt = coll_func_store->printed_collective[0].begin(); cIt != coll_func_store->printed_collective[0].end(); ++cIt) {
             MAT_Collective_Record record = cIt->first;
             MAT_Collective_Clocks clocks = cIt->second;
-            printf("%15s %10x %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
+            printf("%15s %10llx %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
             std::map<PEAT_Rank, PEAT_Rank> coll_ranks = comm_store->get_ranks_map_from_comm(record.comm);
             for (std::map<PEAT_Rank, PEAT_Rank>::iterator rIt = coll_ranks.begin(); rIt != coll_ranks.end(); ++rIt) {
                 PEAT_Rank o_rank = rIt->first;
@@ -947,7 +947,7 @@ void Mat::write_trace_info(const std::string &name)
                              globals.trace_files.c_str(),
                              globals.mpi_files.c_str(), globals.bind_files.c_str(), globals.transport_files.c_str(), globals.com_ext.c_str(), globals.app_ext.c_str());
         traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_CPU_Freq, ptp->get_trace_freq(0));
-        traceinfo_file.printf(0, "%d|%d|%d|%d\n", PEAT_RT_Var_Block_Info, model_id.num_tscs, model_id.num_hwcs, model_id.num_addrs);
+        traceinfo_file.printf(0, "%d|%zu|%zu|%zu\n", PEAT_RT_Var_Block_Info, model_id.num_tscs, model_id.num_hwcs, model_id.num_addrs);
         if (coll_func_store->collectives_bound > 0)
             traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_Bind_Collective, coll_func_store->collectives_bound);
         if (!p2p_func_store->messages_bound.empty()) {

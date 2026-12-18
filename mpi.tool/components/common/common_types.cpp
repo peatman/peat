@@ -104,8 +104,8 @@ void Global_Parameters::print()
     } else {
         printf("Numa PPN: %d.\n", target_numa_pp);
     }
-    printf("Target User Regions CPI Ratio: %lf\n", user_regions_CPI_ratio);
-    printf("Target MPI CPI Ratio: %lf.\n", MPI_CPI_ratio);
+    printf("Target User Regions CPI Ratio (>1: faster): %lf\n", user_regions_CPI_ratio);
+    printf("Target MPI CPI Ratio (>1: faster): %lf.\n", MPI_CPI_ratio);
     if (no_estimation) {
         printf("No estimation mode.\n");
     }
@@ -477,20 +477,20 @@ void Address_File_Storage::put_records(const User_Region_Store &user_regions)
             // ur.process();
             const std::vector<PEAT_UID> &addrs = key.addrs;
             UR_File->printf(0, "%d", PEAT_RT_User_Regions);
-            UR_File->printf(0, ":%*lld%", ID_VALUE_WIDTH, rid);
+            UR_File->printf(0, ":%*lld", ID_VALUE_WIDTH, (long long)rid);
             UR_File->printf(0, ":%*lld", USER_REGION_VALUE_WIDTH, ur.num);
             UR_File->printf(0, ":%*.2lf", USER_REGION_VALUE_WIDTH, ur.median_m_CPI);
             UR_File->printf(0, ":%*.2lf", USER_REGION_VALUE_WIDTH, ur.u_st_dev_m_CPI);
 
             UR_File->printf(0, ":%*lld", USER_REGION_VALUE_WIDTH, ur.sum_instr);
-            UR_File->printf(0, ":%*.2lf", PERCENTAGE_WIDTH, ur.sum_instr / user_regions.totals.at(rank_it->first).uc_instr);
+            UR_File->printf(0, ":%*.2lf", PERCENTAGE_WIDTH, (PEAT_Ratio)ur.sum_instr / user_regions.totals.at(rank_it->first).uc_instr);
             UR_File->printf(0, ":%*lld", USER_REGION_VALUE_WIDTH, ur.min_instr);
             UR_File->printf(0, ":%*lld", USER_REGION_VALUE_WIDTH, ur.max_instr);
             UR_File->printf(0, ":%*.2lf", USER_REGION_VALUE_WIDTH, ur.median_instr);
             UR_File->printf(0, ":%*.2lf", USER_REGION_VALUE_WIDTH, ur.u_st_dev_instr);
 
             UR_File->printf(0, ":%*lld", USER_REGION_VALUE_WIDTH, ur.sum_clock);
-            UR_File->printf(0, ":%*.2lf", PERCENTAGE_WIDTH, ur.sum_clock / user_regions.totals.at(rank_it->first).uc_clock);
+            UR_File->printf(0, ":%*.2lf", PERCENTAGE_WIDTH, (PEAT_Ratio)ur.sum_clock / user_regions.totals.at(rank_it->first).uc_clock);
             UR_File->printf(0, ":%*lld", USER_REGION_VALUE_WIDTH, ur.min_clock);
             UR_File->printf(0, ":%*lld", USER_REGION_VALUE_WIDTH, ur.max_clock);
             UR_File->printf(0, ":%*.2lf", USER_REGION_VALUE_WIDTH, ur.median_clock);
@@ -507,7 +507,7 @@ void Address_File_Storage::put_records(const User_Region_Store &user_regions)
             }
             for (std::vector<PEAT_UID>::const_iterator addr_it = addrs.cbegin(); addr_it != addrs.cend(); ++addr_it) {
                 const User_Address_Info *ua_info = get_addr_by_id(rank_it->first, *addr_it);
-                UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, ua_info->addr);
+                UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, (long long)(intptr_t)ua_info->addr);
             }
 
             UR_File->printf(0, "\n");
@@ -530,9 +530,9 @@ void Address_File_Storage::put_records(const User_Region_Store &user_regions)
         for (std::map<PEAT_UID, Object_File_Definition>::const_iterator obj_it = modules.at(rank_it->first).cbegin(); obj_it != modules.at(rank_it->first).cend(); ++obj_it) {
             UR_File->printf(0, "%d", PEAT_RT_Modules_Files_Definition);
             UR_File->printf(0, ":%*lld", ID_VALUE_WIDTH, obj_it->second.obj_id);
-            UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, obj_it->second.base_addr);
-            UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, obj_it->second.load_addr);
-            UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, obj_it->second.end_addr);
+            UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, (long long)(intptr_t)obj_it->second.base_addr);
+            UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, (long long)(intptr_t)obj_it->second.load_addr);
+            UR_File->printf(0, ":%*llx", ADDRESS_VALUE_WIDTH, (long long)(intptr_t)obj_it->second.end_addr);
             UR_File->printf(0, ":%*s%*s", PRINT_PARAMETERS(PATH_VALUE_WIDTH, obj_it->second.full_path.c_str()));
             UR_File->printf(0, "\n");
         }

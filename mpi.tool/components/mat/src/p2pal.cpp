@@ -84,7 +84,7 @@ P2PAL::~P2PAL()
 void P2PAL::print_func(const Tractor_Event &event)
 {
 #ifdef MAT_PROCESS_MPI_OUTPUT
-    output_MPI->printf(event.rank, "%s:%x:%d:%llx:%llx:%d:%lld\n", global_func_id.name_by_idx(event.func_id),
+    output_MPI->printf(event.rank, "%s:%llx:%d:%llx:%llx:%d:%lld\n", global_func_id.name_by_idx(event.func_id),
                        event.P2P.comm, event.P2P.peer, event.P2P.request, event.P2P.message, event.P2P.tag, event.P2P.transfered_bytes);
 
     event.write_trace_line(output_MPI);
@@ -249,7 +249,7 @@ void P2PAL::print_Local(const Tractor_Event &event)
         output_MPI->printf(event.rank, "%s:%d:%d:%lld:%lld:%lld\n", global_func_id.name_by_idx(event.func_id),
                            event.OMPT.kind, event.OMPT.endpoint, event.OMPT.task_data, event.OMPT.parallel_data, event.OMPT.addr_id);
     } else if (event.landbuf.buf_size >= 0 || event.landbuf.buf_count >= 0) {
-        output_MPI->printf(event.rank, "%s:%lld:%lld\n", global_func_id.name_by_idx(event.func_id), event.landbuf.buf_count, event.landbuf.buf_size);
+        output_MPI->printf(event.rank, "%s:%lld:%lld\n", global_func_id.name_by_idx(event.func_id), (long long)event.landbuf.buf_count, (long long)event.landbuf.buf_size);
     } else {
         output_MPI->printf(event.rank, "%s\n", global_func_id.name_by_idx(event.func_id));
     }
@@ -283,7 +283,7 @@ PEAT_Bool P2PAL::match_peer(matching_event_type &queues, std::list<MAT_P2P_Recor
     if (queues.empty()) {
         return false;
     }
-    P2P_Event_Key key(tag, rank, message, comm);
+    P2P_Event_Key key(tag, rank, message, comm, P2P_Event_Key::is_internal(input_record));
 
     std::list<MAT_P2P_Record *> &queue = queues[peer_rank][key];
     if (!queue.empty()) {
@@ -429,11 +429,12 @@ void P2PAL::match_waiting_sends(const PEAT_Rank recv_rank, const MAT_P2P_Record 
     const PEAT_Rank send_rank = recv.peer_rank;
     const PEAT_MPI_Tag tag = recv.tag;
     const PEAT_MPI_Comm comm = recv.comm;
+    const PEAT_Bool internal = P2P_Event_Key::is_internal(recv);
     if (send_rank < 0 || send_rank >= static_cast<PEAT_Rank>(matching_queues[qt_send].size()))
         return;
     std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>> &sends = matching_queues[qt_send][send_rank];
     for (std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>::iterator q = sends.begin(); q != sends.end(); ++q) {
-        if (q->first.tag != tag || q->first.peer != recv_rank || q->first.comm != comm)
+        if (q->first.tag != tag || q->first.peer != recv_rank || q->first.comm != comm || q->first.internal != internal)
             continue;
         std::list<MAT_P2P_Record *>::iterator recv_it;
         while (!q->second.empty() && match_peer(matching_queues[qt_recv], recv_it, *q->second.front()))
@@ -459,8 +460,8 @@ void P2PAL::bind_pair(std::list<MAT_P2P_Record *>::iterator send_it, std::list<M
 void P2PAL::bind_probes(const MAT_P2P_Record &send, const MAT_P2P_Record &recv)
 {
     // called under the pair's locks (bind_pair): the receiving rank's probes are guarded by its lock
-    if (recv.rank < 0 || recv.rank >= static_cast<PEAT_Rank>(waiting_probes.size()))
-        return;
+    if (recv.rank < 0 || recv.rank >= static_cast<PEAT_Rank>(waiting_probes.size()) || P2P_Event_Key::is_internal(recv))
+        return; // the application probes its own messages only
     std::list<MAT_Probe_Record> &probes = waiting_probes[recv.rank];
     for (std::list<MAT_Probe_Record>::iterator it = probes.begin(); it != probes.end();) {
         // envelope of the message: the sender, its tag, the receiver's communicator; posted before the receive

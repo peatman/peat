@@ -52,6 +52,6 @@ PEAT_Bool PET_OSC_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
 PET_Event *PET_OSC_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%x:%d:%llx:%llx:%d:%lld\n", comm, peer, request, window, size, t_bytes);
+    gz_MPI->printf(rank, ":%llx:%d:%llx:%llx:%lld:%lld\n", comm, peer, request, window, size, t_bytes);
     return write_trace_line(gz_MPI);
 }

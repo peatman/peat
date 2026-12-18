@@ -76,7 +76,7 @@ void FilterDialog::get_properties(TV_TraceParts &shown) const
         for (int row = 0; row < ui->tableComms->rowCount(); ++row) {
             const QTableWidgetItem *item = ui->tableComms->item(row, 0);
             if (item->checkState() != Qt::Checked)
-                shown.hidden_comms.insert(item->data(Qt::UserRole).toInt());
+                shown.hidden_comms.insert(item->data(Qt::UserRole).toULongLong());
         }
     }
     if (ranks_filled) {

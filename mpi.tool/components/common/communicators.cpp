@@ -210,7 +210,9 @@ void Communicators::process_def_comm(const String_Split &line)
 {
     // cerr << "Communicators::processDefComm " << line << endl;
     extract(CMPI_SUCCESS, line.at(1));
-    extract(CMPI_UNDEFINED, line.at(2), 16);
+    int undefined = 0; // a negative int, written as its 32 bits
+    extract(undefined, line.at(2), 16);
+    CMPI_UNDEFINED = undefined;
     extract(CMPI_COMM_WORLD, line.at(3), 16);
     extract(CMPI_COMM_SELF, line.at(4), 16);
     extract(CMPI_COMM_NULL, line.at(5), 16);

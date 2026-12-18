@@ -301,23 +301,26 @@ class PET_Core
     PEAT_Ratio print_report(const Event_Set_Stat::t_stat_type type, const PEAT_Record_Type line_prefix);
     void write_ompt_regions();
     void print_parallel_region_report(const Event_Set_Stat::t_stat_type type, const PEAT_Record_Type line_prefix);
-    PEAT_FREQ get_trace_freq() const
+    PEAT_FREQ get_trace_freq() const // of the ticks of the trace and of all timelines, estimated ones included
     {
         return freq;
     }
-    PEAT_FREQ get_target_freq() const
+    PEAT_FREQ get_target_freq() const // of the target processor
     {
         if (globals.target_freq > 0) {
             return globals.target_freq;
         } else {
-            return get_trace_freq();
+            return ptp->get_trace_cpu_freq(0);
         }
     }
-    void get_cpu_diff(PEAT_Ratio &global_freq_ratio, PEAT_Ratio &global_cpi_ratio)
+    // time on the target processor / time on the traced one for the same number of processor clocks
+    PEAT_Ratio get_cpu_freq_ratio(PEAT_Rank rank) const
     {
-        global_cpi_ratio = 1.0 / globals.MPI_CPI_ratio;
-        global_freq_ratio = (PEAT_Ratio)get_trace_freq() / (PEAT_Ratio)get_target_freq();
+        if (globals.target_freq <= 0)
+            return 1.0;
+        return (PEAT_Ratio)ptp->get_trace_cpu_freq(rank) / (PEAT_Ratio)globals.target_freq;
     }
+    PEAT_Ratio get_mpi_cpu_ratio(PEAT_Rank rank) const { return get_cpu_freq_ratio(rank) / globals.MPI_CPI_ratio; }
     PEAT_Bool handle_coll(PET_Collective_Event *);
     PEAT_Bool find_coll(PET_Collective_Event *, std::list<Coll_Storage>::iterator &);
     PEAT_Bool get_coll(const PET_Collective_Event *, std::list<Coll_Storage>::iterator &);
@@ -400,11 +403,7 @@ class PET_Core
         return get_pet_rank(rank)->remove_persistent_request(request);
     };
     PEAT_Bool assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id);
-    PEAT_Time_Parts *get_func_split(PET_Event *evt, PEAT_Transports t, PEAT_Message_Size size)
-    {
-        PEAT_Func_ID_Pair pair(evt->func_id, evt->parent_func_id);
-        return func_split->get_func_split(t, pair, evt->get_ranks_num(), size);
-    }
+    const PEAT_Function_Splitter *get_func_split() const { return func_split; }
     void build_transport_events_list(PET_Event *event);
     PEAT_Bool read_transport_events(PET_Event *event);
     PEAT_Bool update_time_predictor(PEAT_Clock &, PET_Time_Event *, PET_Event *);

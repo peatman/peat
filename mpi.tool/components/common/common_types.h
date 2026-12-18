@@ -543,7 +543,7 @@ struct Global_Parameters {
     PEAT_Message_Size smp_eager_threshold;
     PEAT_Message_Size short_threshold[PEAT_TRANSPORT_MAX];
     PEAT_Bool HBM_enabled;
-    PEAT_Ratio MPI_CPI_ratio;
+    PEAT_Ratio MPI_CPI_ratio; // both: CPI of the traced CPU / CPI of the target one, > 1: the target is faster
     PEAT_Ratio user_regions_CPI_ratio;
     PEAT_BW ddr_bw_o, qpi_bw_o, nic_bw_o;
     PEAT_BW ddr_bw_t, qpi_bw_t, nic_bw_t;
@@ -910,7 +910,8 @@ struct PEAT_Time_Parts {
 struct PEAT_Ext_Time_Parts {
     PEAT_FREQ frequency = 0;
     PEAT_Message_Size message_size = 0;
-    PEAT_Time_Parts time_parts[4];
+    PEAT_LNum num_calls = 0;       // measured
+    PEAT_Time_Parts time_parts[4]; // min, avg, median, max: prolog and epilog apart, not those of one call
 };
 
 struct PEAT_Numa_Node {

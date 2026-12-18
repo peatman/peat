@@ -42,23 +42,27 @@ PET_MAIN_FILES = collstorage pet_bind pet_core pet_node pet_rank pet_thread requ
 PET_EVENT_FILES = base collective comm completion local localbuf osc start tar tor gpu ompt
 COMMON_FILES = file_io func_id utils common_types communicators transport model_id ptp func_split
 
-HEADERS=$(addsuffix .h, $(PET_MAIN_FILES)) $(addprefix ../../common/, $(addsuffix .h, $(COMMON_FILES)))
 OBJECTS=$(addsuffix .o, $(COMMON_FILES)) $(addsuffix .o, $(PET_EVENT_FILES)) $(addsuffix .o, $(PET_MAIN_FILES)) main.o
 
 $(EXECUTABLE): $(OBJECTS)
 	$(CXX) $(CXXFLAGS) $(OBJECTS) -o $@ $(ZLIBLIB)
 
-%.o : %.cpp  #$(HEADERS)
-	$(CXX) -c $(CXXFLAGS) $< -o $@
+# headers every object was built from, written by the compiler next to it (.d); the Makefile itself: its flags may have changed
+DEPFLAGS=-MMD -MP
+$(OBJECTS): Makefile
+-include $(OBJECTS:.o=.d)
 
-%.o : ../../common/%.cpp  #$(HEADERS)
-	$(CXX) -c $(CXXFLAGS) $< -o $@
+%.o : %.cpp
+	$(CXX) -c $(CXXFLAGS) $(DEPFLAGS) $< -o $@
 
-%.o : pet_events/%.cpp  #$(HEADERS)
-	$(CXX) -c $(CXXFLAGS) $< -o $@
+%.o : ../../common/%.cpp
+	$(CXX) -c $(CXXFLAGS) $(DEPFLAGS) $< -o $@
+
+%.o : pet_events/%.cpp
+	$(CXX) -c $(CXXFLAGS) $(DEPFLAGS) $< -o $@
 
 clean:
-	rm -f $(OBJECTS) $(EXECUTABLE)
+	rm -f $(OBJECTS) $(OBJECTS:.o=.d) $(EXECUTABLE)
 
 install: $(EXECUTABLE)
 	mkdir -p ../../../bin

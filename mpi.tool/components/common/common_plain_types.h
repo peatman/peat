@@ -30,10 +30,9 @@
 #include "mpi_func_ids.h"
 
 // typedef int MPI_Comm;
-typedef int PEAT_MPI_Comm;
-typedef long long PEAT_MPI_Long_Comm;
-typedef int PEAT_MPI_Window;
-typedef int PEAT_MPI_Const;
+typedef unsigned long long PEAT_MPI_Comm;   // the trace's id of a communicator, or its handle (a pointer in Open MPI) where the trace has no ids
+typedef unsigned long long PEAT_MPI_Window; // the handle: a pointer in Open MPI
+typedef long long PEAT_MPI_Const;           // signed: MPI_UNDEFINED and MPI_PROC_NULL are negative and compared with ranks
 typedef int PEAT_Signed_Num;
 typedef int PEAT_PCV;
 typedef unsigned char PEAT_Byte;
@@ -169,6 +168,7 @@ typedef enum PEAT_Record_Type {
     PEAT_RT_TRANSPORT_Correction_Vars,
     PEAT_RT_Func_Dev,
     PEAT_RT_Func_Split,
+    PEAT_RT_Profile_Info, // key:value, the machine a trace or a profile was taken on: cpu, cpu_freq, memory, nic, transport, mpi
     PEAT_RT_VAPA_Translation = 88, // user under conditional compilation to provide special table with VirtualAddresses translated to Physical Addresses (kernel space addresses)
     PEAT_RT_MET_P2P_Record = 100,
     PEAT_RT_MET_COLLECTIVE_Record,
@@ -295,6 +295,8 @@ static inline const char *print_record_type(PEAT_Record_Type id)
         return "PEAT_RT_Func_Dev";
     case PEAT_RT_Func_Split:
         return "PEAT_RT_Func_Split";
+    case PEAT_RT_Profile_Info:
+        return "PEAT_RT_Profile_Info";
     case PEAT_RT_MET_P2P_Record:
         return "PEAT_RT_MET_P2P_Record";
     case PEAT_RT_MET_COLLECTIVE_Record:

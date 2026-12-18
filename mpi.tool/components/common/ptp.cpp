@@ -105,6 +105,10 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
             MPMMasterGrp.push_back(grpRank);
         }
     } break;
+    case PEAT_RT_Profile_Info:
+        if (rank == 0 && line.size() > 2)
+            trace_info[line.at(1)] = line.at(2);
+        break;
     case PEAT_RT_CPU_Freq: {
         PEAT_FREQ rankFreq = 0;
         extract(rankFreq, line.at(2));
@@ -142,6 +146,7 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
             extract(masterRank, ranksLine.c_str());
             std::size_t linePos = 0;
             master_to_node_src[masterRank] = nodeID;
+            extract(MPM_cpu_freq[masterRank], line.at(2));
             // PTPCERR << "Adding SMP GRP record for " << rankANDnode(rank) << " Ranks in Group " << ranks << endl;
             for (int i = 0; i < nodePPN; ++i) {
                 PEAT_Rank smpRank = 0;

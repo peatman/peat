@@ -342,19 +342,209 @@ PEAT_Bool PET_Event::split_from_records()
     const size_t size = nested_events.size();
     event_parts.prolog = nested_events[0]->e_time.func.in - e_time.func.in;
     event_parts.epilog = e_time.func.out - nested_events[size - 1]->e_time.func.out;
+    parts_measured = get_event_type() != PET_EVENT_TYPE_COMPLETION; // a completion polls before its first record
     // TODO get better approxiamtion
     event_parts.meat = nested_events[size - 1]->e_time.func.out - nested_events[0]->e_time.func.in;
+#ifdef PET_SPLIT_OWN_PARTS
+    if (get_event_type() == PET_EVENT_TYPE_COMPLETION)
+        split_by_polls();
+#endif
+    measure_cpu_parts();
+    if (!parts_measured && split_by_profile())
+        parts_from_profile = true;
     o_event_parts = event_parts;
     o_time.pe.in = o_time.mpi.in + o_event_parts.prolog;
     o_time.pe.out = o_time.mpi.out - o_event_parts.epilog;
+    if (get_event_type() != PET_EVENT_TYPE_COMPLETION) // around the records of a completion it polls: waiting, not cpu code
+        scale_code_around_records(get_core()->get_mpi_cpu_ratio(rank));
+    else if (parts_measured || parts_from_profile)
+        PET_Event::scale_cpu_part(get_core()->get_mpi_cpu_ratio(rank));
     return true;
+}
+PEAT_Bool PET_Event::nested_is_own_work() const
+{
+    return is_compound() || get_event_type() == PET_EVENT_TYPE_START || get_event_type() == PET_EVENT_TYPE_COMPLETION;
+}
+PEAT_Bool PET_Event::drop_transport_of_nested()
+{
+    const size_t all = transport_events.size();
+    transport_events.remove_if([this](const PET_Transport_Event &te) {
+        for (const PET_Event *record : nested_events)
+            if (te.ut_time.func.in >= record->ut_time.func.in && te.ut_time.func.out <= record->ut_time.func.out)
+                return true;
+        return false;
+    });
+    return transport_events.size() != all;
+}
+PEAT_Clock PET_Event::nested_time(PEAT_Clock till) const
+{
+    PEAT_Clock total = 0;
+    for (const PET_Event *record : nested_events)
+        if (record->e_time.func.out <= till)
+            total += record->e_time.func.duration();
+    return total;
+}
+void PET_Event::fit_bounds_to_nested(PEAT_Bool transport_traced)
+{
+    if (nested_events.empty() || !(e_time.pe.in > 0 || (transport_traced && nested_is_own_work())))
+        return; // no work of its own is seen
+    PEAT_Clock first = e_time.pe.in > 0 ? e_time.pe.in : LLONG_MAX, last = e_time.pe.in > 0 ? e_time.pe.out : 0;
+    if (nested_is_own_work())
+        first = __min__(first, nested_events.front()->e_time.func.in);
+    last = __max__(last, nested_events.back()->e_time.func.out);
+    e_time.pe.in = __min__(__max__(first, e_time.mpi.in), e_time.mpi.out);
+    e_time.pe.out = __max__(__min__(last, e_time.mpi.out), e_time.pe.in);
+    nested_in_prolog = __min__(nested_time(e_time.pe.in), e_time.pe.in - e_time.mpi.in);
+}
+void PET_Event::measure_cpu_parts()
+{
+    if (!parts_measured)
+        return;
+    if (!duration_from_records() || !has_nested() || get_event_type() == PET_EVENT_TYPE_COMPLETION) {
+        cpu_prolog = event_parts.prolog - nested_in_prolog;
+        cpu_epilog = event_parts.epilog - nested_in_epilog;
+        return;
+    }
+    // down to the first and the last transfer of its records; the records that free requests transfer nothing
+    for (size_t i = 0; i < nested_events.size(); i++) {
+        const PET_Event *record = nested_events[i];
+        if (record->cpu_prolog >= 0)
+            cpu_prolog = record->e_time.func.in - e_time.func.in + record->cpu_prolog;
+        if (cpu_prolog >= 0 || record->get_event_type() != PET_EVENT_TYPE_COMPLETION)
+            break;
+    }
+    for (size_t i = nested_events.size(); i-- > 0;) {
+        const PET_Event *record = nested_events[i];
+        if (record->cpu_epilog >= 0)
+            cpu_epilog = e_time.func.out - record->e_time.func.out + record->cpu_epilog;
+        if (cpu_epilog >= 0 || record->get_event_type() != PET_EVENT_TYPE_COMPLETION)
+            break;
+    }
+}
+PEAT_Bool PET_Event::get_split_key(PEAT_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size)
+{
+    if (is_persistent_init())
+        return false;
+    t = PEAT_TRANSPORT_COLLECTIVE;
+    num_ranks = get_ranks_num();
+    size = __max__(__max__(get_real_tx_bytes(), get_real_rx_bytes()), (PEAT_Message_Size)0);
+    switch (get_event_type()) {
+    case PET_EVENT_TYPE_TOR:
+    case PET_EVENT_TYPE_TAR:
+        t = static_cast<PET_ToR_Event *>(this)->get_pre_transport()->t_id;
+        return true;
+    case PET_EVENT_TYPE_COLLECTIVE:
+    case PET_EVENT_TYPE_COMM:
+        return true;
+    case PET_EVENT_TYPE_COMPLETION:
+        if (!duration_from_records() || static_cast<PET_Completion_Event *>(this)->is_request_release())
+            return false;
+        // fall through
+    case PET_EVENT_TYPE_START:
+        num_ranks = 0;
+        size = (PEAT_Message_Size)static_cast<PET_Start_Event *>(this)->input_request_num;
+        return true;
+    default:
+        return false;
+    }
+}
+PEAT_Bool PET_Event::split_by_profile()
+{
+    const PEAT_Function_Splitter *profile = get_core()->get_func_split();
+    if (profile->empty() || get_core()->no_estimation())
+        return false;
+    // an operation started by MPI_Start(all) has the parts of the start: it has no record of its own
+    PET_Event *call = !init_ids.empty() && starter_event ? starter_event : this;
+    PEAT_Transports t;
+    PEAT_Rank num_ranks;
+    PEAT_Message_Size size;
+    PEAT_Time_Parts parts;
+    if (!call->get_split_key(t, num_ranks, size) || !profile->get_func_split(t, PEAT_Func_ID_Pair(call->func_id, call->parent_func_id), num_ranks, size, parts))
+        return false;
+    const PEAT_Clock length = e_time.mpi.duration();
+    if (has_nested() && nested_is_own_work()) { // its records are its work: it begins with the first of them at the latest
+        parts.prolog = __min__(parts.prolog, __max__(nested_events.front()->e_time.func.in - e_time.mpi.in, (PEAT_Clock)0));
+        parts.epilog = __min__(parts.epilog, __max__(e_time.mpi.out - nested_events.back()->e_time.func.out, (PEAT_Clock)0));
+    }
+    const PEAT_Clock own = __max__(length - (nested_is_own_work() ? 0 : nested_time(e_time.mpi.out)), (PEAT_Clock)0);
+    if (parts.cpu_duration() > own) { // the traced call was faster than the profile: nothing but cpu time
+        parts.prolog = (PEAT_Clock)((PEAT_Ratio)own * parts.prolog / parts.cpu_duration());
+        parts.epilog = own - parts.prolog;
+    }
+    if (has_nested() && !nested_is_own_work()) {
+        // records of other calls stay where they ran: the prolog goes around those it meets
+        PEAT_Clock left = parts.prolog, pos = e_time.mpi.in;
+        for (const PET_Event *record : nested_events) {
+            const PEAT_Clock code = record->e_time.func.in - pos;
+            if (left <= code)
+                break;
+            left -= __max__(code, (PEAT_Clock)0);
+            nested_in_prolog += record->e_time.func.out - __max__(record->e_time.func.in, pos);
+            pos = record->e_time.func.out;
+        }
+        parts.prolog += nested_in_prolog;
+        parts.epilog = __min__(parts.epilog, __max__(e_time.mpi.out - nested_events.back()->e_time.func.out, (PEAT_Clock)0));
+        if (parts.cpu_duration() > length)
+            parts.prolog = length - parts.epilog;
+    }
+    event_parts.prolog = parts.prolog;
+    event_parts.epilog = parts.epilog;
+    event_parts.meat = length - parts.cpu_duration();
+    return true;
+}
+const char *PET_Event::parts_source() const
+{
+    if (get_core()->no_estimation() && !parts_measured)
+        return "-";
+    if (parts_measured)
+        return duration_from_records() && has_nested() && get_event_type() != PET_EVENT_TYPE_COMPLETION ? "records" : "transport";
+    return parts_from_profile ? "profile" : "option";
+}
+void PET_Event::split_by_polls()
+{
+    get_core()->build_transport_events_list(this);
+    drop_transport_of_nested();
+    const PEAT_Clock ut_length = ut_time.mpi.duration();
+    PEAT_Clock first = -1, last = -1;
+    for (const PET_Transport_Event &te : transport_events) {
+        if (!te.is_any_tx() && !te.is_any_rx())
+            continue;
+        if (first < 0)
+            first = te.ut_time.mpi.in - ut_time.mpi.in;
+        last = __max__(last, te.ut_time.mpi.out - ut_time.mpi.in);
+    }
+    if (first < 0 || last > ut_length || ut_length <= 0)
+        return;
+    const PEAT_Ratio r = (PEAT_Ratio)e_time.mpi.duration() / (PEAT_Ratio)ut_length;
+    event_parts.prolog = __min__(event_parts.prolog, (PEAT_Clock)(first * r));
+    event_parts.epilog = __min__(event_parts.epilog, (PEAT_Clock)((ut_length - last) * r));
+    event_parts.meat = e_time.mpi.duration() - event_parts.prolog - event_parts.epilog;
+    parts_measured = true;
+}
+void PET_Event::scale_code_around_records(PEAT_Ratio ratio)
+{
+    // the records have scaled their own parts already, here they only move
+    PET_Event::scale_cpu_part(ratio);
+    PEAT_Clock sub_t = o_event_parts.prolog - event_parts.prolog;
+    PEAT_Clock prev_out = 0;
+    for (size_t i = 0; i < nested_events.size(); i++) {
+        const PEAT_Clock code = i > 0 ? nested_events[i]->e_time.func.in - prev_out : 0;
+        prev_out = nested_events[i]->e_time.func.out;
+        if (code > 0)
+            sub_t += code - (PEAT_Clock)(code * ratio);
+        if (sub_t != 0)
+            nested_events[i]->move_event(sub_t);
+    }
 }
 void PET_Event::concatenate_event()
 {
     if (duration_from_records() && has_nested()) { // the call ends with its last record
         const size_t size = nested_events.size();
         e_time.func.out = e_time.mpi.out = nested_events[size - 1]->e_time.func.out + event_parts.epilog;
-        event_parts.meat = nested_meat(nested_events[size - 1]->e_time.func.out - nested_events[0]->e_time.func.in);
+        // a completion split by its polls waits already before the first record
+        const PEAT_Bool by_polls = get_event_type() == PET_EVENT_TYPE_COMPLETION && (parts_measured || parts_from_profile);
+        const PEAT_Clock first = by_polls ? e_time.mpi.in + event_parts.prolog : nested_events[0]->e_time.func.in;
+        event_parts.meat = nested_meat(nested_events[size - 1]->e_time.func.out - first);
     }
     e_time.func.in = e_time.mpi.in;
     e_time.mpi.out = e_time.func.out = e_time.mpi.in + event_parts.prolog +
@@ -429,7 +619,7 @@ PET_Event *PET_Event::write_trace_line(File_Storage_GZ *gz_MPI, const char *anno
                    e_time.pe.out);
 #endif
     for (int i = 0; i < (int)get_core()->model_id.num_addrs; i++) {
-        gz_MPI->printf(rank, ":%lx", addrs.addr[i]);
+        gz_MPI->printf(rank, ":%llx", addrs.addr[i]);
     }
 #if 1 // def _DEBUG
     /*
@@ -443,6 +633,8 @@ PET_Event *PET_Event::write_trace_line(File_Storage_GZ *gz_MPI, const char *anno
     PEAT_Ratio r = (PEAT_Ratio)o_event_parts.meat / (PEAT_Ratio)event_parts.meat;
     PEAT_Ratio r_t = (PEAT_Ratio)o_event_parts.duration() / (PEAT_Ratio)event_parts.duration();
     gz_MPI->printf(rank, ";  \t ef=%lld:of=%lld:r=%lf:%lf\t st=%lld:se=%lld(%lld):head=%lld:tail=%lld", event_parts.meat, o_event_parts.meat, r, r_t, sub_t_t, sub_t_ae, sub_t_ae_t, head, tail);
+    gz_MPI->printf(rank, "\t pr=%lld>%lld:ep=%lld>%lld:in=%lld:wt=%lld:by=%s", o_event_parts.prolog, event_parts.prolog, o_event_parts.epilog, event_parts.epilog,
+                   nested_in_prolog + nested_in_epilog, event_parts.stat.wait, parts_source());
     gz_MPI->printf(rank, " \t %s", global_func_id.name_by_idx(func_id));
     std::map<std::string, PEAT_LNum> transport_funcs;
     for (std::list<PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it) {
@@ -652,9 +844,7 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
 
 void PET_Event::scale_event()
 {
-    PEAT_Ratio global_freq_ratio, global_cpi_ratio;
-    get_core()->get_cpu_diff(global_freq_ratio, global_cpi_ratio);
-    scale_cpu_part(global_cpi_ratio);
+    scale_cpu_part(get_core()->get_mpi_cpu_ratio(rank));
     /*if (driver_event == NULL && host_event == NULL) {
         get_core()->update_active_event_chain(sub_t_ae, this);
         sub_t_applied = false;//clear this flag
@@ -958,7 +1148,13 @@ PEAT_Bool PET_Event::split_event()
     if (duration_from_records() && has_nested())
         return split_from_records();
     get_core()->build_transport_events_list(this);
+#ifdef PET_SPLIT_OWN_PARTS
+    const PEAT_Bool nested_transport = drop_transport_of_nested();
     get_bounds();
+    fit_bounds_to_nested(nested_transport);
+#else
+    get_bounds();
+#endif
     if (e_time.pe.in > 0) {
         if (e_time.pe.in < e_time.mpi.in) {
             char buf[128];
@@ -975,11 +1171,18 @@ PEAT_Bool PET_Event::split_event()
         event_parts.prolog = e_time.pe.in - e_time.mpi.in;
         event_parts.epilog = e_time.mpi.out - e_time.pe.out;
         event_parts.meat = e_time.mpi.duration() - event_parts.prolog - event_parts.epilog;
+        parts_measured = true;
+        measure_cpu_parts();
+    } else if (split_by_profile()) {
+        parts_from_profile = true;
     } else {
         switch (get_core()->globals.part_receiver) {
         case PET_Part_Receiver_PROLOG:
             event_parts.prolog = e_time.mpi.duration();
             event_parts.meat = event_parts.epilog = 0;
+#ifdef PET_SPLIT_OWN_PARTS
+            nested_in_prolog = __min__(nested_time(e_time.mpi.out), event_parts.prolog);
+#endif
             break;
         case PET_Part_Receiver_MEAT:
             event_parts.meat = e_time.mpi.duration();
@@ -988,6 +1191,9 @@ PEAT_Bool PET_Event::split_event()
         case PET_Part_Receiver_EPILOG:
             event_parts.epilog = e_time.mpi.duration();
             event_parts.meat = event_parts.prolog = 0;
+#ifdef PET_SPLIT_OWN_PARTS
+            nested_in_epilog = __min__(nested_time(e_time.mpi.out), event_parts.epilog);
+#endif
             break;
         default:
             pet_throw_error(get_core(), this, NULL, "Wrong Receiver Part.\n");
@@ -1003,6 +1209,7 @@ PEAT_Bool PET_Event::split_event()
 }
 PEAT_Bool PET_Event::get_bounds()
 {
+    const PEAT_Ratio r = get_ut_ratio();
     for (std::list<PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it) {
         if (transport_event_it->is_any_tx() || transport_event_it->is_any_rx()) {
             PEAT_Clock d = transport_event_it->ut_time.mpi.in - ut_time.mpi.in;
@@ -1011,11 +1218,11 @@ PEAT_Bool PET_Event::get_bounds()
                 // assert( d >= 0 );
                 // assert( d2 >= 0 );
                 if (t_time.pe.in <= 0) {
-                    t_time.pe.in = t_time.func.in + d;
-                    e_time.pe.in = e_time.func.in + d;
+                    t_time.pe.in = t_time.func.in + (PEAT_Clock)(d * r);
+                    e_time.pe.in = e_time.func.in + (PEAT_Clock)(d * r);
                 }
-                t_time.pe.out = t_time.func.out - d2;
-                e_time.pe.out = e_time.func.out - d2;
+                t_time.pe.out = t_time.func.out - (PEAT_Clock)(d2 * r);
+                e_time.pe.out = e_time.func.out - (PEAT_Clock)(d2 * r);
             }
         } else {
             pet_warning(pet_core, this, "Unclassified transport event.\n");
@@ -1051,8 +1258,9 @@ PEAT_Clock PET_Event::scale_cpu_part(PEAT_Ratio ratio)
     PEAT_Clock old_epilog_length = event_parts.epilog;
     PEAT_Clock old_transport_length = event_parts.meat;
 
-    PEAT_Clock new_prolog_length = (PEAT_Clock)(ratio * old_prolog_length);
-    PEAT_Clock new_epilog_length = (PEAT_Clock)(ratio * old_epilog_length);
+    // nested records scale themselves
+    PEAT_Clock new_prolog_length = (PEAT_Clock)(ratio * (old_prolog_length - nested_in_prolog)) + nested_in_prolog;
+    PEAT_Clock new_epilog_length = (PEAT_Clock)(ratio * (old_epilog_length - nested_in_epilog)) + nested_in_epilog;
     PEAT_Clock new_transport_length = old_transport_length;
     PEAT_Clock prolog_adjustment = old_prolog_length - new_prolog_length;
     PEAT_Clock transport_adjustment = old_transport_length - new_transport_length;

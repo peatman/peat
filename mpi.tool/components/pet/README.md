@@ -39,6 +39,14 @@ short format
 -o value or 
 -o comma_separated_values
 
+Estimated trace:
+tractor_t.mpi.<rank>.out.gz has a comment after ';' in every record, for the reader (times in ticks of the trace, traced>estimated):
+  ef, of - meat estimated and traced, their ratio and the one of the whole calls; st - tool overhead taken out; se - time
+  the estimation took off the call (and off everything before it); head, tail - shift of its begin and end against the trace;
+  pr, ep - prolog and epilog; in - time of the records of other calls inside of them; wt - waiting for the transfer to begin;
+  by - where the prolog and epilog come from: transport records, nested records, profile (--function-split-file) or
+  option (--no-pe-split); then the function and its transport calls
+
 Options list:
 --verbose - produce debug output (a line on stderr for every event written and destroyed among it: large on big traces)
 --func-id-print - print func ids at the begining
@@ -55,11 +63,20 @@ Options list:
   (default epilog: CPU time; meat: transfer time)
 --transport-selection= (-s) [min,avg,max] select values from (transport) profile
 --config-file (-c)  - specifies config file (where options may be specified instead of writing them into command line)
---function-split-file= (-f) - name of function split file (not used yet)
---CPI-scale=('a') mpi_scale[,user_region_scale] - CPI for mpi function and for user regions missing in user regiosn file
+--function-split-file= (-f) - name of function split file: prolog and epilog of the MPI calls, for traces without
+  transport records; a call measured in the trace itself keeps its own split, a function the file does not have falls
+  back to --no-pe-split. --transport-selection selects min, avg, median or max of it. -g writes it as 0.function_split_stat.trc.txt in the current
+  directory, from a trace with transport records. It is valid only for the CPU, memory, NIC, transport and MPI it was
+  measured on: check the 84: lines at its beginning (tractor records the CPU, the MPI
+  and InfiniBand adapters, fill the rest) and tell them in its name, e.g.
+  8260-2993-ddr4_2933-ib_200-verbs-mpich_5.0.1.split. cpu_freq is used, so keep it right
+--CPI-scale= (-a) user_scale[,mpi_scale] - speedup of the user code and of the CPU code of the MPI functions against the
+  traced CPU at the same frequency (a single value: the user code only): the time is divided by it, so a value > 1 makes the code FASTER, < 1 slower (it is
+  CPI of the traced CPU / CPI of the target one, not the reverse). Default 1,1. It multiplies with --target-cpu-freq
 --working-dir= (-w) specifies working directory if omitted current directory will be used
 --eager-thresholds=(-e) <smp_eager_threshold,netmod_eager_threshold>
---target-cpu-freq=freq specifies target CPU frequency,
+--target-cpu-freq=freq specifies target CPU frequency in Hz (default: the CPU of the trace). The CPU parts of the calls, the
+  pre/post delays of the transport profile and the user code keep their number of CPU clocks; transfer times do not change
 --target-ppn=<ppn,numa_pp> specifies target Processes Per Node and Processes Per NUMA Node
 --garbage-limit=<N> destroy the written events once N per rank have been written since the last time (default 1000): a
   pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one

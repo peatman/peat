@@ -58,7 +58,7 @@ PEAT_Clock PET_Thread::delete_processed_events()
         assert(event);
         if (event->release()) {
             if (event->safe_to_delete() && (rank->rank_finished || *tail_evt_it != event) && event->can_be_destroyed()) {
-                latest_clock = event->e_time.func.out;
+                latest_clock = event->ut_time.func.out; // the scale of the transport records
                 evt_it = delete_event(evt_it);
                 start_event_it = cached_event_it = evt_it;
                 if (evt_it != active_events.end())

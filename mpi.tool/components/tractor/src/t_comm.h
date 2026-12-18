@@ -195,13 +195,13 @@ struct t_local_comms {
                 return result->gid;
             }
             __DEBUG_EPILOG_COMM_LAYER__
-            return (PEAT_MPI_Comm)(intptr_t)comm;
+            return peat_handle_id64(comm);
         } else {
             __DEBUG_EPILOG_COMM_LAYER__
-            return (PEAT_MPI_Comm)(intptr_t)comm;
+            return peat_handle_id64(comm);
         }
       __DEBUG_EPILOG_COMM_LAYER__
-      return (PEAT_MPI_Comm)(intptr_t)comm;
+      return peat_handle_id64(comm);
     }
     int user_index,internal_index;
     int comm_world_size;

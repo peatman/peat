@@ -23,7 +23,7 @@ ZLIBLIB=-lz
 DEFINES=-DMAT_PROCESS_MPI_OUTPUT
 
 # off: collective matching walks the (comm, function) queues instead (see collectives.h); output must be identical either way.
-# No header dependencies here: run make clean when switching it.
+# Given on the command line it does not rebuild the objects (make tracks files, not flags): run make clean when switching it.
 MAT_INDEXED_COLLECTIVES=on
 ifeq "$(MAT_INDEXED_COLLECTIVES)" "on"
 DEFINES+=-DMAT_INDEXED_COLLECTIVES
@@ -71,20 +71,24 @@ endif
 MAIN_FILES = collectives mat p2pal requests osc tempdebug tevent gpu comm request_store
 COMMON_FILES = file_io func_id utils common_types ptp communicators model_id
 
-#HEADERS=$(addsuffix .h, $(MAIN_FILES)) $(addprefix ../../common/, $(addsuffix .h, $(COMMON_FILES)))
 OBJECTS=$(addsuffix .o, $(COMMON_FILES)) $(addsuffix .o, $(MAIN_FILES)) main.o
 
 $(EXECUTABLE): $(OBJECTS)
 	$(CXX) $(CXXFLAGS) $(OBJECTS) $(ZLIBLIB) -o $@
 
-%.o : ../../common/%.cpp #$(HEADERS)
-	$(CXX) -c $(CXXFLAGS) $< -o $@
+# headers every object was built from, written by the compiler next to it (.d); the Makefile itself: its flags may have changed
+DEPFLAGS=-MMD -MP
+$(OBJECTS): Makefile
+-include $(OBJECTS:.o=.d)
 
-%.o : %.cpp #$(HEADERS)
-	$(CXX) -c $(CXXFLAGS) $< -o $@
+%.o : ../../common/%.cpp
+	$(CXX) -c $(CXXFLAGS) $(DEPFLAGS) $< -o $@
+
+%.o : %.cpp
+	$(CXX) -c $(CXXFLAGS) $(DEPFLAGS) $< -o $@
 
 clean:
-	rm -f $(OBJECTS) $(EXECUTABLE) 
+	rm -f $(OBJECTS) $(OBJECTS:.o=.d) $(EXECUTABLE)
 
 install: $(EXECUTABLE)
 	(mkdir -p ../../../bin; mv $(EXECUTABLE) ../../../bin/$(EXECUTABLE);)

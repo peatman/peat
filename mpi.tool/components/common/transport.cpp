@@ -33,14 +33,16 @@
 #define MEGABYTE (1000 * 1000)
 
 // 1 sec = 2 700 000 000 TSC (if freq == 2.7GHz)
-PEAT_Transport::PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ target_freq) : verbose(glob.verbose)
+PEAT_Transport::PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ timeline_freq, const PEAT_FREQ trace_cpu_freq, const PEAT_FREQ target_cpu_freq) : verbose(glob.verbose)
 {
     std::string file_name;
     std::string file_dir;
     globals = glob;
     file_dir = globals.input_path;
     file_name = globals.transport_file;
-    tgt_freq = target_freq;
+    timer_freq = timeline_freq;
+    src_cpu_freq = trace_cpu_freq;
+    tgt_cpu_freq = target_cpu_freq;
     if (file_name.find(DIR_DELIMITER) != std::string::npos) {
         file_dir.erase();
     } else {
@@ -81,12 +83,20 @@ void PEAT_Transport::read_trasport_profile(const std::string &dir, const std::st
             tmp.packet_size = tmp.unit_size = INT_MAX; // avoid packet interleaving -> increase speed of 'estimation'
             tmp.is_parallel = true;
             tmp.initialized = true;
-            tmp.frequency = tgt_freq;
+            tmp.frequency = timer_freq;
             tmp.t_id = (PEAT_Transports)i;
             te_orig[i] = tmp;
         }
     }
     convert_profiles();
+}
+/* the processor part of a transfer takes the same number of processor clocks everywhere, not the same time */
+PEAT_Ratio PEAT_Transport::get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environment &profile) const
+{
+    PEAT_FREQ profile_cpu_freq = profile.cpu_frequency;
+    if (profile_cpu_freq <= 0) // ticks of a nanosecond timer do not tell the processor: taken for the one of the trace
+        profile_cpu_freq = profile.frequency == 1000000000 ? src_cpu_freq : profile.frequency;
+    return (PEAT_Ratio)profile_cpu_freq / (PEAT_Ratio)tgt_cpu_freq;
 }
 void PEAT_Transport::convert_profiles()
 {
@@ -96,7 +106,8 @@ void PEAT_Transport::convert_profiles()
         PEAT_Ext_Trasport_Environment &cte_orig = te_orig[i];
         Trasport_Corection_Environment &cte_mod = te_mod[i];
         if (cte_orig.initialized) {
-            PEAT_Ratio freq_ratio = (PEAT_Float)tgt_freq / (PEAT_Float)cte_orig.frequency;
+            PEAT_Ratio freq_ratio = (PEAT_Float)timer_freq / (PEAT_Float)cte_orig.frequency;
+            const PEAT_Ratio cpu_ratio = get_cpu_freq_ratio(cte_orig) * cpi_ratio;
             PEAT_Func_ID_Pair fid_pair;
             if (te_corr_orig[i].corrections.empty()) {
                 cte_mod.corrections[fid_pair].resize(1);
@@ -111,15 +122,15 @@ void PEAT_Transport::convert_profiles()
                 cte_mod.corrections[fid_pair][0].right_ratio = cte_orig.right_ratio;
 
                 cte_mod.corrections[fid_pair][0].cross_packet_delay = (PEAT_Float)(cte_orig.cross_packet_delay * freq_ratio);
-                cte_mod.corrections[fid_pair][0].frequency = tgt_freq;
-                cte_mod.corrections[fid_pair][0].min_pre_delay = (PEAT_LAT)(cte_orig.min_pre_delay * cpi_ratio);
-                cte_mod.corrections[fid_pair][0].min_post_delay = (PEAT_LAT)(cte_orig.min_post_delay * cpi_ratio);
-                cte_mod.corrections[fid_pair][0].avg_pre_delay = (PEAT_LAT)(cte_orig.avg_pre_delay * cpi_ratio);
-                cte_mod.corrections[fid_pair][0].avg_post_delay = (PEAT_LAT)(cte_orig.avg_post_delay * cpi_ratio);
-                cte_mod.corrections[fid_pair][0].median_pre_delay = (PEAT_LAT)(cte_orig.median_pre_delay * cpi_ratio);
-                cte_mod.corrections[fid_pair][0].median_post_delay = (PEAT_LAT)(cte_orig.median_post_delay * cpi_ratio);
-                cte_mod.corrections[fid_pair][0].max_pre_delay = (PEAT_LAT)(cte_orig.max_pre_delay * cpi_ratio);
-                cte_mod.corrections[fid_pair][0].max_post_delay = (PEAT_LAT)(cte_orig.max_post_delay * cpi_ratio);
+                cte_mod.corrections[fid_pair][0].frequency = timer_freq;
+                cte_mod.corrections[fid_pair][0].min_pre_delay = (PEAT_LAT)(cte_orig.min_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].min_post_delay = (PEAT_LAT)(cte_orig.min_post_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].avg_pre_delay = (PEAT_LAT)(cte_orig.avg_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].avg_post_delay = (PEAT_LAT)(cte_orig.avg_post_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].median_pre_delay = (PEAT_LAT)(cte_orig.median_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].median_post_delay = (PEAT_LAT)(cte_orig.median_post_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].max_pre_delay = (PEAT_LAT)(cte_orig.max_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].max_post_delay = (PEAT_LAT)(cte_orig.max_post_delay * freq_ratio * cpu_ratio);
                 cte_mod.corrections[fid_pair][0].t_id = cte_orig.t_id;
                 cte_mod.corrections[fid_pair][0].initialized = true;
             } else {
@@ -127,25 +138,25 @@ void PEAT_Transport::convert_profiles()
                     cte_mod.corrections[corr_func_it->first].reserve(te_corr_orig[i].corrections.size());
                     for (std::vector<PEAT_Ext_Trasport_Environment>::const_iterator size_it = corr_func_it->second.cbegin(); size_it != corr_func_it->second.cend(); ++size_it) {
                         PEAT_Ext_Trasport_Environment tmp;
-                        //             ratio bitween target profile frequency and correction frequency
-                        PEAT_Ratio freq_s_ratio = (PEAT_Float)tgt_freq / (PEAT_Float)size_it->frequency;
+                        // ratio between the ticks of the timelines and those of the correction
+                        PEAT_Ratio freq_s_ratio = (PEAT_Float)timer_freq / (PEAT_Float)size_it->frequency;
                         tmp.message_size = size_it->message_size;
                         tmp.general_bw = (PEAT_BW)cte_orig.general_bw * (size_it->general_bw) / freq_s_ratio;
                         tmp.general_lat = (PEAT_LAT)(cte_orig.general_lat * (size_it->mult_lat) * freq_s_ratio);
-                        tmp.cross_packet_delay = (PEAT_Float)(cte_orig.cross_packet_delay * cpi_ratio);
-                        tmp.min_pre_delay = (PEAT_LAT)(size_it->min_pre_delay * cpi_ratio);
-                        tmp.min_post_delay = (PEAT_LAT)(size_it->min_post_delay * cpi_ratio);
-                        tmp.avg_pre_delay = (PEAT_LAT)(size_it->avg_pre_delay * cpi_ratio);
-                        tmp.avg_post_delay = (PEAT_LAT)(size_it->avg_post_delay * cpi_ratio);
-                        tmp.median_pre_delay = (PEAT_LAT)(size_it->median_pre_delay * cpi_ratio);
-                        tmp.median_post_delay = (PEAT_LAT)(size_it->median_post_delay * cpi_ratio);
-                        tmp.max_pre_delay = (PEAT_LAT)(size_it->max_pre_delay * cpi_ratio);
-                        tmp.max_post_delay = (PEAT_LAT)(size_it->max_post_delay * cpi_ratio);
+                        tmp.cross_packet_delay = (PEAT_Float)(cte_orig.cross_packet_delay * freq_ratio * cpu_ratio);
+                        tmp.min_pre_delay = (PEAT_LAT)(size_it->min_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.min_post_delay = (PEAT_LAT)(size_it->min_post_delay * freq_s_ratio * cpu_ratio);
+                        tmp.avg_pre_delay = (PEAT_LAT)(size_it->avg_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.avg_post_delay = (PEAT_LAT)(size_it->avg_post_delay * freq_s_ratio * cpu_ratio);
+                        tmp.median_pre_delay = (PEAT_LAT)(size_it->median_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.median_post_delay = (PEAT_LAT)(size_it->median_post_delay * freq_s_ratio * cpu_ratio);
+                        tmp.max_pre_delay = (PEAT_LAT)(size_it->max_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.max_post_delay = (PEAT_LAT)(size_it->max_post_delay * freq_s_ratio * cpu_ratio);
                         tmp.left_ratio_num = cte_orig.left_ratio_num;
                         tmp.right_ratio_num = cte_orig.right_ratio_num;
                         tmp.left_ratio = cte_orig.left_ratio;
                         tmp.right_ratio = cte_orig.right_ratio;
-                        tmp.frequency = tgt_freq;
+                        tmp.frequency = timer_freq;
                         tmp.t_id = cte_orig.t_id;
                         tmp.initialized = true;
                         assert(tmp.general_bw > 0);
@@ -306,6 +317,8 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
             extract(tmp.median_post_delay, line.at(20));
             extract(tmp.max_pre_delay, line.at(21));
             extract(tmp.max_post_delay, line.at(22));
+            if (line.size() > 23)
+                extract(tmp.cpu_frequency, line.at(23));
             tmp.initialized = true;
             tmp.t_id = (PEAT_Transports)id;
             te_orig[id] = tmp;

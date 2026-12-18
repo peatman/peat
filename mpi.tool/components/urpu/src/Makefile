@@ -54,20 +54,24 @@ endif
 MAIN_FILES = tempdebug tevent urpu 
 COMMON_FILES = file_io func_id utils common_types ptp model_id
 
-#HEADERS=$(addsuffix .h, $(MAIN_FILES)) $(addprefix ../../common/, $(addsuffix .h, $(COMMON_FILES)))
 OBJECTS=$(addsuffix .o, $(MAIN_FILES)) $(addsuffix .o, $(COMMON_FILES)) main.o
 
 $(EXECUTABLE): $(OBJECTS)
 	$(CXX) $(CXXFLAGS) $(OBJECTS) $(ZLIBLIB) -o $@
 
-%.o : ../../common/%.cpp #$(HEADERS)
-	$(CXX) -c $(CXXFLAGS) $< -o $@
+# headers every object was built from, written by the compiler next to it (.d); the Makefile itself: its flags may have changed
+DEPFLAGS=-MMD -MP
+$(OBJECTS): Makefile
+-include $(OBJECTS:.o=.d)
 
-%.o : %.cpp #$(HEADERS)
-	$(CXX) -c $(CXXFLAGS) $< -o $@
+%.o : ../../common/%.cpp
+	$(CXX) -c $(CXXFLAGS) $(DEPFLAGS) $< -o $@
+
+%.o : %.cpp
+	$(CXX) -c $(CXXFLAGS) $(DEPFLAGS) $< -o $@
 
 clean:
-	rm -f $(OBJECTS) $(EXECUTABLE) mpi_func_ids.h
+	rm -f $(OBJECTS) $(OBJECTS:.o=.d) $(EXECUTABLE) mpi_func_ids.h
 
 install: $(EXECUTABLE)
 	(mkdir -p ../../../bin; mv $(EXECUTABLE) ../../../bin/$(EXECUTABLE);)

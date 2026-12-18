@@ -143,8 +143,8 @@ void PET_Start_Event::set_times()
 PET_Event *PET_Start_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%d", input_request_num, triggered_request_num, flag);
-    gz_MPI->printf(rank, ":%llx", addr);
+    gz_MPI->printf(rank, ":%zu:%zu:%d", input_request_num, triggered_request_num, flag);
+    gz_MPI->printf(rank, ":%llx", (long long)(intptr_t)addr);
     for (int i = 0; i < input_request_num; i++) {
         gz_MPI->printf(rank, ":%llx", input_requests[i]);
     }
@@ -574,6 +574,7 @@ PEAT_Bool PET_Start_Event::check_rx() const
 PEAT_Bool PET_Start_Event::get_bounds()
 {
     PEAT_Signed_Num pe_type = get_core()->get_pe_type();
+    const PEAT_Ratio r = get_ut_ratio();
     for (std::list<PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it) {
         if ((transport_event_it->is_any_tx() && (check_tx() || pe_type == 2)) || (transport_event_it->is_any_rx() && (check_rx() || pe_type == 2))) {
             PEAT_Clock d2 = ut_time.mpi.out - transport_event_it->ut_time.mpi.out;
@@ -581,11 +582,11 @@ PEAT_Bool PET_Start_Event::get_bounds()
             if (t_time.pe.in <= 0) {
                 PEAT_Clock d = transport_event_it->ut_time.mpi.in - ut_time.mpi.in;
                 assert(d >= 0);
-                t_time.pe.in = t_time.func.in + d;
-                e_time.pe.in = e_time.func.in + d;
+                t_time.pe.in = t_time.func.in + (PEAT_Clock)(d * r);
+                e_time.pe.in = e_time.func.in + (PEAT_Clock)(d * r);
             }
-            t_time.pe.out = t_time.func.out - d2;
-            e_time.pe.out = e_time.func.out - d2;
+            t_time.pe.out = t_time.func.out - (PEAT_Clock)(d2 * r);
+            e_time.pe.out = e_time.func.out - (PEAT_Clock)(d2 * r);
         }
     }
 #ifdef _DEBUG
@@ -596,30 +597,6 @@ PEAT_Bool PET_Start_Event::get_bounds()
 
 PEAT_Bool PET_Start_Event::split_event()
 {
-    /*
-    PEAT_Time_Parts *core_suggestion = get_core()->get_func_split(this);
-    if (core_suggestion) {
-        event_parts = *core_suggestion;
-    } else {
-        if (e_time.pe.in > 0) {
-            event_parts.prolog = e_time.pe.in - e_time.mpi.in;
-            event_parts.epilog = e_time.mpi.out - e_time.pe.out;
-        } else {
-            PET_Event::split_event();
-        }
-    }
-    event_parts.meat = e_time.mpi.duration() - event_parts.prolog - event_parts.epilog;
-    o_event_parts = event_parts;
-    o_event_parts.stat.transport = o_event_parts.meat;
-    //assert(e_time.mpi.duration() == event_parts.duration());
-    //assert(event_parts.meat >= 0);
-    if (event_parts.meat < 0) {
-        pet_throw_error(pet_core,"Transport Time is negative.\n");
-    }
-    if (e_time.mpi.duration() != event_parts.duration()) {
-        pet_throw_error(pet_core,"Durations don't match.\n");
-    }
-    */
     if (event_parts.duration() > 0)
         return true;
     PET_Local_Event::split_event();

@@ -76,11 +76,23 @@ void pet_throw_error(const void *pet_core_ptr, const void *event_ptr, const void
     fprintf(stderr, "%s", str);
     exit(1);
 }
+static std::map<std::string, PEAT_LNum> warnings_given; // text -> times
 void pet_warning(const void *pet_core_ptr, const void *event_ptr, const char *str)
 {
     const PET_Core *pet_core = static_cast<const PET_Core *>(pet_core_ptr);
     const PET_Event *event = static_cast<const PET_Event *>(event_ptr);
-    fprintf(stderr, str);
+    PEAT_LNum times;
+#pragma omp critical(pet_warnings)
+    times = ++warnings_given[str];
+    if (times == 1 || (pet_core && pet_core->is_verbose())) // a text once, the rest is counted: pet_print_repeated_warnings()
+        fputs(str, stderr);
+}
+void pet_print_repeated_warnings()
+{
+    for (std::map<std::string, PEAT_LNum>::const_iterator it = warnings_given.begin(); it != warnings_given.end(); ++it)
+        if (it->second > 1)
+            fprintf(stderr, "Given %lld times: %s", it->second, it->first.c_str());
+    warnings_given.clear();
 }
 
 void Estimation_Event::print(FILE *fp, const char *str)
@@ -1093,9 +1105,9 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             general = correction_lines.begin()->first;
         const PEAT_FREQ freq = ptp->get_trace_freq(0);
         profile_file.printf(0, "%d:tune by hand: parallel, packet, unit, chains, latency(ns), left/right ratios, cross-packet delay\n", PEAT_RT_Remark);
-        profile_file.printf(0, "%d:id:parallel:packet:unit:chains:freq:bw freq:bw:latency:left num:left ratio:right num:right ratio:cross-packet delay:pre/post delays min,avg,median,max\n", PEAT_RT_Remark);
-        profile_file.printf(0, "%d:%d:1:%lld:%lld:0:%lld:1000000000:%.6lf:100:0:1.00:1:1.00:0.0%s\n", PEAT_RT_TRANSPORT_Vars, t, unit, unit, freq,
-                            most_bw_all * freq / 1000000000.0, general_delays.at(general).c_str());
+        profile_file.printf(0, "%d:id:parallel:packet:unit:chains:freq:bw freq:bw:latency:left num:left ratio:right num:right ratio:cross-packet delay:pre/post delays min,avg,median,max:cpu freq\n", PEAT_RT_Remark);
+        profile_file.printf(0, "%d:%d:1:%lld:%lld:0:%lld:1000000000:%.6lf:100:0:1.00:1:1.00:0.0%s:%lld\n", PEAT_RT_TRANSPORT_Vars, t, unit, unit, freq,
+                            most_bw_all * freq / 1000000000.0, general_delays.at(general).c_str(), ptp->get_trace_cpu_freq(0));
         profile_file.printf(0, "%d:id:freq:function:parent, then for each size (-1: RTS/CTS/ACK) size:bw ratio:latency ratio:pre/post delays min,avg,median,max\n", PEAT_RT_Remark);
         // puts: a line of all sizes may be longer than the buffer of printf
         std::string line;
@@ -1111,6 +1123,29 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 }
 #endif
 
+/* min, avg, median, max of one part of the calls of a size */
+struct PET_Part_Stat {
+    PEAT_Clock val[4] = {0, 0, 0, 0};
+    PEAT_Ratio st_dev = 0;
+    explicit PET_Part_Stat(std::vector<PEAT_Clock> &samples)
+    {
+        const size_t num = samples.size();
+        std::sort(samples.begin(), samples.end());
+        PEAT_Ratio sum = 0, sum_sq = 0;
+        for (PEAT_Clock sample : samples)
+            sum += (PEAT_Ratio)sample;
+        const PEAT_Ratio avg = sum / num;
+        for (PEAT_Clock sample : samples)
+            sum_sq += ((PEAT_Ratio)sample - avg) * ((PEAT_Ratio)sample - avg);
+        val[0] = samples.front();
+        val[1] = (PEAT_Clock)avg;
+        val[2] = samples[(num - 1) / 2];
+        val[3] = samples.back();
+        st_dev = sqrt(sum_sq / num);
+    }
+};
+/* the file PEAT_Function_Splitter reads (see there), with a table for the reader as remarks. Only calls whose parts were
+   measured: --no-pe-split puts the whole call into one part, that is no statistics */
 void PET_Core::write_function_split_profile(const std::string &name)
 {
     std::map<PEAT_Rank, std::string> file_name;
@@ -1121,80 +1156,43 @@ void PET_Core::write_function_split_profile(const std::string &name)
         tmp << "Can't open file (to write) " << name;
         pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
     }
-    gzFile prof_file_ptr = profile_file.get_file_ptr(0);
-
+    profile_file.printf(0, "%d:where it was measured; the trace does not tell what is unknown, to be filled by hand\n", PEAT_RT_Remark);
+    profile_file.printf(0, "%d:cpu_freq:%lld\n", PEAT_RT_Profile_Info, ptp->get_trace_cpu_freq(0));
+    const std::map<std::string, std::string> &trace_info = ptp->get_trace_info();
+    const char *keys[] = {"cpu", "memory", "nic", "transport", "mpi"};
+    for (const char *key : keys) {
+        std::map<std::string, std::string>::const_iterator known = trace_info.find(key);
+        profile_file.printf(0, "%d:%s:%s\n", PEAT_RT_Profile_Info, key, known != trace_info.end() ? known->second.c_str() : "unknown");
+    }
+    profile_file.printf(0, "%d:id:freq:function:parent:ranks, then for each size size:calls:prolog:epilog of min,avg,median,max\n", PEAT_RT_Remark);
+    const PEAT_FREQ timer_freq = ptp->get_trace_freq(0);
+    PEAT_LNum measured = 0;
     for (PEAT_Transports t = PEAT_TRANSPORT_DDR; t < PEAT_TRANSPORT_MAX; t = t_inc(t)) {
-        std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> &stat_local = stat.get_ts_fs_stat(Event_Set_Stat::tst_trc, t);
-        if (stat_local.empty())
-            continue;
-        for (std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>>::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it) {
-            PEAT_Func_ID_Pair fid_pair = func_stat_it->first;
-            PEAT_MPI_Func_ID func_id = fid_pair.id;
-            PEAT_MPI_Func_ID parent_func_id = fid_pair.parent_id;
-            for (std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>::const_iterator ranks_stat_it = func_stat_it->second.cbegin(); ranks_stat_it != func_stat_it->second.cend(); ++ranks_stat_it) {
-                PEAT_Rank num_ranks = ranks_stat_it->first;
-                fprintf(stderr, "%d:%d:%lld:%s:%s:%d", PEAT_RT_Func_Split, t, ptp->get_trace_freq(0), global_func_id.name_by_idx(func_id), global_func_id.name_by_idx(parent_func_id), num_ranks);
-                for (std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>::const_iterator send_stat_it = ranks_stat_it->second.cbegin(); send_stat_it != ranks_stat_it->second.cend(); ++send_stat_it) {
-                    PEAT_Message_Size send_message_size = send_stat_it->first;
-                    for (std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>::const_iterator MPI_Event_Stat_it = send_stat_it->second.cbegin(); MPI_Event_Stat_it != send_stat_it->second.cend(); ++MPI_Event_Stat_it) {
-                        PEAT_Message_Size recv_message_size = MPI_Event_Stat_it->first;
-                        PEAT_LNum avg_prolog = 0;
-                        PEAT_LNum min_prolog = LLONG_MAX;
-                        PEAT_LNum median_prolog = 0;
-                        PEAT_LNum max_prolog = 0;
-                        PEAT_LNum ustdev_prolog = 0;
-                        PEAT_LNum avg_epilog = 0;
-                        PEAT_LNum min_epilog = LLONG_MAX;
-                        PEAT_LNum median_epilog = 0;
-                        PEAT_LNum max_epilog = 0;
-                        PEAT_LNum ustdev_epilog = 0;
-                        PEAT_LNum effective_events = 0;
-                        for (std::list<MPI_Event_Stat>::const_iterator event_it = MPI_Event_Stat_it->second.cbegin(); event_it != MPI_Event_Stat_it->second.cend(); ++event_it) {
-                            const MPI_Event_Stat &evt = *event_it;
-                            if (min_prolog > evt.prolog)
-                                min_prolog = evt.prolog;
-                            if (max_prolog < evt.prolog)
-                                max_prolog = evt.prolog;
-                            if (min_epilog > evt.epilog)
-                                min_epilog = evt.epilog;
-                            if (max_epilog < evt.epilog)
-                                max_epilog = evt.epilog;
-                            effective_events++;
-                            avg_prolog += evt.prolog;
-                            avg_epilog += evt.epilog;
-                        }
-                        if (effective_events == 0)
-                            continue;
-                        avg_prolog /= effective_events;
-                        avg_epilog /= effective_events;
-                        PEAT_Clock index = 0;
-                        for (std::list<MPI_Event_Stat>::const_iterator event_it = MPI_Event_Stat_it->second.cbegin(); event_it != MPI_Event_Stat_it->second.cend(); ++event_it) {
-                            const MPI_Event_Stat &evt = *event_it;
-                            index++;
-                            ustdev_prolog += (evt.prolog - avg_prolog) * (evt.prolog - avg_prolog);
-                            ustdev_epilog += (evt.epilog - avg_epilog) * (evt.epilog - avg_epilog);
-                            if (index == effective_events / 2) {
-                                median_prolog = evt.prolog;
-                                median_epilog = evt.epilog;
-                            }
-                        }
-                        PEAT_Ratio u_st_dev_prolog = sqrt(ustdev_prolog / effective_events);
-                        PEAT_Ratio u_st_dev_epilog = sqrt(ustdev_epilog / effective_events);
-
-                        fprintf(stderr, ":%lld:%lld", send_message_size, recv_message_size);
-                        fprintf(stderr, ":%lld:%lld", (PEAT_LAT)min_prolog, (PEAT_LAT)min_epilog);
-                        fprintf(stderr, ":%lld:%lld", (PEAT_LAT)avg_prolog, (PEAT_LAT)avg_epilog);
-                        fprintf(stderr, ":%lld:%lld", (PEAT_LAT)median_prolog, (PEAT_LAT)median_epilog);
-                        fprintf(stderr, ":%lld:%lld", (PEAT_LAT)max_prolog, (PEAT_LAT)max_epilog);
-                        gzprintf(prof_file_ptr, "ID=%d, Func:%s, Size:%lld-%lld, prolog: min=%lld median=%lld avx=%lld max=%lld ustdev=%lf epilog: min=%lld median=%lld avx=%lld max=%lld ustdev=%lf\n", t, global_func_id.name_by_idx(func_id),
-                                 send_message_size, recv_message_size,
-                                 min_prolog, avg_prolog, median_prolog, max_prolog, u_st_dev_prolog, min_epilog, avg_epilog, median_epilog, max_epilog, u_st_dev_epilog);
-                    }
+        for (auto &func_stat : stat.get_split_stat(t)) {
+            const char *func_name = global_func_id.name_by_idx(func_stat.first.id);
+            const char *parent_name = global_func_id.name_by_idx(func_stat.first.parent_id);
+            for (auto &ranks_stat : func_stat.second) {
+                std::string line, table;
+                append_fmt(line, "%d:%d:%lld:%s:%s:%d", PEAT_RT_Func_Split, (int)t, timer_freq, func_name, parent_name, (int)ranks_stat.first);
+                for (auto &size_stat : ranks_stat.second) {
+                    const PEAT_LNum calls = size_stat.second.prologs.size();
+                    measured += calls;
+                    const PET_Part_Stat prolog(size_stat.second.prologs), epilog(size_stat.second.epilogs);
+                    append_fmt(line, ":%lld:%lld", size_stat.first, calls);
+                    for (int i = 0; i < 4; i++)
+                        append_fmt(line, ":%lld:%lld", prolog.val[i], epilog.val[i]);
+                    append_fmt(table, "  %d: size %10lld calls %8lld", PEAT_RT_Remark, size_stat.first, calls);
+                    append_fmt(table, " prolog min %8lld avg %8lld median %8lld max %8lld stdev %10.2lf", prolog.val[0], prolog.val[1], prolog.val[2], prolog.val[3], prolog.st_dev);
+                    append_fmt(table, " epilog min %8lld avg %8lld median %8lld max %8lld stdev %10.2lf\n", epilog.val[0], epilog.val[1], epilog.val[2], epilog.val[3], epilog.st_dev);
                 }
-                fprintf(stderr, "\n");
+                // puts: longer than the buffer of printf
+                profile_file.puts(0, table);
+                profile_file.puts(0, line + "\n");
             }
         }
     }
+    if (measured == 0)
+        std::cerr << "The function split profile " << name << " is empty: the trace has no transport records (" << stat.split_not_measured << " calls).\n";
 }
 
 void PET_Core::no_more_events(PEAT_Bool enough_events)

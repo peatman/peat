@@ -98,6 +98,31 @@ static inline typename std::enable_if<!std::is_pointer<T>::value, int>::type pea
 {
     return static_cast<int>(h);
 }
+/* a value of a PEAT_RT_Profile_Info record: the first line of text, without the delimiter of the fields */
+static inline void peat_info_value(const char *text, char *out, size_t size)
+{
+    size_t len = 0;
+    for (const char *c = text; *c && *c != '\n' && len + 1 < size; c++) {
+        const char v = (*c == ':' || *c == ';' || *c == '\t' || *c == '\r') ? ' ' : *c;
+        if (v == ' ' && (len == 0 || out[len - 1] == ' '))
+            continue;
+        out[len++] = v;
+    }
+    while (len > 0 && out[len - 1] == ' ')
+        len--;
+    out[len] = 0;
+}
+/* the same in full, for the trace: a pointer handle (Open MPI) has 64 bits, an integer one (MPICH) is written as its 32 */
+template <typename T>
+static inline typename std::enable_if<std::is_pointer<T>::value, long long>::type peat_handle_id64(T h)
+{
+    return static_cast<long long>(reinterpret_cast<intptr_t>(h));
+}
+template <typename T>
+static inline typename std::enable_if<!std::is_pointer<T>::value, long long>::type peat_handle_id64(T h)
+{
+    return static_cast<long long>(static_cast<unsigned int>(h));
+}
 static inline unsigned long long peat_addr_ull(const void *a)
 {
     return static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(a));

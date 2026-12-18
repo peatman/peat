@@ -73,12 +73,9 @@ PEAT_Bool OSC::update_request(const PEAT_Rank rank, PEAT_MPI_Request request, co
 void OSC::print_osc_out(const Tractor_Event &event)
 {
 #ifdef MAT_PROCESS_MPI_OUTPUT
-    output_MPI->printf(event.rank, "%s:%x:%x:%x:%llx", global_func_id.name_by_idx(event.func_id),
-                       event.Comms.comm,
-                       event.Comms.newcomm,
-                       event.Comms.remote_comm,
-                       event.Comms.request);
-    output_MPI->printf(event.rank, "\n");
+    output_MPI->printf(event.rank, "%s:%llx:%d:%llx:%llx:%lld:%lld\n", global_func_id.name_by_idx(event.func_id),
+                       event.one_sided_comm.comm, event.one_sided_comm.peer, event.one_sided_comm.request, event.one_sided_comm.window,
+                       (long long)event.one_sided_comm.size, (long long)event.one_sided_comm.bytes);
     event.write_trace_line(output_MPI);
 #endif
 }

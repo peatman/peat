@@ -123,14 +123,14 @@ PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
         }
     }
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%d", input_request_num, started.size(), flag);
-    gz_MPI->printf(rank, ":%llx", addr);
+    gz_MPI->printf(rank, ":%zu:%zu:%d", input_request_num, started.size(), flag);
+    gz_MPI->printf(rank, ":%llx", (long long)(intptr_t)addr);
     for (int i = 0; i < input_request_num; i++) {
         gz_MPI->printf(rank, ":%llx", input_requests[i]);
     }
     // 4 - tuples(index, tag, source, transferred_bytes)
     for (std::vector<PET_Request>::const_iterator req_it = started.cbegin(); req_it != started.cend(); ++req_it) {
-        gz_MPI->printf(rank, ":%d:%d:%d:%lld", req_it->index,
+        gz_MPI->printf(rank, ":%d:%d:%d:%lld", (int)req_it->index,
                        req_it->tag,
                        req_it->src,
                        req_it->t_bytes);
@@ -423,6 +423,10 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             }
             // event_parts.prolog = o_event_parts.prolog;
             requests_finish = max_finish;
+            if (is_request_release() && container_event && max_finish > e_time.mpi.in) {
+                // the release itself does not wait: the call around it polled till the transfer was over, then came here
+                container_event->move_nested_from(this, e_time.mpi.in - max_finish); // this record and the ones following it
+            }
             if (max_finish > e_time.mpi.in + event_parts.prolog) {
                 event_parts.meat = max_finish - e_time.mpi.in - event_parts.prolog;
             } /*else {
@@ -588,7 +592,7 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
             get_core()->remove_persistent_request(rank, input_requests.at(0));
     }
 
-    if (func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID) { // OpenMPI's request-release equivalent
+    if (is_request_release()) { // OpenMPI's request-release equivalent
         PET_Event *event = NULL;
         const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(bind_key());
         if (post_key)
@@ -691,7 +695,7 @@ PEAT_Bool PET_Completion_Event::initiate()
     if (is_initiated || is_estimated()) {
         return true;
     }
-    if (func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID) { // OpenMPI's request-release equivalent
+    if (is_request_release()) { // OpenMPI's request-release equivalent
         PEAT_Clock max_finish = -1;
         for (std::vector<PET_Request>::iterator req_it = started.begin(); req_it != started.end(); ++req_it) {
             PET_ToR_Event *event = static_cast<PET_ToR_Event *>(req_it->event);

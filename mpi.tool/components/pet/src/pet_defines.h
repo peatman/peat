@@ -24,11 +24,18 @@
    Off: such records are matched by communicator and tag to the collective they progress (PET_Core::
    attribute_progress_records), the collective ends no earlier than the last of them and gets their time in statistics. */
 #define PET_HOST_OWNS_PROGRESS
+/* A call is split into prolog, meat and epilog by its own work: transport calls made inside a nested record are that
+   record's, not the call's. Nested records of a point-to-point call are progress of somebody else: the prolog ends with the
+   first transport call of its own, and the time of the records before it is not its cpu time (nested_in_prolog). For the
+   other calls their records are their own work. A completion begins to wait with its first poll, not with its first record.
+   Off: a transport call belongs to every record around it, a completion is split by its nested records only. */
+#define PET_SPLIT_OWN_PARTS
 /* Sanity check, off by default (-DPET_CHECK_REFS): a transfer in a TE timeline is counted in the events it names
    as an estimation event is, and pet aborts where an event is destroyed that a transfer or an estimation event still
    names or whose transfer is not over. Without it nothing is counted for the transfers: check_completion() (a transfer
    not over has no finish in its event) and remaining_ee_events keep such events, if they are asked. */
 // #define PET_CHECK_REFS
 void pet_throw_error(const void *pet_core_ptr, const void *event_ptr, const void *aux_event_ptr, const char *str);
-void pet_warning(const void *pet_core_ptr, const void *event_ptr, const char *str);
+void pet_warning(const void *pet_core_ptr, const void *event_ptr, const char *str); // prints a text once (every time with --verbose)
+void pet_print_repeated_warnings();                                              // how often those given more than once came
 #endif

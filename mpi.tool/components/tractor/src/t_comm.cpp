@@ -456,7 +456,7 @@ static int print_comms_rows(gzFile file, const PEAT_Record_Type line_prefix, con
             gzprintf(file, "%d", line_prefix);
             // global id assigned by binding (the one events carry); local index + offset only if the comm was never bound
             gzprintf(file, ":%*x", name_id_len, com.gid);
-            gzprintf(file, ":%*x", field_len, com.comm);
+            gzprintf(file, ":%*llx", field_len, peat_handle_id64(com.comm));
             gzprintf(file, ":%*lld", field_len2, com.begin_time);
             gzprintf(file, ":%*lld", field_len2, com.end_time);
             gzprintf(file, ":%*ld", name_id_len, it->l_comm2world_ranks.size());

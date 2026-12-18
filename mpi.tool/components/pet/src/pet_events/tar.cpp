@@ -98,12 +98,12 @@ PET_Event *PET_TaR_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *
     if (host_event && !host_event->force_write)
         return this;
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%llx:%llx:%d:%lld\n",
+    gz_MPI->printf(rank, ":%llx:%d:%llx:%llx:%d:%lld\n",
                    comm, peer_rank, request_tx, message, tag, t_bytes);
     write_trace_line(gz_MPI);
     // the receive part is only a function-specific line, it shares the trace-specific line of the send part
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%d:%d:%llx:%llx:%d:%lld\n",
+    gz_MPI->printf(rank, ":%llx:%d:%llx:%llx:%d:%lld\n",
                    comm, peer_rank_2, request, message, tag_2, t_bytes_2);
 
     write_bind(gz_bind);

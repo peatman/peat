@@ -120,7 +120,7 @@ struct t_mpi {
     long long (*check_request)(long long request); /* 0 for a dummy request (one that must not be tracked) */
     long long (*comm_null)(void);                  /* the MPI_COMM_NULL handle */
     /* global communicator id and world rank of a rank of a communicator at time tsc; resolve 0: as recorded */
-    int (*global_comm_id)(long long comm, long long tsc, int is_internal, int resolve);
+    PEAT_MPI_Comm (*global_comm_id)(long long comm, long long tsc, int is_internal, int resolve);
     int (*real_rank)(long long comm, int rank, long long tsc, int is_internal, int resolve);
     /* com file parts (gz: a gzFile) */
     void (*write_comms_report)(void *gz, int line_prefix);

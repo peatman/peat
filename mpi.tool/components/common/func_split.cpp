@@ -21,6 +21,7 @@
 #include "func_id.h"
 #include "mpi_func_ids.h"
 #include <cassert>
+#include <cstring>
 #include <iomanip>
 
 #define PRTDBG(x)     \
@@ -32,7 +33,7 @@
 #define MEGABYTE (1000 * 1000)
 
 // 1 sec = 2 700 000 000 TSC (if freq == 2.7GHz)
-PEAT_Function_Splitter::PEAT_Function_Splitter(const Global_Parameters &glob) : verbose(glob.verbose)
+PEAT_Function_Splitter::PEAT_Function_Splitter(const Global_Parameters &glob, PEAT_FREQ timer_freq, PEAT_FREQ cpu_freq, const std::map<std::string, std::string> &trace_info) : verbose(glob.verbose), trace_timer_freq(timer_freq), trace_cpu_freq(cpu_freq)
 {
     file_dir = glob.input_path;
     file_name = glob.functions_split_file;
@@ -49,12 +50,24 @@ PEAT_Function_Splitter::PEAT_Function_Splitter(const Global_Parameters &glob) : 
     try {
         read_func_split_profile(file_dir, file_name);
     } catch (const std::runtime_error &e) {
-        PCOUT << "No Function profile file. Error: " << e.what() << "\n";
+        std::cerr << "The function split profile is not used: " << e.what() << "\n";
+        return;
+    }
+    for (std::map<std::string, std::string>::const_iterator it = trace_info.begin(); it != trace_info.end(); ++it) {
+        std::map<std::string, std::string>::const_iterator measured = info.find(it->first);
+        if (measured != info.end() && measured->second != "unknown" && measured->second != it->second)
+            std::cerr << "The function split profile was measured on another machine: " << it->first << " " << measured->second << ", in the trace " << it->second << ".\n";
     }
 }
 
 PEAT_Function_Splitter::~PEAT_Function_Splitter()
 {
+    if (!missing.empty()) {
+        std::cerr << "The function split profile does not have these functions, --no-pe-split applies to them (calls):";
+        for (std::map<PEAT_MPI_Func_ID, PEAT_LNum>::const_iterator it = missing.begin(); it != missing.end(); ++it)
+            std::cerr << " " << global_func_id.name_by_idx(it->first) << "(" << it->second << ")";
+        std::cerr << "\n";
+    }
 }
 
 void PEAT_Function_Splitter::read_func_split_profile(const std::string &dir, const std::string &name)
@@ -67,16 +80,31 @@ void PEAT_Function_Splitter::read_func_split_profile(const std::string &dir, con
     if (tst_file.is_any_file_good()) {
         while (hasMoreLines) {
             hasMoreLines = tst_file.read_lines(lines, 0, ':');
-            parse(lines, 0);
+            if (hasMoreLines)
+                parse(lines);
         }
     } else {
         std::ostringstream errTxt;
         errTxt << "Can't open file " << dir + name;
         throw std::runtime_error(errTxt.str());
     }
+    PEAT_Num functions = 0;
+    for (int t = 0; t < PEAT_TRANSPORT_MAX; t++)
+        functions += func_split_env[t].size();
+    if (functions == 0)
+        throw std::runtime_error("no function in " + dir + name);
+    is_empty = false;
+    if (cpu_frequency <= 0)
+        std::cerr << "The function split profile does not tell the frequency of its CPU (" << PEAT_RT_Profile_Info << ":cpu_freq:Hz).\n";
+    if (verbose) {
+        printf("Function Split Profile: %lld functions.", (long long)functions);
+        for (std::map<std::string, std::string>::const_iterator it = info.begin(); it != info.end(); ++it)
+            printf(" %s: %s.", it->first.c_str(), it->second.c_str());
+        printf("\n");
+    }
 }
 
-void PEAT_Function_Splitter::parse(const String_Split &line, PEAT_Rank rank)
+void PEAT_Function_Splitter::parse(const String_Split &line)
 {
     if (line.size() < 2) {
         return;
@@ -84,57 +112,122 @@ void PEAT_Function_Splitter::parse(const String_Split &line, PEAT_Rank rank)
     PEAT_Record_Type event = PEAT_RT_Remark;
     extract(event, line.at(0));
     switch (event) {
+    case PEAT_RT_Remark:
+        break;
+    case PEAT_RT_Profile_Info:
+        if (line.size() > 2) {
+            info[line.at(1)] = line.at(2);
+            if (0 == strcmp(line.at(1), "cpu_freq"))
+                extract(cpu_frequency, line.at(2));
+        }
+        break;
     case PEAT_RT_Func_Split: {
-
-        // fprintf( stderr, "%d:%d:%lld:%s:%s", PEAT_RT_Func_Split, t, ptp->get_trace_freq( 0 ), global_func_id.name_by_idx( func_id ), global_func_id.name_by_idx( parent_func_id ) );
-        // fprintf( stderr, ":%lld", message_size );
-        // fprintf( stderr, ":%.0llf:%.0llf", ( PEAT_LAT ) min_prolog, ( PEAT_LAT ) min_epilog );
-        // fprintf( stderr, ":%.0llf:%.0llf", ( PEAT_LAT ) avg_prolog, ( PEAT_LAT ) avg_epilog );
-        // fprintf( stderr, ":%.0llf:%.0llf", ( PEAT_LAT ) median_prolog, ( PEAT_LAT ) median_epilog );
-        // fprintf( stderr, ":%.0llf:%.0llf", ( PEAT_LAT ) max_prolog, ( PEAT_LAT ) max_epilog );
-        PEAT_Num line_size = line.size();
+        const PEAT_Num line_size = line.size();
+        if (line_size <= line_header || (line_size - line_header) % size_fields != 0) {
+            std::cerr << "Function split profile: a line of " << line_size << " fields is ignored, " << line_header << " + " << size_fields << " per size are expected.\n";
+            return;
+        }
+        int t = -1;
+        extract(t, line.at(1));
+        const PEAT_MPI_Func_ID func_id = global_func_id.idx_by_name(line.at(3));
+        const PEAT_MPI_Func_ID parent_func_id = global_func_id.idx_by_name(line.at(4));
+        if (t < 0 || t >= PEAT_TRANSPORT_MAX || func_id == TMPI_FUNC_ID_NONE || parent_func_id == TMPI_FUNC_ID_NONE) {
+            std::cerr << "Function split profile: unknown transport or function, the line is ignored: " << line.at(1) << ":" << line.at(3) << ":" << line.at(4) << "\n";
+            return;
+        }
         PEAT_Ext_Time_Parts tmp;
-        int t_tmp;
-        PEAT_Transports t;
-        extract(t_tmp, line.at(1));
-        t = (PEAT_Transports)t_tmp;
         extract(tmp.frequency, line.at(2));
-        PEAT_MPI_Func_ID func_id, parent_func_id;
-        extract(func_id, line.at(3), 10, false);
-        extract(parent_func_id, line.at(4), 10, false);
-        if (func_id == 0) {
-            func_id = global_func_id.idx_by_name(line.at(3));
-        }
-        if (parent_func_id == 0) {
-            parent_func_id = global_func_id.idx_by_name(line.at(4));
-        }
         PEAT_Rank num_ranks;
-        extract(num_ranks, line.at(5), 10);
-        PEAT_Func_ID_Pair fid_pair(func_id, parent_func_id);
-        PEAT_Num add = 0;
-        if (global_func_id.check_rx(func_id))
-            add = 1;
-        for (PEAT_Num i = 6; i < line_size; i += 10) {
-            extract(tmp.message_size, line.at(i + add));
-            extract(tmp.time_parts[0].prolog, line.at(i + 1));
-            extract(tmp.time_parts[0].epilog, line.at(i + 2));
-            extract(tmp.time_parts[1].prolog, line.at(i + 3));
-            extract(tmp.time_parts[1].epilog, line.at(i + 4));
-            extract(tmp.time_parts[2].prolog, line.at(i + 5));
-            extract(tmp.time_parts[2].epilog, line.at(i + 6));
-            extract(tmp.time_parts[3].prolog, line.at(i + 7));
-            extract(tmp.time_parts[3].epilog, line.at(i + 8));
-            func_split_env[t][fid_pair][num_ranks].push_back(tmp);
+        extract(num_ranks, line.at(5));
+        std::map<PEAT_Message_Size, PEAT_Ext_Time_Parts> &sizes = func_split_env[t][PEAT_Func_ID_Pair(func_id, parent_func_id)][num_ranks];
+        for (PEAT_Num i = line_header; i < line_size; i += size_fields) {
+            extract(tmp.message_size, line.at(i));
+            extract(tmp.num_calls, line.at(i + 1));
+            for (int part = 0; part < 4; part++) { // min, avg, median, max
+                extract(tmp.time_parts[part].prolog, line.at(i + 2 + 2 * part));
+                extract(tmp.time_parts[part].epilog, line.at(i + 3 + 2 * part));
+            }
+            sizes[tmp.message_size] = tmp;
         }
     } break;
     default:
         PRTDBG(2) << "PEAT_Function_Splitter::parse. Tag is ignored: " << event << " line " << line << std::endl;
         break;
     }
-    return;
 }
 
-PEAT_Time_Parts *PEAT_Function_Splitter::get_func_split(const PEAT_Transports t, const PEAT_Func_ID_Pair &func_id_pair, PEAT_Rank num_ranks, PEAT_Message_Size size)
+/* the pair, else the function called by itself, else by any other one; else the same on the memory of the node */
+const PEAT_Function_Splitter::Ranks *PEAT_Function_Splitter::find_function(PEAT_Transports t, const PEAT_Func_ID_Pair &func_id_pair) const
 {
+    const std::map<PEAT_Func_ID_Pair, Ranks> &functions = func_split_env[t];
+    std::map<PEAT_Func_ID_Pair, Ranks>::const_iterator it = functions.find(func_id_pair);
+    if (it == functions.end())
+        it = functions.find(PEAT_Func_ID_Pair(func_id_pair.id, func_id_pair.id));
+    if (it == functions.end()) {
+        it = functions.lower_bound(PEAT_Func_ID_Pair(func_id_pair.id, TMPI_FUNC_ID_NONE)); // pairs are sorted by the function first
+        if (it != functions.end() && it->first.id != func_id_pair.id)
+            it = functions.end();
+    }
+    if (it != functions.end())
+        return &it->second;
+    if (t == PEAT_TRANSPORT_HBM || t == PEAT_TRANSPORT_QPI)
+        return find_function(PEAT_TRANSPORT_DDR, func_id_pair);
     return NULL;
+}
+
+PEAT_Bool PEAT_Function_Splitter::get_func_split(PEAT_Transports t, const PEAT_Func_ID_Pair &func_id_pair, PEAT_Rank num_ranks, PEAT_Message_Size size, PEAT_Time_Parts &parts) const
+{
+    if (is_empty || t < 0 || t >= PEAT_TRANSPORT_MAX)
+        return false;
+    const Ranks *ranks = find_function(t, func_id_pair);
+    if (ranks == NULL) {
+#pragma omp critical(peat_func_split) // the events of different nodes are split in parallel
+        missing[func_id_pair.id]++;
+        return false;
+    }
+    // the nearest number of ranks measured, by ratio: the steps of a collective grow as its logarithm
+    Ranks::const_iterator ranks_it = ranks->lower_bound(num_ranks);
+    if (ranks_it == ranks->end())
+        --ranks_it;
+    else if (ranks_it != ranks->begin() && ranks_it->first != num_ranks) {
+        Ranks::const_iterator below = ranks_it;
+        --below;
+        if ((PEAT_Float)num_ranks * num_ranks < (PEAT_Float)below->first * ranks_it->first)
+            ranks_it = below;
+    }
+    // between two sizes: linear, outside of the measured ones: the last one
+    const Sizes &sizes = ranks_it->second;
+    Sizes::const_iterator above = sizes.lower_bound(size), below;
+    if (above == sizes.end())
+        --above;
+    below = above;
+    if (above != sizes.begin() && above->first > size)
+        --below;
+    int selected = 0; // PEAT_Ext_Time_Parts::time_parts
+    switch (globals.transport_selector) {
+    case PET_Transport_Selector_MIN:
+        selected = 0;
+        break;
+    case PET_Transport_Selector_AVG:
+        selected = 1;
+        break;
+    case PET_Transport_Selector_MEDIAN:
+        selected = 2;
+        break;
+    case PET_Transport_Selector_MAX:
+        selected = 3;
+        break;
+    }
+    const PEAT_Time_Parts &low = below->second.time_parts[selected], &high = above->second.time_parts[selected];
+    const PEAT_Ratio share = above->first > below->first ? (PEAT_Ratio)(size - below->first) / (PEAT_Ratio)(above->first - below->first) : 0.0;
+    // ticks of the profile -> ticks of the trace, the same number of clocks on its processor
+    const PEAT_FREQ freq = below->second.frequency;
+    PEAT_FREQ profile_cpu_freq = cpu_frequency;
+    if (profile_cpu_freq <= 0) // as PEAT_Transport::get_cpu_freq_ratio()
+        profile_cpu_freq = freq == 1000000000 ? trace_cpu_freq : freq;
+    const PEAT_Ratio ratio = (PEAT_Ratio)trace_timer_freq / (PEAT_Ratio)freq * ((PEAT_Ratio)profile_cpu_freq / (PEAT_Ratio)trace_cpu_freq);
+    parts.prolog = (PEAT_Clock)((low.prolog + (high.prolog - low.prolog) * share) * ratio);
+    parts.epilog = (PEAT_Clock)((low.epilog + (high.epilog - low.epilog) * share) * ratio);
+    parts.meat = 0;
+    return true;
 }

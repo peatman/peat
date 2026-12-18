@@ -42,9 +42,12 @@ class P2PAL : public Outputs
         PEAT_Rank peer;
         PEAT_MPI_Message message;
         PEAT_MPI_Comm comm;
-        P2P_Event_Key(PEAT_MPI_Tag t, PEAT_Rank p, PEAT_MPI_Message m, PEAT_MPI_Comm c) : tag(t), peer(p), message(m), comm(c) {
-                                                                                          };
-        P2P_Event_Key(MAT_P2P_Record &r) : tag(r.tag), peer(r.peer_rank), message(r.message), comm(r.comm) {};
+        // MPI transfers the messages of its collectives in a context of their own: they never meet those of the application,
+        // whatever their tag on the same communicator
+        PEAT_Bool internal;
+        P2P_Event_Key(PEAT_MPI_Tag t, PEAT_Rank p, PEAT_MPI_Message m, PEAT_MPI_Comm c, PEAT_Bool i) : tag(t), peer(p), message(m), comm(c), internal(i) {}
+        P2P_Event_Key(const MAT_P2P_Record &r) : tag(r.tag), peer(r.peer_rank), message(r.message), comm(r.comm), internal(is_internal(r)) {}
+        static PEAT_Bool is_internal(const MAT_P2P_Record &r) { return global_func_id.check_property(r.ph.func_id, PEAT_PROP_MPI_INTERNAL); }
         PEAT_Bool operator<(const P2P_Event_Key &s) const
         {
             if (tag < s.tag)
@@ -63,7 +66,7 @@ class P2PAL : public Outputs
                 return true;
             if (message > s.message)
                 return false;
-            return false;
+            return internal < s.internal;
         }
     };
 

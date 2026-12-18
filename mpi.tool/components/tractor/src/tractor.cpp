@@ -18,6 +18,7 @@
 
 #include "hwloc.h"
 #include <assert.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <libgen.h>
 #include <limits.h>
@@ -1786,6 +1787,35 @@ void tractor::write_trace(void)
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
+/* the processor and the InfiniBand adapters of this node, as far as Linux tells them */
+static void write_machine_info(gzFile file)
+{
+    char line[512], value[128];
+    FILE *cpuinfo = fopen("/proc/cpuinfo", "rt");
+    if (cpuinfo) {
+        while (fgets(line, sizeof(line), cpuinfo)) {
+            const char *name = strncmp(line, "model name", 10) == 0 ? strchr(line, ':') : NULL;
+            if (name) {
+                peat_info_value(name + 1, value, sizeof(value));
+                gzprintf(file, "%d:cpu:%s\n", PEAT_RT_Profile_Info, value);
+                break;
+            }
+        }
+        fclose(cpuinfo);
+    }
+    std::string adapters;
+    DIR *dir = opendir("/sys/class/infiniband");
+    if (dir) {
+        while (const struct dirent *entry = readdir(dir)) {
+            if (entry->d_name[0] != '.')
+                adapters += (adapters.empty() ? "" : " ") + std::string(entry->d_name);
+        }
+        closedir(dir);
+    }
+    if (!adapters.empty())
+        gzprintf(file, "%d:nic:%s\n", PEAT_RT_Profile_Info, adapters.c_str());
+}
+
 /* the world rank of rank_in of the communicator comm at time tsc, and the trace's id of comm (the MPI layer's communicator
    tracking, t_comm.cpp); as recorded with PEAT_TRACTOR_RESOLVE=0 or after MPI_Abort (resolve_comms_and_ranks) */
 PEAT_Rank tractor::get_real_rank(long long comm, PEAT_Rank rank_in, PEAT_Clock tsc, int is_internal)
@@ -2121,7 +2151,6 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                 return mpi_view;
             };
             /* communicator ids are ints; a few columns print them with %llx (as an int argument always arrived) */
-            auto gid64 = [](PEAT_MPI_Comm gid) -> unsigned long long { return (unsigned long long)(unsigned int)gid; };
             /***********************************************************************************************************************************************************************************************/
 
             if (func_base == MPI_PCONTROL_ID) {
@@ -2134,8 +2163,8 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
     #if 1
                 t_gzprintf(fps_mpi, ":%llx:%llx:%llx:%lld:%lld",
                            mv().fh, // 4
-                           gid64(get_global_comm_id(mv().comm,
-                                              tsc_mpi_entry, 0)), // 5
+                           get_global_comm_id(mv().comm,
+                                              tsc_mpi_entry, 0), // 5
                            mv().request,         // 6
                            mv().offset,          // 7
                            mv().transfer_bytes   // 8
@@ -2416,7 +2445,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                     func_base < MPI_END_COMM_COLLECTIVE_GROUP ||
                 func_base == MPI_COMM_FREE_ID || func_base == MPID_COMM_FREE_ID || func_base == MPID_COMM_CREATE_ID) {
                 int is_internal = (func_base == MPID_COMM_FREE_ID || func_base == MPID_COMM_CREATE_ID);
-                t_gzprintf(fps_mpi, ":%x:%x:%x:%llx",
+                t_gzprintf(fps_mpi, ":%llx:%llx:%llx:%llx",
                            get_global_comm_id(mv().comm, tsc_mpi_entry, is_internal),       // 4
                            get_global_comm_id(mv().newcomm, tsc_mpi_entry, is_internal),    // 5
                            get_global_comm_id(mv().remotecomm, tsc_mpi_entry, is_internal), // 6
@@ -2431,7 +2460,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                 func_base >= MPI_P2P_PERSISTENT_INIT_START && func_base < MPI_P2P_PERSISTENT_INIT_END ||
                 func_base >= MPI_PROBE_START && func_base < MPI_PROBE_END) {
                 // peer and other   5   6   7  8  9 10
-                t_gzprintf(fps_mpi, ":%x:%d:%llx:%llx:%d:%lld",
+                t_gzprintf(fps_mpi, ":%llx:%d:%llx:%llx:%d:%lld",
                            get_global_comm_id(mv().comm,
                                               tsc_mpi_entry, 0),   // 4
                            get_real_rank(mv().comm,
@@ -2462,7 +2491,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                 func_base >= MPI_P2P_COLL_PROBE_START && func_base < MPI_P2P_COLL_PROBE_END) {
                 // peer and other   5   6   7  8  9 10
                 // try to resolve ranks for collective transfers
-                t_gzprintf(fps_mpi, ":%x:%d:%llx:%llx:%d:%lld",
+                t_gzprintf(fps_mpi, ":%llx:%d:%llx:%llx:%d:%lld",
                            get_global_comm_id(mv().comm,
                                               tsc_mpi_entry, 1),   // 4
                            get_real_rank(mv().comm,
@@ -2493,7 +2522,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                 } else {
                     win_comm[mv().window] = comm;
                 }
-                t_gzprintf(fps_mpi, ":%x:%d:%llx:%llx:%d:%lld",
+                t_gzprintf(fps_mpi, ":%llx:%d:%llx:%llx:%d:%lld",
                            get_global_comm_id(comm, tsc_mpi_entry, 0),  // 4
                            get_real_rank(comm,
                                          mv().peer,
@@ -2597,7 +2626,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
             if (func_base >= MPI_START_GENERAL_COLLECTIVE_GROUP && func_base < MPI_END_GENERAL_COLLECTIVE_GROUP) {
                 // collectives      5  6  7  8  9  10 11
                 const int sr_bytes0 = mv().sr_bytes[0], sr_bytes1 = mv().sr_bytes[1];
-                t_gzprintf(fps_mpi, ":%x:%d:%llx:%d:%d",
+                t_gzprintf(fps_mpi, ":%llx:%d:%llx:%d:%d",
                            get_global_comm_id(mv().comm,
                                               tsc_mpi_entry, 0),    // 4
                            get_real_rank(mv().comm,
@@ -3057,6 +3086,7 @@ void tractor::write_com_file(const num_processed_events &num_of_events, /*user_r
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_App_Start_Stop_Info, app_start, app_end, app_end - app_start, t_tsc_init);
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_MPM_Rank_Time_Stamp, app_start, app_start_parallel, app_end_parallel, app_end);
     gzprintf(fps_com, "%d:%d:%lld:%lld\n", PEAT_RT_CPU_Freq, 0, proc_freq[0], proc_freq[1]);
+    write_machine_info(fps_com);
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%d:%lld\n", PEAT_RT_Number_Of_Events, num_of_events.processed_events, num_of_events.max_uniq_idx, num_of_events.max_thread_id, num_of_events.nesting_levels, num_of_events.max_transport_uniq_idx); /* 4: id columns (nesting levels), 5: transport-API events */
     gzprintf(fps_com, "%d:%d\n", PEAT_RT_HWLOC_Proc_Record, core_id);
     if (node_topology.length() > 0)

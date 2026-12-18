@@ -81,7 +81,7 @@ void HighlightDialog::get_properties(TV_TraceParts &shown) const
 {
     const QString name = ui->editFunction->text().trimmed();
     shown.highlight_func = name.isEmpty() ? 0 : int(global_func_id.idx_by_name(name.toLatin1().constData()));
-    shown.highlight_comm = ui->comboComm->currentData().toInt();
+    shown.highlight_comm = ui->comboComm->currentData().toULongLong();
     long long bytes = ui->spinSize->value();
     for (int unit = 0; unit < ui->comboUnit->currentIndex(); ++unit)
         bytes *= 1024;
