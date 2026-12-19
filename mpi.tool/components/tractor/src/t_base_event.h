@@ -124,9 +124,7 @@ struct t_base_event {
     int initialized;
 
     int t_max_threads;
-    int t_max_tid_num;
     int t_tid_counter;
-    static pid_t *tid2t_tid;
     pid_t t_pid;
 
     void set_tsc_adjust(int tid);
@@ -145,7 +143,7 @@ struct t_base_event {
     int extras;
     int **event_index;  /* [tid][level] index within the current chain block */
     int **extras_index; /* [tid][level] */
-    int get_tid(pid_t tid_in);
+    int get_tid(void); /* the index of the calling thread, 0 while nothing is recorded */
     int compress_events;
 
     msl_extra_info ***extras_array; /* [tid][level] current block */

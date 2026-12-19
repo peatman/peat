@@ -22,17 +22,16 @@ PEAT_Clock tsc_entry, tsc_exit, tsc_mpi_entry, tsc_mpi_exit, local_tool_overhead
 int tid;
 int level = -1;
 long long children_base = 0;
-pid_t tid_in;
 msl_extras_counters counters;
 msl_event *event;
 bool l_skip_parse = mpi_skip_parse;
 
 
-tsc_entry = peat_get_time_tid(&tid_in);
+tsc_entry = peat_get_time();
 //    if (__builtin_expect((counting_permission[fidc]>0 && !l_skip_parse),1)) {
 last_coll_comm = MPI_COMM_WORLD;
 counting_permit += 2 * counting_permission_pcontrol[fidc];
-tid = __msl_get_tid(tid_in);
+tid = __msl_get_tid();
 level = __msl_enter_call(tid);
 children_base = __msl_child_base(tid, level);
 __msl_allocate_event(tid, level, 0, &event, &counters);

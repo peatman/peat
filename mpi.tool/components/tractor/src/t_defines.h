@@ -43,10 +43,6 @@
 #define MAX_HOSTNAME 256
 #endif
 
-#ifndef MAX_TID_NUM
-#define MAX_TID_NUM 262144
-#endif
-
 #ifdef _TRACTOR_DIAG_
 #define gt_info(x) t_info_debug.t_info->x
 #else
@@ -351,7 +347,7 @@ extern  ompt_finalize_tool_t ompt_finalize_tool;
 #define __msl_reuse_event(tid_in, level, event, counters, funcid) gt_info(reuse_event(tid_in, level, event, counters, funcid))
 #define __msl_discard_event(tid_in, level, event, children_base) gt_info(discard_event(tid_in, level, event, children_base))
 
-#define __msl_get_tid(tid_in) gt_info(get_tid(tid_in))
+#define __msl_get_tid() gt_info(get_tid())
 #define __msl_check_chain(tid, level) gt_info(t_check_chain(tid, level))
 
 /* nesting: a traced call issued while another traced call of the thread is open is one level deeper */

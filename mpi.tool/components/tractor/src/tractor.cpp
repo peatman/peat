@@ -44,8 +44,6 @@
 #endif
 
 
-pid_t *t_base_event::tid2t_tid = NULL;
-
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
 extern "C" {
 #endif
@@ -598,9 +596,6 @@ void tractor::parse_env_vars(void)
     temp = __msl_getenv("PEAT_TRACTOR_ONE_TIME_ALLOC");
     if (temp)
         onetimealloc = atoll(temp);
-    temp = __msl_getenv("PEAT_TRACTOR_MAX_TID_NUM");
-    if (temp)
-        t_max_tid_num = atoll(temp);
 
     if (onetimealloc < minonetimealloc)
         onetimealloc = minonetimealloc;

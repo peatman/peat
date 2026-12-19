@@ -41,15 +41,14 @@ static msl_event *record_ompt_event(short func0, short func1, const void *pcode)
     msl_event *t_event = NULL;
 #ifndef _TRACTOR_PASSTHROUGH_
     long long tsc_entry;
-    pid_t tid_in;
     int tid;
     const PEAT_MPI_Func_ID_Through fidc = (PEAT_MPI_Func_ID_Through)func1;
     PEAT_Proc core_id;
     msl_extras_counters counters;
     if (gt_info(tractor_initialized) < 1)
         return NULL;
-    tsc_entry = peat_get_time_tid_core(&tid_in, &core_id);
-    tid = __msl_get_tid(tid_in);
+    tsc_entry = peat_get_time_core(&core_id);
+    tid = __msl_get_tid();
     /* an OMPT record is a point in time: it takes the level of the call it happens in, without opening one */
     __msl_allocate_event(tid, __msl_current_level(tid), 0, &t_event, &counters);
     if (gt_info(full_ompt_unwind)) {
@@ -320,10 +319,9 @@ static void t_ompt_callback_sync_region(
 {
     __DEBUG_PROLOG_OMPT_LAYER__
     msl_event *event = NULL;
-    pid_t tid_in;
     PEAT_Proc core_id;
     // if (kind==ompt_sync_region_barrier_implicit_workshare || kind==ompt_sync_region_barrier_implicit_parallel) return; // no need these 'trash' callbacks
-    long long tsc_entry = peat_get_time_tid_core(&tid_in, &core_id);
+    long long tsc_entry = peat_get_time_core(&core_id);
 #if 0
         event=record_ompt_event(OMPT_SYNC_REGION_ID,OMPT_SYNC_REGION_ID_THROUGH,codeptr_ra);
         if (endpoint==ompt_scope_begin) {
@@ -357,7 +355,7 @@ static void t_ompt_callback_sync_region(
         }
     }
     if (endpoint == ompt_scope_end) {
-        int tid = (int)__msl_get_tid(tid_in);
+        int tid = (int)__msl_get_tid();
         event = retrieve_event(stored_sync_events, kind, endpoint, tid);
         if (event) {
             event->ompt.task_data = ompt_data_value(task_data);
@@ -387,10 +385,9 @@ static void t_ompt_callback_sync_region_wait(
 {
     __DEBUG_PROLOG_OMPT_LAYER__
     msl_event *event = NULL;
-    pid_t tid_in;
     PEAT_Proc core_id;
     // if (kind==ompt_sync_region_barrier_implicit_workshare || kind==ompt_sync_region_barrier_implicit_parallel) return; // no need these 'trash' callbacks
-    long long tsc_entry = peat_get_time_tid_core(&tid_in, &core_id);
+    long long tsc_entry = peat_get_time_core(&core_id);
 #if 0
         event=record_ompt_event(OMPT_SYNC_REGION_ID,OMPT_SYNC_REGION_ID_THROUGH,codeptr_ra);
         if (endpoint==ompt_scope_begin) {
@@ -424,7 +421,7 @@ static void t_ompt_callback_sync_region_wait(
         }
     }
     if (endpoint == ompt_scope_end) {
-        int tid = (int)__msl_get_tid(tid_in);
+        int tid = (int)__msl_get_tid();
         event = retrieve_event(stored_sync_events_wait, kind, endpoint, tid);
         if (event) {
             event->ompt.task_data = ompt_data_value(task_data);
