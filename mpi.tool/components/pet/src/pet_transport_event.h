@@ -35,6 +35,7 @@ struct PET_Transport_Event : public PET_Time_Event {
     PEAT_Clock total_clocks_bitween_calls;
     PEAT_LNum l_num_calls;
     PEAT_Thread thread;
+    PEAT_Clock latest_out = 0; // in PET_Rank::transport_events: the latest end (ut_time) of it and of all before it
     PET_Transport_Event() : id(-1), func_id(TMPI_FUNC_ID_NONE), total_clocks_bitween_calls(-1), l_num_calls(-1), thread(-1) {}
 
   public:

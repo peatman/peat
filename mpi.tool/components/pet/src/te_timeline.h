@@ -114,6 +114,7 @@ class TE_Timeline
 class SEQ_Timeline : public TE_Timeline
 {
     TE_Event tw_event, tr_event;
+    PEAT_Float last_write_clock = 0; // the sending side is busy until then
     std::list<TE_Event> active_events;
     std::list<TE_Event>::iterator active_events_it;
 

@@ -706,6 +706,8 @@ static PEAT_MPI_Func_ID blocking_send_of(PEAT_MPI_Func_ID func_id)
         return MPI_SEND_ID;
     case MPI_ISSEND_ID:
         return MPI_SSEND_ID;
+    case MPIC_ISEND_ID:
+        return MPIC_SEND_ID;
     default:
         return TMPI_FUNC_ID_NONE;
     }
@@ -1245,7 +1247,7 @@ PET_Event *PET_Core::get_prev_event(PET_Event *event, PEAT_Thread thread_id, PEA
     PET_Thread *pet_thread = event->get_thread();
     if (reverse) {
         std::list<PET_Event *>::reverse_iterator event_it;
-        event_it = pet_thread->find_rpevent(event->e_time.func.in);
+        event_it = pet_thread->find_rpevent(event->e_time.func.in, event);
         if (event_it == pet_thread->active_events.rend() || pet_thread->active_events.empty()) {
             return NULL; // special case with collectives when they are not in the quque
         }

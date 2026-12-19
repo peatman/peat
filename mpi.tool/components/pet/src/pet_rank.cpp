@@ -90,8 +90,10 @@ void PET_Rank::register_parallel_region(PET_Event *event)
 }
 PEAT_Bool PET_Rank::insert_transport_event(PET_Transport_Event &event)
 {
+    event.latest_out = event.ut_time.func.out;
+    if (!transport_events.empty())
+        event.latest_out = __max__(event.latest_out, transport_events.back().latest_out);
     transport_events.push_back(event);
-    longest_transport_event = __max__(longest_transport_event, event.ut_time.func.duration());
 #pragma omp atomic
     total_transport_events++;
 #pragma omp atomic
@@ -114,9 +116,8 @@ PEAT_Bool PET_Rank::remove_transport_events(PEAT_Clock clk)
 
 std::deque<PET_Transport_Event>::iterator PET_Rank::first_transport_event(PEAT_Clock clk)
 {
-    // they are in the order of their begin; none is longer than the longest one
-    return std::lower_bound(transport_events.begin(), transport_events.end(), clk - longest_transport_event,
-                            [](const PET_Transport_Event &event, PEAT_Clock c) { return event.ut_time.func.in < c; });
+    return std::lower_bound(transport_events.begin(), transport_events.end(), clk,
+                            [](const PET_Transport_Event &event, PEAT_Clock c) { return event.latest_out < c; });
 }
 
 PET_Event *PET_Rank::get_start_omp_paralel_section(PET_Event *event) const

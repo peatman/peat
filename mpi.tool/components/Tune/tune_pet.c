@@ -22,6 +22,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <x86intrin.h> // __rdtsc
 #define MAX_HOSTNAME 255
 const long sizes[] = {0, 16, 64, 512, 4096, 131072, 1048576, 67108864, 268435456, 1073741824};
 const long steps[] = {1, 1, 4, 16, 128, 4096, 65536, 1048576, 268435456};
@@ -720,6 +721,79 @@ int main(int argc, char **argv)
                 MPI_Comm_free(&smps[i]);
                 MPI_Comm_free(&worlds[i]);
             }
+        }
+        if (rank == 0)
+            printf("Rank=%d, Done.\n", rank);
+    } else {
+        if (rank == 0)
+            printf("Rank=%d, Skipped.\n", rank);
+    }
+
+    // both directions at once inside a collective: on two ranks one MPIC_Sendrecv of j bytes
+    if (rank == 0)
+        printf("Rank %d. Testing MPI_Allgather/MPIC_Sendrecv...\n", rank);
+    if (tune_mask & 32768) {
+        for (k = 0; k < sizeof(steps) / sizeof(steps[0]); k++) {
+            if (size_mask & (1 << k)) {
+                if (rank == 0)
+                    printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
+                for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
+                    if ((long)j * size > 1073741824 + 1000) { // the receive buffer holds j bytes of every rank
+                        if (rank == 0)
+                            printf("Rank %d. Skipped sizes from %d: %d ranks need more than the receive buffer.\n", rank, j, size);
+                        break;
+                    }
+                    for (i = 0; i < iterations[k]; i++) {
+                        if (rank & 1) {
+                            if (recv_delay > 0)
+                                usleep(recv_delay);
+                        } else {
+                            if (send_delay > 0)
+                                usleep(send_delay);
+                        }
+                        MPI_Allgather(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, MPI_COMM_WORLD);
+                    }
+                }
+            } else if (rank == 0)
+                printf("Rank=%d, Skipped sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
+        }
+        if (rank == 0)
+            printf("Rank=%d, Done.\n", rank);
+    } else {
+        if (rank == 0)
+            printf("Rank=%d, Skipped.\n", rank);
+    }
+
+    // the same by the schedule of a nonblocking collective: one MPIC_Isend and one MPIC_Irecv of j bytes
+    if (rank == 0)
+        printf("Rank %d. Testing MPI_Iallgather/MPIC_Isend/MPIC_Irecv...\n", rank);
+    if (tune_mask & 65536) {
+        for (k = 0; k < sizeof(steps) / sizeof(steps[0]); k++) {
+            if (size_mask & (1 << k)) {
+                if (rank == 0)
+                    printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
+                for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
+                    if ((long)j * size > 1073741824 + 1000) { // the receive buffer holds j bytes of every rank
+                        if (rank == 0)
+                            printf("Rank %d. Skipped sizes from %d: %d ranks need more than the receive buffer.\n", rank, j, size);
+                        break;
+                    }
+                    for (i = 0; i < iterations[k]; i++) {
+                        if (rank & 1) {
+                            if (recv_delay > 0)
+                                usleep(recv_delay);
+                        } else {
+                            if (send_delay > 0)
+                                usleep(send_delay);
+                        }
+                        MPI_Iallgather(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, MPI_COMM_WORLD, &req);
+                        if (wait_delay > 0)
+                            usleep(wait_delay);
+                        MPI_Wait(&req, &status);
+                    }
+                }
+            } else if (rank == 0)
+                printf("Rank=%d, Skipped sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
         }
         if (rank == 0)
             printf("Rank=%d, Done.\n", rank);

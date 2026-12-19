@@ -28,6 +28,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
+#include <unordered_map>
 
 #include "pet_core.h"
 #include "stat.h"
@@ -522,6 +523,24 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
 		}
 #endif
     }
+    // the operations mat completes with this record, by their request; NULL: several on one handle, told apart below
+    std::unordered_map<PEAT_MPI_Request, PET_Event *> completed;
+    if (triggered_request_num > 0) {
+        const PET_Bind_Store &bind_store = get_core()->get_bind_store();
+        const PET_Bind_Key this_key = bind_key();
+        const std::vector<PET_Bind_Key> *keys = bind_store.find_completed_events(this_key);
+        for (size_t i = 0; keys && i < keys->size(); i++) {
+            const PET_Bind_Key *completion = bind_store.find_completion((*keys)[i]);
+            if (*completion < this_key || this_key < *completion)
+                continue; // freed here, completed by another call
+            PET_Event *evt = get_core()->find_bound_event((*keys)[i]);
+            if (evt && !evt->is_persistent_init() && evt->get_completion() == NULL && evt->get_mpi_request() != 0) {
+                std::pair<std::unordered_map<PEAT_MPI_Request, PET_Event *>::iterator, bool> added = completed.insert(std::make_pair(evt->get_mpi_request(), evt));
+                if (!added.second && added.first->second != evt)
+                    added.first->second = NULL;
+            }
+        }
+    }
     // 4 - tuples(index, tag, source, transferred_bytes)
     for (int i = 0; i < triggered_request_num; i++) {
         PET_Request req;
@@ -538,10 +557,14 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
         // the operation mat completes with this record, if mat bound it: another thread may hold the same handle
         const PET_Bind_Store &bind_store = get_core()->get_bind_store();
         const PET_Bind_Key own_key = bind_key();
-        PET_Event *event = get_core()->get_pet_rank(rank)->find_event_by_request(input_requests.at(index), [&bind_store, &own_key](PET_Event *evt) {
-            const PET_Bind_Key *completion = bind_store.find_completion(evt->bind_key());
-            return completion == NULL || (!(*completion < own_key) && !(own_key < *completion));
-        });
+        const std::unordered_map<PEAT_MPI_Request, PET_Event *>::const_iterator bound = completed.find(input_requests.at(index));
+        PET_Event *event = bound != completed.end() ? bound->second : NULL;
+        if (event == NULL || event->get_completion() != NULL) { // mat did not bind it: look through all that is active
+            event = get_core()->get_pet_rank(rank)->find_event_by_request(input_requests.at(index), [&bind_store, &own_key](PET_Event *evt) {
+                const PET_Bind_Key *completion = bind_store.find_completion(evt->bind_key());
+                return completion == NULL || (!(*completion < own_key) && !(own_key < *completion));
+            });
+        }
         if (event == NULL) {
             event = find_event_by_request(input_requests.at(index), host);
         }

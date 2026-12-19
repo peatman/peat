@@ -37,9 +37,6 @@
 #include <cpuid.h>
 #endif
 
-
-pid_t *t_base_event::tid2t_tid = NULL;
-
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
 extern "C" {
 #endif
@@ -655,9 +652,6 @@ void tractor::parse_env_vars(void)
     temp = __msl_getenv("PEAT_TRACTOR_ONE_TIME_ALLOC");
     if (temp)
         onetimealloc = atoll(temp);
-    temp = __msl_getenv("PEAT_TRACTOR_MAX_TID_NUM");
-    if (temp)
-        t_max_tid_num = atoll(temp);
 
     if (onetimealloc < minonetimealloc)
         onetimealloc = minonetimealloc;
@@ -3386,9 +3380,13 @@ tractor t_info;
 #endif
 /* What the shims use of the core (t_shim_state.h). A constant initialization: valid as soon as this library is loaded,
    before the constructor of t_info has run. */
-static int t_shim_get_tid(pid_t tid_in)
+static int t_shim_get_tid(void)
 {
-    return gt_info(get_tid(tid_in));
+    return gt_info(get_tid());
+}
+static int t_shim_new_tid(void)
+{
+    return gt_info(new_tid());
 }
 #ifdef _TRANSPORT_PROFILE_
 static void t_shim_transport_allocate_event(int tid, msl_event **event, short func_id)
@@ -3677,8 +3675,6 @@ static void t_shim_sync(const tractor *t)
     t_shared.binval = t->binval;
     t_shared.lowfort = t->lowfort;
     t_shared.highfort = t->highfort;
-    t_shared.t_pid = t->t_pid;
-    t_shared.t_max_tid_num = t->t_max_tid_num;
     t_shared.compress_events = t->compress_events;
     t_shared.abort_sleep = t->abort_sleep;
     t_shared.counters_size = t_shim_counters_size();
@@ -3691,8 +3687,6 @@ struct t_shim_state t_shared = {
     0, /* tractor_initialized */
     T_SHIM_TIMER,
     0, /* t_max_threads, t_max_nesting_levels */
-    0,
-    0, /* t_pid, t_max_tid_num */
     0,
     0, /* max_ret_level, ret_levels, num_addrs */
     NULL,
@@ -3711,6 +3705,7 @@ struct t_shim_state t_shared = {
     NULL, /* cuda_kernel_name: set by the CUDA class */
     /* records of the event classes */
     t_shim_get_tid,
+    t_shim_new_tid,
     t_shim_current_level,
     t_shim_allocate_event,
     t_shim_write_record,

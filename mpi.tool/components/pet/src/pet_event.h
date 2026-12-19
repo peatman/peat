@@ -70,6 +70,7 @@ class PET_Rank;
 class PET_Thread;
 struct PET_Collective_Event;
 struct PET_ToR_Event;
+struct Coll_Storage;
 struct PET_OMPT_Event;
 struct PET_Event : public PET_Time_Event {
     PET_Core *pet_core;
@@ -115,6 +116,8 @@ struct PET_Event : public PET_Time_Event {
     PET_Collective_Event *progress_owner;
 #endif
     PET_OMPT_Event *parallel_section_begin;
+    PET_Thread *active_in = NULL; // the thread whose active_events hold it, at:
+    std::list<PET_Event *>::iterator active_pos;
     PET_Event *prev_event; // caching purposes
     PET_Event *next_event; // caching purposes
     //	PET_Event *prev_event, *next_event;
@@ -1145,7 +1148,8 @@ struct PET_Probe_Event : public PET_ToR_Event {
 
 struct PET_Collective_Event : public PET_Local_Event { // a collective operation: its members on all ranks of comm meet in a Coll_Storage
     PEAT_MPI_Comm comm;
-    PEAT_Bool in_coll_store; // a member of a Coll_Storage (handle_coll .. shutdown_rank): get_coll does not scan for the others
+    PEAT_Bool in_coll_store; // a member of a Coll_Storage (handle_coll .. shutdown_rank), it is:
+    std::list<Coll_Storage>::iterator coll_storage; // an element of PET_Core::coll_store, erased only after all its members left
     PEAT_Num root;
     PEAT_MPI_Request request;
     PEAT_MPI_Message message;

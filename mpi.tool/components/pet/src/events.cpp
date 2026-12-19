@@ -93,7 +93,7 @@ void PET_Core::attribute_progress_records(PET_Event *host)
 PET_Event *PET_Core::get_next_event(PET_Event *event)
 {
     PET_Thread *pet_thread = event->get_thread();
-    std::list<PET_Event *>::iterator event_it = pet_thread->find_event(event, true);
+    std::list<PET_Event *>::iterator event_it = pet_thread->find_event(event);
     if (event_it != pet_thread->active_events.end()) {
         ++event_it;
         if (event_it != pet_thread->active_events.end()) {
@@ -115,7 +115,7 @@ PET_Event *PET_Core::get_prev_event(PET_Event *event, PEAT_Bool reverse)
         return *event_it;
     } else {
         std::list<PET_Event *>::iterator event_it;
-        event_it = pet_thread->find_event(event, false);
+        event_it = pet_thread->find_event(event);
         //	if (event_it == pet_thread->active_events.end() || event_it == pet_thread->active_events.begin()) return NULL;// special case with collectives when they are not in the quque
         if (event_it == pet_thread->active_events.begin() || pet_thread->active_events.empty())
             return NULL; // special case with collectives when they are not in the quque
@@ -171,7 +171,7 @@ PEAT_Bool PET_Core::remove_entry(PET_Event *event)
 //	ins_rem_mutexes[event->rank].lock();
 #endif
 
-    std::list<PET_Event *>::iterator event_it = pet_thread->find_event(event, false);
+    std::list<PET_Event *>::iterator event_it = pet_thread->find_event(event);
     // update cache chain
     PET_Event *evt = *event_it;
     PET_Event *prev_evt = evt->prev_event;
@@ -190,6 +190,7 @@ PEAT_Bool PET_Core::remove_entry(PET_Event *event)
             next_evt->prev_event = NULL;
         }
     }
+    (*event_it)->active_in = NULL;
     pet_thread->start_event_it = pet_thread->cached_event_it = pet_thread->active_events.erase(event_it);
 #ifdef PEAT_OMP
 // 	ins_rem_mutexes[event->rank].unlock();
@@ -597,7 +598,7 @@ void PET_Core::update_active_event_chain_t0(PEAT_Clock sub_t, PET_Event *event)
 {
     // Thread 0 -  move all event till the end AND all parallel regions (with events inside) from other threads
     PET_Thread *thread = event->get_thread();
-    std::list<PET_Event *>::iterator evt_it = ++(thread->find_event(event, true));         // get event next to current
+    std::list<PET_Event *>::iterator evt_it = ++(thread->find_event(event));         // get event next to current
     if (event->get_parallel_section_end() && event->get_parallel_section_end() != event) { // inside parallel section but not closing it
         // move all event in current ps first
         evt_it = thread->update_active_event_chain_ps(sub_t, evt_it);
@@ -612,7 +613,7 @@ void PET_Core::update_active_event_chain_t0(PEAT_Clock sub_t, PET_Event *event)
                     evt_it = thread->update_active_event_chain_ps(sub_t, evt_it);
                 } else {
                     PET_Thread *thread = evt->get_thread();
-                    std::list<PET_Event *>::iterator evt_it = thread->find_event_cached(evt);
+                    std::list<PET_Event *>::iterator evt_it = thread->find_event(evt);
                     thread->update_active_event_chain_ps(sub_t, evt_it);
                 }
             }
@@ -623,14 +624,14 @@ void PET_Core::update_active_event_chain_tn0_out(PEAT_Clock sub_t, PET_Event *ev
 {
     // Thread > 0 -  move all event till the first parallel section
     PET_Thread *thread = event->get_thread();
-    std::list<PET_Event *>::iterator evt_it = ++(thread->find_event(event, true));
+    std::list<PET_Event *>::iterator evt_it = ++(thread->find_event(event));
     thread->update_active_event_chain_bps(sub_t, evt_it);
 }
 void PET_Core::update_active_event_chain_tn0_in(PEAT_Clock sub_t, PET_Event *event)
 {
     // Thread > 0 -  move all event till the end of current parallel section
     PET_Thread *thread = event->get_thread();
-    std::list<PET_Event *>::iterator evt_it = ++(thread->find_event(event, true));
+    std::list<PET_Event *>::iterator evt_it = ++(thread->find_event(event));
     thread->update_active_event_chain_ps(sub_t, evt_it);
 }
 

@@ -371,7 +371,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
     std::list<TE_Event> active_events_wrk = active_events;
     std::map<PEAT_UID, TE_Event> write_requests_wrk = write_requests;
     std::map<PEAT_Clock, TE_Event>::iterator r_it = write_requests_wrk.begin();
-    PEAT_Float prev_finish = last_evt.stage_finish; // since it's float
+    PEAT_Float prev_finish = last_write_clock;
     PEAT_Float last_start = prev_finish;
     PEAT_Clock max_allowed_clock = clk;
 
@@ -407,7 +407,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                 PEAT_Clock mult_lat = get_multiplexing_lat(evt);
                 PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
                 if (evt->num_units > 0) {
-                    if (estimate_read)
+                    if (write && estimate_read)
                         insert_req_chunk(evt, last_start);
                     last_start += time_mtu + mult_lat * (ae_size > 1);
                     evt->num_units--;
@@ -422,7 +422,8 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                     };
 
                 } else {
-                    insert_req_chunk(evt, last_start); // last chunk is always inserted
+                    if (write) // a prediction may still change
+                        insert_req_chunk(evt, last_start); // last chunk is always inserted
                     PEAT_Float time_packet = ((PEAT_Float)(evt->remainder) / bw);
                     last_start += time_packet;
                     evt->stage_finish = last_start;
@@ -436,6 +437,10 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                     };
                     if (write) {
                         tuw_event = *evt;
+                        last_write_clock = last_start;
+#ifdef PET_CHECK_REFS
+                        uncount_refs(*evt); // it left write_requests with its first unit: remove_event() will not find it there
+#endif
                         e_it = active_events_wrk.erase(e_it); // remove current_event and
                         if (e_it == active_events_wrk.end()) {
                             e_it = active_events_wrk.begin();
@@ -480,7 +485,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
         PEAT_BW bw_packet = bw;
 
         if (evt->num_units > 0) {
-            if (estimate_read)
+            if (write && estimate_read)
                 insert_req_chunk(evt, last_start);
             evt->num_units--;
             last_start += time_mtu;
@@ -496,7 +501,8 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
             if (e_it == active_events_wrk.end())
                 e_it = active_events_wrk.begin();
         } else {
-            insert_req_chunk(evt, last_start); // last chunk is always inserted
+            if (write) // a prediction may still change
+                insert_req_chunk(evt, last_start); // last chunk is always inserted
             PEAT_Float time_packet = (PEAT_Float)(evt->remainder) / bw_packet;
             last_start += time_packet;
             evt->stage_finish = last_start;
@@ -510,6 +516,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
             };
             if (write) {
                 tuw_event = *evt;
+                last_write_clock = last_start;
                 active_events = active_events_wrk;
                 if (!active_events.empty()) { // write active_events related_stuff back
                     if (!find_iterator(active_events, (*e_it).uniq_id, active_events_it)) {
@@ -570,7 +577,7 @@ TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
             TE_Event* evt = &req_it->second;
             PEAT_BW bw = get_bw(evt);
             PEAT_Clock mult_lat = get_multiplexing_lat(evt);
-            PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length()) / bw);
+            PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
             cur_clock = __max__(cur_clock + time_mtu, evt->stage_finish + time_mtu);
             if (cur_clock > clk) return NULL;
             if (evt->num_units == 0) {
@@ -586,9 +593,9 @@ TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
             PEAT_BW bw = get_bw(evt);
             PEAT_Clock mult_lat = get_multiplexing_lat(evt);
             PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
-            cur_clock = __max__(cur_clock + time_mtu, evt->stage_finish + time_mtu);
             if (prev_evt_owner == evt->owner)
                 mult_lat = 0; // chunks from the same request
+            cur_clock = __max__(cur_clock + time_mtu + mult_lat, evt->stage_finish + time_mtu + mult_lat);
             if (cur_clock > clk)
                 return NULL;
             prev_evt_owner = evt->owner;

@@ -30,6 +30,7 @@
 #include <iomanip>
 #include <iostream>
 #include <mutex>
+#include <pthread.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -71,8 +72,6 @@ t_base_event::t_base_event()
     t_max_nesting_levels = 4;
     t_achieved_nesting_levels = 1;
     nesting_level = NULL;
-    t_max_tid_num = MAX_TID_NUM;
-    // tid2t_tid = NULL;
 
     extras = 0;
     events_start_chain = events_chain = NULL;
@@ -106,51 +105,38 @@ t_base_event::~t_base_event()
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
-std::mutex thread_mutex;
-int t_base_event::get_tid(pid_t tid_in)
+/* The index of the thread, asked by every record: given out once and kept by the thread. The only thread of a forked
+   child is a new one. */
+static __thread int t_own_tid = -1;
+static void t_forget_tid(void)
 {
-    int t_tid = 0;
-    pid_t tid = tid_in - t_pid;
-
-    debug_printf("Base Event::get_tid. %d %d %p.\n", tid_in, t_tid, tid2t_tid);
-    // if (tid2t_tid==NULL) return 0; // happens if t_transport_profiler won't count any events
-    if (counting_permit) {
-        if (tid >= t_max_tid_num) {
-            fprintf(stderr, "Rank %d. Thread ID=%d. is out of range (0..%d, PEAT_TRACTOR_MAX_TID_NUM).\n", t_mpi_rank, tid, t_max_tid_num);
-            t_core_abort(911);
-        }
-        if (tid < 0) {
-            fprintf(stderr, "Rank %d. Thread ID=%d. is negative.\n", t_mpi_rank, tid);
-            t_core_abort(911);
-        }
-        t_tid = tid2t_tid[tid];
-        if (t_tid >= t_max_threads) {
-            fprintf(stderr, "Rank %d. Thread ID=%d. Tractor Thread ID=%d is out of range (0..%d): more threads than PEAT_TRACTOR_MAX_THREADS.\n", t_mpi_rank, (int)(tid), t_tid, t_max_threads);
-            t_core_abort(911);
-        }
-        if (t_tid < 0) {
-            thread_mutex.lock();
-            t_tid = t_tid_counter++;
-            tid2t_tid[tid] = t_tid;
-            thread_mutex.unlock();
-            if (t_tid >= t_max_threads) {
-                fprintf(stderr, "Rank %d. Thread ID=%d. Tractor Thread ID=%d is out of range (0..%d): more threads than PEAT_TRACTOR_MAX_THREADS.\n", t_mpi_rank, (int)(tid), t_tid, t_max_threads);
-                t_core_abort(911);
-            }
-            if (calls_limit > 0) /* no record is ever taken with calls_limit 0 (PEAT_TRACTOR_WRITE_TRACE=0) */
-                init_events_storage(t_tid);
-            debug_printf("Base Event::get_tid. New TID received. Chain initialized %d %d %d %p.\n", tid_in, tid, t_tid, tid2t_tid);
-
-            /*
-            for (int i=0;i<t_max_tid_num;i++) {
-                debug_printf(" Current State of Translation %d->%d.\n", i, tid2t_tid[i]);
-            }
-            */
-        }
-    }
-    return (t_tid);
+    t_own_tid = -1;
 }
 
+std::mutex thread_mutex;
+int t_base_event::new_tid(void)
+{
+    thread_mutex.lock();
+    const int t_tid = t_tid_counter < t_max_threads ? t_tid_counter++ : -1;
+    thread_mutex.unlock();
+    if (t_tid < 0) {
+        fprintf(stderr, "Rank %d. Tractor Thread ID=%d is out of range (0..%d): more threads than PEAT_TRACTOR_MAX_THREADS.\n", t_mpi_rank, t_max_threads, t_max_threads - 1);
+        t_core_abort(911);
+    }
+    if (calls_limit > 0) /* no record is ever taken with calls_limit 0 (PEAT_TRACTOR_WRITE_TRACE=0) */
+        init_events_storage(t_tid);
+    debug_printf("Base Event::new_tid %d.\n", t_tid);
+    return t_tid;
+}
+
+int t_base_event::get_tid(void)
+{
+    if (__builtin_expect(!counting_permit, 0))
+        return 0;
+    if (__builtin_expect(t_own_tid < 0, 0))
+        t_own_tid = new_tid();
+    return t_own_tid;
+}
 
 /* ---------------- nesting ---------------- */
 
@@ -475,10 +461,10 @@ void t_base_event::init(int max_threads, int max_nesting_levels)
     uniq_index = T_ALLOC_2D(long long, t_max_threads, t_max_nesting_levels);
     last_returned_event = T_ALLOC_2D(msl_event *, t_max_threads, t_max_nesting_levels);
 
-    if (tid2t_tid == NULL) {
-        tid2t_tid = (int *)t_malloc(t_max_tid_num * sizeof(int), 128);
-        for (i = 0; i < t_max_tid_num; i++)
-            tid2t_tid[i] = -1;
+    static bool fork_handler = false;
+    if (!fork_handler) {
+        fork_handler = true;
+        pthread_atfork(NULL, NULL, t_forget_tid);
     }
     /* the record size: the larger of the core's and the MPI layer's records, fixed from here on */
     if (&t_mpi_layer != NULL && t_mpi_layer.record_size > t_record_size)
@@ -559,10 +545,6 @@ void t_base_event::end()
     uniq_index = NULL;
     last_returned_event = NULL;
 
-    if (tid2t_tid) {
-        t_free(tid2t_tid, t_max_tid_num * sizeof(int));
-        tid2t_tid = NULL;
-    }
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 

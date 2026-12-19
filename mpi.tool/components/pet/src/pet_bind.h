@@ -57,7 +57,7 @@ class PET_Bind_Store
     std::map<PET_Bind_Key, PET_Bind_Key> send_peer_map; // this record is the sender-half of some line: who receives it
     std::map<PET_Bind_Key, PET_Bind_Key> recv_peer_map; // this record is the receiver-half of some line: who sends to it
     std::map<PET_Bind_Key, PET_Bind_Key> completion_map;  // initiator/request -> the record that completes it (Bind_Completion/Destroying)
-    std::map<PET_Bind_Key, PET_Bind_Key> completed_map;   // reverse of completion_map: completion record -> what it completes
+    std::map<PET_Bind_Key, std::vector<PET_Bind_Key>> completed_map; // reverse of completion_map: completion record -> all it completes
     std::vector<std::vector<PET_Bind_Key>> collectives;  // every member of each collective call (Bind_Collective), one list per call
     std::map<PET_Bind_Key, size_t> collective_index;     // any member -> its call in collectives
     std::map<PET_Bind_Key, PET_Bind_Key> probe_map;      // probe -> the receive (same rank) that got the message it saw (Bind_Probe)
@@ -79,7 +79,8 @@ class PET_Bind_Store
     const PET_Bind_Key *find_send_peer(const PET_Bind_Key &key) const; // this record sends: who receives it
     const PET_Bind_Key *find_recv_peer(const PET_Bind_Key &key) const; // this record receives: who sends to it
     const PET_Bind_Key *find_completion(const PET_Bind_Key &key) const;      // this record is the initiator: what completes it
-    const PET_Bind_Key *find_completed_event(const PET_Bind_Key &key) const; // this record is the completion: what it completes
+    const PET_Bind_Key *find_completed_event(const PET_Bind_Key &key) const; // this record is the completion of a single request: what it completes
+    const std::vector<PET_Bind_Key> *find_completed_events(const PET_Bind_Key &key) const; // of any number of them
     const std::vector<PET_Bind_Key> *find_collective(const PET_Bind_Key &key) const;
     const PET_Bind_Key *find_probe_recv(const PET_Bind_Key &key, PEAT_MPI_Func_ID *recv_func_id = NULL) const; // this record is a probe: the receive of its message
     // this record receives: the function of the record sending to it and the message size, known even after that record is gone

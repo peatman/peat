@@ -60,11 +60,10 @@ static int MPI_Init_internal(int *argc, char ***argv, void **p_entrys)
     long long children_base = 0;
     msl_extras_counters counters;
     msl_mpi_event *event;
-    pid_t tid_in;
-    tsc_entry = peat_get_time_tid(&tid_in);
+    tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
     counting_permit += 2;
-    tid = __msl_get_tid(tid_in);
+    tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
     __msl_allocate_event(tid, level, 0, &event, &counters);
@@ -138,13 +137,12 @@ static int MPI_Init_thread_internal(int *argc, char ***argv, int requested, int 
     long long tsc_entry, tsc_exit, tsc_mpi_entry, tsc_mpi_exit, local_tool_overhead;
     int tid, level = -1;
     long long children_base = 0;
-    pid_t tid_in;
     msl_extras_counters counters;
     msl_mpi_event *event;
-    tsc_entry = peat_get_time_tid(&tid_in);
+    tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
     counting_permit += 2;
-    tid = __msl_get_tid(tid_in);
+    tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
     __msl_allocate_event(tid, level, 0, &event, &counters);
@@ -218,13 +216,12 @@ static int MPI_Finalize_internal(void **p_entrys)
     long long tsc_entry, tsc_exit, tsc_mpi_entry, tsc_mpi_exit, local_tool_overhead;
     int tid, level = -1;
     long long children_base = 0;
-    pid_t tid_in;
     msl_extras_counters counters;
     msl_mpi_event *event;
-    tsc_entry = peat_get_time_tid(&tid_in);
+    tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
     counting_permit += 2;
-    tid = __msl_get_tid(tid_in);
+    tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
     __msl_allocate_event(tid, level, 0, &event, &counters);
@@ -298,13 +295,12 @@ static int MPI_Abort_internal(MPI_Comm comm, int errorcode, void **p_entrys)
     long long tsc_entry, tsc_exit, tsc_mpi_entry, tsc_mpi_exit, local_tool_overhead;
     int tid, level = -1;
     long long children_base = 0;
-    pid_t tid_in;
     msl_extras_counters counters;
     msl_mpi_event *event;
-    tsc_entry = peat_get_time_tid(&tid_in);
+    tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
     counting_permit += 2;
-    tid = __msl_get_tid(tid_in);
+    tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
     __msl_allocate_event(tid, level, 0, &event, &counters);
@@ -376,16 +372,15 @@ int MPI_Pcontrol_internal(const int ctl, void **p_entrys)
     __DEBUG_PROLOG_MPI_LAYER__
 #ifndef _TRACTOR_PASSTHROUGH_
     long long tsc_entry, tsc_exit, tsc_mpi_entry, tsc_mpi_exit, local_tool_overhead;
-    pid_t tid_in;
     int tid, level = -1;
     long long children_base = 0;
     msl_extras_counters counters;
     msl_mpi_event *event;
     bool l_skip_parse = mpi_skip_parse;
 //    if(__builtin_expect(!l_skip_parse,1)) {
-    tsc_entry = peat_get_time_tid(&tid_in);
+    tsc_entry = peat_get_time();
     counting_permit += 2;
-    tid = __msl_get_tid(tid_in);
+    tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
     __msl_allocate_event(tid, level, 0, &event, &counters);
@@ -971,9 +966,7 @@ void mpi_internal_comm_create_internal(MPID_Comm *comm, int kind, void **p_entry
     }
     const MPI_Comm parent_handle = MPI_COMM_NULL; /* the hooks report no parent */
     const MPI_Comm comm_handle = mpi_internal_get_comm_handle_from_comm(comm);
-    pid_t peek_tid_in;
-    peat_get_time_tid(&peek_tid_in);
-    int peek_tid = gt_info(get_tid(peek_tid_in));
+    int peek_tid = __msl_get_tid();
     int peek_level = gt_info(current_level(peek_tid));
     msl_mpi_event *last = __msl_last_record(peek_tid, peek_level);
     if (last && last->func_id == fidc && last->comms.comm == parent_handle && last->comms.newcomm == comm_handle || comm_handle == MPI_COMM_WORLD || comm_handle == MPI_COMM_SELF) {
@@ -1001,9 +994,7 @@ void mpi_internal_comm_free_internal(MPID_Comm *comm, void **p_entrys)
         return;
     }
     const MPI_Comm comm_handle = mpi_internal_get_comm_handle_from_comm(comm);
-    pid_t peek_tid_in;
-    peat_get_time_tid(&peek_tid_in);
-    int peek_tid = gt_info(get_tid(peek_tid_in));
+    int peek_tid = __msl_get_tid();
     int peek_level = gt_info(current_level(peek_tid));
     msl_mpi_event *last = __msl_last_record(peek_tid, peek_level);
     if (last && last->func_id == fidc && last->comms.comm == comm_handle || comm_handle == MPI_COMM_WORLD || comm_handle == MPI_COMM_SELF) {

@@ -189,11 +189,10 @@ static void t_cupti_api_enter(const CUpti_CallbackData *cb, short fidc)
         return;
     }
     t_cupti_frame &f = t_cupti_open[t_cupti_open_num];
-    pid_t tid_in;
-    f.tsc_entry = peat_get_time_tid(&tid_in);
+    f.tsc_entry = peat_get_time();
     f.fidc = fidc;
     counting_permit += 2 * counting_permission_pcontrol[fidc];
-    f.tid = __msl_get_tid(tid_in);
+    f.tid = __msl_get_tid();
     f.level = __msl_enter_call(f.tid);
     f.children_base = __msl_child_base(f.tid, f.level);
     __msl_allocate_event(f.tid, f.level, 0, &f.event, &f.counters);
@@ -274,8 +273,7 @@ static void CUPTIAPI t_cupti_callback(void *userdata, CUpti_CallbackDomain domai
 static std::unordered_map<unsigned long long, int> &t_lanes() { static std::unordered_map<unsigned long long, int> *m = new std::unordered_map<unsigned long long, int>; return *m; }
 static std::mutex &t_lanes_mutex() { static std::mutex *m = new std::mutex; return *m; }
 
-/* A lane is a tractor thread no system thread has: the thread index is the offset of the thread id from the process
-   id, the lanes take the indices from the top of that range down. */
+/* A lane is a tractor thread no system thread has */
 static int t_lane_tid(unsigned int context, unsigned int stream)
 {
     const unsigned long long key = ((unsigned long long)context << 32) | stream;
@@ -283,8 +281,9 @@ static int t_lane_tid(unsigned int context, unsigned int stream)
     std::unordered_map<unsigned long long, int>::iterator it = t_lanes().find(key);
     if (it != t_lanes().end())
         return it->second;
-    const pid_t fake = gt_info(t_pid) + gt_info(t_max_tid_num) - 1 - (pid_t)t_lanes().size();
-    const int tid = __msl_get_tid(fake);
+    if (!counting_permit)
+        return 0; /* nothing is recorded: the lane gets its index with its first record */
+    const int tid = gt_info(new_tid());
     t_lanes()[key] = tid;
     return tid;
 }

@@ -229,34 +229,16 @@ PEAT_Bool PET_Core::get_coll(const PET_Collective_Event *event, std::list<Coll_S
 {
     if (!event->in_coll_store)
         return false;
-    if (!coll_store.empty()) {
-        for (std::list<Coll_Storage>::iterator coll_it = coll_store[event->comm].begin(); coll_it != coll_store[event->comm].end(); ++coll_it) {
-            if (coll_it->events.count(event->rank) == 1) {
-                if (coll_it->events.at(event->rank) == event) { // the copies one MPI_Startall makes share ids[0]
-                    collective = coll_it;
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+    collective = event->coll_storage;
+    return true;
 }
 
 PEAT_Bool PET_Core::get_coll_const(const PET_Collective_Event *event, std::list<Coll_Storage>::const_iterator &collective) const
 {
     if (!event->in_coll_store)
         return false;
-    if (!coll_store.empty()) {
-        for (std::list<Coll_Storage>::const_iterator coll_it = coll_store[event->comm].cbegin(); coll_it != coll_store[event->comm].cend(); ++coll_it) {
-            if (coll_it->events.count(event->rank) == 1) {
-                if (coll_it->events.at(event->rank) == event) { // the copies one MPI_Startall makes share ids[0]
-                    collective = coll_it;
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+    collective = event->coll_storage;
+    return true;
 }
 
 PEAT_Bool PET_Core::find_coll(PET_Collective_Event *event, std::list<Coll_Storage>::iterator &collective)
@@ -303,8 +285,12 @@ PEAT_Bool PET_Core::handle_coll(PET_Collective_Event *event)
         return true;
     }
     if (find_coll(event, collective)) {
-        collective->events[event->rank] = event;
+        PET_Collective_Event *&member = collective->events[event->rank];
+        if (member)
+            member->in_coll_store = false; // another call of the rank takes its place
+        member = event;
         event->in_coll_store = true;
+        event->coll_storage = collective;
         collective->coll_uids[event->rank] = event->bind_key();
         {
             collective->expected_ranks.erase(event->rank);

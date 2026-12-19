@@ -123,7 +123,6 @@ class PET_Rank
     std::map<Completion_Entry, Completion_Chain> completion_chains;
     std::map<PEAT_MPI_Request, PET_Event *> pers_store; // persistent request -> a copy of its MPI_*_init (owned), copied again by every start
     std::deque<PET_Transport_Event> transport_events; // of the trace, in the order of their begin
-    PEAT_Clock longest_transport_event = 0;
     static PEAT_LNum total_transport_events;
     static PEAT_LNum total_transport_events_added;
     static PEAT_LNum total_transport_events_removed;

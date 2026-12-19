@@ -192,6 +192,7 @@ std::list<PET_Event *>::iterator &PET_Thread::update_active_event_chain_bps(PEAT
 std::list<PET_Event *>::iterator &PET_Thread::delete_event(std::list<PET_Event *>::iterator &evt_it)
 {
     rank->remove_pre_entry(*evt_it);
+    (*evt_it)->active_in = NULL;
     evt_it = active_events.erase(evt_it);
     return evt_it;
 }

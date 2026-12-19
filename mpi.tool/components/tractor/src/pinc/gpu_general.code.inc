@@ -27,7 +27,6 @@ $prototype {
     long long children_base=0; /* records of the next level existing at entry */
     long long tsc_entry,tsc_exit,tsc_mpi_entry,tsc_mpi_exit,local_tool_overhead;
     const PEAT_MPI_Func_ID_Through fidc=$funcid_through;
-    pid_t tid_in;
     int tid;
     msl_extras_counters counters;
     msl_event *t_event;
@@ -37,9 +36,9 @@ T_COUNTERS_DECL();
 
     $rtdl // if necessary initialize pointer
     if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
-        tsc_entry = peat_get_time_tid(&tid_in);
+        tsc_entry = peat_get_time();
         counting_permit+=2*counting_permission_pcontrol[$funcid_through];
-        tid=__msl_get_tid(tid_in);
+        tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
         __msl_allocate_event(tid,level,0,&t_event,&counters);

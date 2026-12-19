@@ -160,15 +160,14 @@ static msl_event *record_acc_event(short func1, const long long *params)
     msl_event *t_event = NULL;
 #ifndef _TRACTOR_PASSTHROUGH_
     long long tsc_entry;
-    pid_t tid_in;
     int tid;
     const PEAT_MPI_Func_ID_Through fidc = (PEAT_MPI_Func_ID_Through)func1; // used by stack_unwind_class()
     PEAT_Proc core_id;
     PEAT_Addr *t_addrs;
     if (T_CORE(tractor_initialized) < 1)
         return NULL;
-    tsc_entry = peat_get_time_tid_core(&tid_in, &core_id);
-    tid = T_CORE_GET_TID(tid_in);
+    tsc_entry = peat_get_time_core(&core_id);
+    tid = T_CORE_GET_TID();
     const int level = T_CORE_LEVEL(tid);
     if (level >= T_CORE(t_max_nesting_levels)) /* inside a call at the deepest level: no level below it */
         return NULL;
@@ -213,14 +212,13 @@ static void t_acc_callback(acc_prof_info *prof, acc_event_info *info, acc_api_in
     }
     msl_event *event = NULL;
     if (desc->is_end) {
-        pid_t tid_in;
         PEAT_Proc core_id;
-        const long long tsc_entry = peat_get_time_tid_core(&tid_in, &core_id);
+        const long long tsc_entry = peat_get_time_core(&core_id);
         if (T_CORE(tractor_initialized) < 1) { /* before get_tid: the core may not be set up */
             __DEBUG_EPILOG_ACC_LAYER__
             return;
         }
-        const int tid = (int)T_CORE_GET_TID(tid_in);
+        const int tid = (int)T_CORE_GET_TID();
         if (tid >= T_CORE(t_max_threads)) {
             __DEBUG_EPILOG_ACC_LAYER__
             return;

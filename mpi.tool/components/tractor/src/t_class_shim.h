@@ -55,7 +55,7 @@ extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a cor
 #define T_COUNTERS_COPY(d, s)
 
 #define T_CORE(x) t_shared.x
-#define T_CORE_GET_TID(t) t_shared.get_tid(t)
+#define T_CORE_GET_TID() t_shared.get_tid()
 #define T_CORE_LEVEL(t) t_shared.current_level(t)
 /* a new record at the level and where its return addresses go (void **) */
 #define T_CORE_ALLOCATE(tid, level, event, addrs_out) t_shared.allocate_event(tid, level, event, addrs_out)

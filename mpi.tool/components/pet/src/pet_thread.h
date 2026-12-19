@@ -139,10 +139,11 @@ class PET_Thread
                     break;
                 }
             }
-            active_events.insert(event_it, event);
+            event->active_pos = active_events.insert(event_it, event);
         } else {
-            active_events.push_back(event);
+            event->active_pos = active_events.insert(active_events.end(), event);
         }
+        event->active_in = this;
     }
     void insert_parallel_section(PET_OMPT_Event *event)
     {
@@ -175,49 +176,11 @@ class PET_Thread
         parallel_sections.pop_back();
         return event;
     }
-    std::list<PET_Event *>::iterator find_event(PET_Event *event, PEAT_Bool from_current)
+    // place of the event in active_events, end() if it is not there
+    std::list<PET_Event *>::iterator find_event(PET_Event *event)
     {
-        std::list<PET_Event *>::iterator event_it;
-        if (from_current) {
-            if (start_event_it != active_events.end()) {
-                if ((*start_event_it)->ids[0] <= event->ids[0]) {
-                    event_it = start_event_it;
-                } else {
-                    event_it = active_events.begin();
-                }
-            } else {
-                event_it = active_events.begin();
-            }
-
-        } else {
-            event_it = active_events.begin();
-        }
-        for (; event_it != active_events.end(); ++event_it) {
-            if (*event_it == event)
-                break;
-        }
-        cached_event_it = event_it;
-        return event_it;
-    }
-    std::list<PET_Event *>::iterator find_event_cached(PET_Event *event)
-    {
-        std::list<PET_Event *>::iterator event_it;
-        if (cached_event_it != active_events.end()) {
-            if ((*cached_event_it)->ids[0] <= event->ids[0]) {
-                event_it = cached_event_it;
-            } else {
-                event_it = active_events.begin();
-            }
-        } else {
-            event_it = active_events.begin();
-        }
-
-        for (; event_it != active_events.end(); ++event_it) {
-            if (*event_it == event)
-                break;
-        }
-        cached_event_it = event_it;
-        return event_it;
+        cached_event_it = event->active_in == this ? event->active_pos : active_events.end();
+        return cached_event_it;
     }
     std::list<PET_Event *>::iterator find_event(PEAT_Clock clk, PEAT_Bool use_cache)
     {
@@ -239,16 +202,12 @@ class PET_Thread
     }
     std::list<PET_Event *>::reverse_iterator find_revent(PET_Event *event)
     {
-        std::list<PET_Event *>::reverse_iterator event_it = active_events.rbegin();
-        for (; event_it != active_events.rend(); ++event_it) {
-            if (*event_it == event)
-                break;
-        }
-        return event_it;
+        return event->active_in == this ? std::make_reverse_iterator(std::next(event->active_pos)) : active_events.rend();
     }
-    std::list<PET_Event *>::reverse_iterator find_rpevent(PEAT_Clock clk)
+    // the last event that begins before clk; if clk is the begin of an event of this list, it is searched from there
+    std::list<PET_Event *>::reverse_iterator find_rpevent(PEAT_Clock clk, PET_Event *event)
     {
-        std::list<PET_Event *>::reverse_iterator event_it = active_events.rbegin();
+        std::list<PET_Event *>::reverse_iterator event_it = event->active_in == this ? std::make_reverse_iterator(event->active_pos) : active_events.rbegin();
         for (; event_it != active_events.rend(); ++event_it) {
             if ((*event_it)->e_time.func.in < clk)
                 break;

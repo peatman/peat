@@ -56,7 +56,6 @@ struct t_shim_state {
     int timer;                   /* T_SHIM_TIMER of the core: the shims take their timestamps with the same clock */
     int t_max_threads;
     int t_max_nesting_levels;
-    int t_pid, t_max_tid_num;    /* thread lanes (CUPTI streams): tractor threads no system thread has */
     int max_ret_level;           /* stack unwinding, see stack_unwind in t_defines.h */
     int *ret_levels;
     int num_addrs;
@@ -73,7 +72,8 @@ struct t_shim_state {
     const char *(*cuda_kernel_name)(int idx); /* set by the CUDA class: name of a kernel record (msl_event.cuda.name_index) */
 
     /* records of the event classes */
-    int (*get_tid)(pid_t tid_in);                                                 /* tractor's index of the calling thread */
+    int (*get_tid)(void);                                                         /* tractor's index of the calling thread */
+    int (*new_tid)(void);                                                         /* a new index, for records no thread makes (CUPTI streams) */
     int (*current_level)(int tid);                                                /* nesting depth of the thread */
     void (*allocate_event)(int tid, int level, msl_event **event, void ***addrs); /* a new record at that level and
                                                                                      where its return addresses go */

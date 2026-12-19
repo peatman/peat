@@ -49,10 +49,6 @@
 #define MAX_HOSTNAME 256
 #endif
 
-#ifndef MAX_TID_NUM
-#define MAX_TID_NUM 262144
-#endif
-
 #ifdef _TRACTOR_DIAG_
 #define gt_info(x) t_info_debug.t_info->x
 #else
@@ -449,11 +445,11 @@ extern  ompt_finalize_tool_t ompt_finalize_tool;
 #define __msl_discard_event(tid_in, level, event, children_base) gt_info(discard_event(tid_in, level, (msl_event **)(event), children_base))
 /* transport records: through t_shared (t_shim_state.h), the same in the core and in the shims */
 #define T_TRANSPORT_PERMIT (t_shared.t_permit_collect_transport)
-#define __msl_transport_get_tid(tid_in) t_shared.get_tid(tid_in)
+#define __msl_transport_get_tid() t_shared.get_tid()
 #define __msl_transport_allocate_event(tid_in, event, funcid) t_shared.transport_allocate_event(tid_in, event, funcid)
 #define __msl_transport_reuse_event(tid_in, event, funcid) t_shared.transport_reuse_event(tid_in, event, funcid)
 
-#define __msl_get_tid(tid_in) gt_info(get_tid(tid_in))
+#define __msl_get_tid() gt_info(get_tid())
 #define __msl_check_chain(tid, level) gt_info(t_check_chain(tid, level))
 
 /* nesting: a traced call issued while another traced call of the thread is open is one level deeper */

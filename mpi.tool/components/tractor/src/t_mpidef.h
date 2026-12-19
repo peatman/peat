@@ -231,7 +231,6 @@ void T_MPID_Request_release(MPID_Request *request)
     int level = -1;
     long long children_base = 0;
     long long tsc_entry, tsc_exit, tsc_mpi_entry, tsc_mpi_exit, local_tool_overhead;
-    pid_t tid_in;
     int tid, flag = 0;
     msl_extras_counters counters;
     msl_mpi_event *event;
@@ -240,11 +239,11 @@ void T_MPID_Request_release(MPID_Request *request)
     MPI_Request mpi_req;
 
     if (__builtin_expect((counting_permission[MPID_REQUEST_RELEASE_ID_THROUGH] > 0 && !l_skip_parse), 1)) {
-        tsc_entry = peat_get_time_tid(&tid_in);
+        tsc_entry = peat_get_time();
 #ifndef USE_NANO_TIMER
         tsc_entry = (rdtsca() + tsc_entry * 3) / 4;
 #endif
-        tid = __msl_get_tid(tid_in);
+        tid = __msl_get_tid();
         level = __msl_enter_call(tid);
         children_base = __msl_child_base(tid, level);
         __msl_allocate_event(tid, level, 1, &event, &counters);

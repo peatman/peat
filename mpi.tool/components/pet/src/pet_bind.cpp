@@ -72,7 +72,7 @@ void PET_Bind_Store::parse_rank_file(const Global_Parameters &globals, PEAT_Rank
             peat_bind_ids_parse(line, pos + 1, id_columns, ids_b, init_b);
             const PET_Bind_Key key_a(rank, ids_a, init_a), key_b(rank, ids_b, init_b);
             completion_map[key_a] = key_b; // A is the initiator/request: B completes it
-            completed_map[key_b] = key_a;  // B is the completion: it completes A
+            completed_map[key_b].push_back(key_a); // B is the completion: it completes A, and may be more
             completion_count++;
         } break;
         case PEAT_RT_Bind_Probe: { // func_P:idsP:initP:func_R:idsR:initR (both records belong to this rank)
@@ -144,7 +144,13 @@ const PET_Bind_Key *PET_Bind_Store::find_completion(const PET_Bind_Key &key) con
 
 const PET_Bind_Key *PET_Bind_Store::find_completed_event(const PET_Bind_Key &key) const
 {
-    std::map<PET_Bind_Key, PET_Bind_Key>::const_iterator it = completed_map.find(key);
+    const std::vector<PET_Bind_Key> *keys = find_completed_events(key);
+    return keys ? &keys->back() : NULL;
+}
+
+const std::vector<PET_Bind_Key> *PET_Bind_Store::find_completed_events(const PET_Bind_Key &key) const
+{
+    std::map<PET_Bind_Key, std::vector<PET_Bind_Key>>::const_iterator it = completed_map.find(key);
     return it == completed_map.end() ? NULL : &it->second;
 }
 
