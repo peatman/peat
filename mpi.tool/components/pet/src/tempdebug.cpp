@@ -729,8 +729,56 @@ struct PET_Transport_Stat {
     PEAT_BW real_bw = 0;
     PEAT_Ratio ratio_bw = 1.0, ratio_lat = 1.0;
 };
+/* The size from which the sends of a transport wait for their receiver, 0: the trace does not tell. An eager send returns when
+   the message is copied, a rendezvous one takes a round trip at least: its shortest time jumps by more than the latency. */
+static PEAT_Message_Size find_eager_threshold(std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> &stat_local, const PEAT_Clock latency)
+{
+    const size_t near = 5; // sizes on each side of the jump: one size may have been disturbed
+    for (PEAT_MPI_Func_ID func_id : {MPI_SEND_ID, MPIC_SEND_ID}) {
+        std::map<PEAT_Message_Size, PEAT_Clock> shortest;
+        for (const auto &func_stat : stat_local) {
+            if (func_stat.first.id != func_id)
+                continue;
+            for (const auto &ranks_stat : func_stat.second)
+                for (const auto &send_stat : ranks_stat.second)
+                    for (const auto &recv_stat : send_stat.second)
+                        for (const MPI_Event_Stat &event : recv_stat.second) {
+                            if (event.transport <= 0)
+                                continue;
+                            PEAT_Clock &time = shortest.emplace(send_stat.first, event.transport).first->second;
+                            time = __min__(time, event.transport);
+                        }
+        }
+        const std::vector<std::pair<PEAT_Message_Size, PEAT_Clock>> sizes(shortest.begin(), shortest.end());
+        auto median = [&sizes](size_t from, size_t to) {
+            std::vector<PEAT_Clock> times;
+            for (size_t i = from; i < to; i++)
+                times.push_back(sizes[i].second);
+            std::nth_element(times.begin(), times.begin() + times.size() / 2, times.end());
+            return times[times.size() / 2];
+        };
+        PEAT_Ratio best = 2.0; // a smaller jump is no change of the protocol
+        PEAT_Message_Size threshold = 0;
+        for (size_t i = near; i + near <= sizes.size(); i++) { // sizes[i]: the first rendezvous one
+            const PEAT_Clock before = median(i - near, i), after = median(i, i + near);
+            // the medians are the same for some sizes around the jump: it is where the time itself changes
+            if (after - before < latency || sizes[i].second - sizes[i - 1].second < (after - before) / 2)
+                continue;
+            if ((PEAT_Ratio)after / before > best) {
+                best = (PEAT_Ratio)after / before;
+                threshold = sizes[i - 1].first + 1;
+            }
+        }
+        if (threshold > 0)
+            return threshold;
+    }
+    return 0;
+}
 void PET_Core::write_transport_profile(const std::string &name, const Event_Set_Stat::t_stat_type type)
 {
+    PEAT_Bool is_empty = true;
+    PEAT_Clock latency[PEAT_TRANSPORT_MAX];
+    PEAT_Message_Size eager_threshold[PEAT_TRANSPORT_MAX]; // 0: unknown
     std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat[PEAT_TRANSPORT_MAX];
     std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat_corrected[PEAT_TRANSPORT_MAX];
     std::map<PEAT_Func_ID_Pair, PEAT_BW> most_bw[PEAT_TRANSPORT_MAX], most_bw_corrected[PEAT_TRANSPORT_MAX];
@@ -768,6 +816,11 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
         default:
             assert(0);
         }
+        latency[t] = stat.get_latency(t);
+        const PEAT_Bool eager_given = is_smp ? globals.smp_eager_given : globals.nic_eager_given;
+        eager_threshold[t] = eager_given ? get_eager_threshold(is_smp, false) : find_eager_threshold(stat_local, latency[t] > 0 ? latency[t] : 1);
+        // what the events were estimated with does not matter here: the sizes are sorted by the threshold found
+        const PEAT_Message_Size rdv_from = eager_threshold[t] > 0 ? eager_threshold[t] : get_eager_threshold(is_smp, false);
         for (std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>>::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it) {
             PEAT_Clock last_cpu_time = 0;
             PEAT_Func_ID_Pair fid_pair = func_stat_it->first;
@@ -796,8 +849,8 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                                 sorted_working_set.at(transport_len).num_events++;
                             }
                             size++;
-                            is_acked = event_it->is_acked;
-                            is_rdv = event_it->is_rndv;
+                            is_rdv = message_size >= rdv_from || global_func_id.check_property(func_id, PEAT_PROP_DATA_SYNC);
+                            is_acked = is_smp ? is_rdv : event_it->is_acked;
                         }
                     }
                     PEAT_LNum effective_size = (PEAT_LNum)(size * round_val);
@@ -866,11 +919,11 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                         break;
                     default:
                         if (global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK)) {
-                            if (message_size >= get_eager_threshold(is_smp, true))
+                            if (message_size >= rdv_from)
                                 goto non_block_rdv_send_p;
                             goto non_block_eager_send_p;
                         } else {
-                            if (message_size >= get_eager_threshold(is_smp, false))
+                            if (message_size >= rdv_from)
                                 goto rdv_send_p;
                             goto eager_send_p;
                         }
@@ -1098,18 +1151,29 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
         }
         if (correction_lines.empty())
             continue;
+        is_empty = false;
         // the profile itself, as PEAT_Transport::parse() reads it. The trace does not tell the parallelism, packet, unit,
-        // chains, latency, ratios and cross-packet delay: neutral values, to be tuned by hand. A message takes whole units:
-        // the unit is the one the bandwidth was measured in
-        const PEAT_Message_Size unit = get_effective_size(t, 64);
+        // chains, ratios and cross-packet delay: default values, to be tuned by hand. A message takes whole packets
+        // or units (see SEQ_Timeline::get_unit_length): the packet is the one the bandwidth was measured in. In memory
+        // messages do not hinder each other, elsewhere they share the channel unit by unit
+        const PEAT_Message_Size packet = get_effective_size(t, 64);
+        const PEAT_Bool in_memory = t == PEAT_TRANSPORT_DDR || t == PEAT_TRANSPORT_HBM;
+        const PEAT_Message_Size unit = in_memory ? packet : 4096;
+        // a network may be shared memory in fact (libfabric shm): to be set by hand
+        const PEAT_Copied_By copied_by = t == PEAT_TRANSPORT_NIC ? PEAT_COPIED_BY_ADAPTER : PEAT_COPIED_BY_RECEIVER;
         PEAT_Func_ID_Pair general(MPI_SEND_ID, MPI_SEND_ID); // stands for the functions the profile does not have
         if (correction_lines.count(general) < 1)
             general = correction_lines.begin()->first;
         const PEAT_FREQ freq = ptp->get_trace_freq(0);
-        profile_file.printf(0, "%d:tune by hand: parallel, packet, unit, chains, latency(ns), left/right ratios, cross-packet delay\n", PEAT_RT_Remark);
-        profile_file.printf(0, "%d:id:parallel:packet:unit:chains:freq:bw freq:bw:latency:left num:left ratio:right num:right ratio:cross-packet delay:pre/post delays min,avg,median,max:cpu freq\n", PEAT_RT_Remark);
-        profile_file.printf(0, "%d:%d:1:%lld:%lld:0:%lld:1000000000:%.6lf:100:0:1.00:1:1.00:0.0%s:%lld\n", PEAT_RT_TRANSPORT_Vars, t, unit, unit, freq,
-                            most_bw_all * freq / 1000000000.0, general_delays.at(general).c_str(), ptp->get_trace_cpu_freq(0));
+        const PEAT_LAT latency_ns = latency[t] < 0 ? 100 : __max__((PEAT_LAT)(latency[t] * (1000000000.0 / freq)), (PEAT_LAT)1);
+        if (latency[t] < 0)
+            std::cerr << "The transport profile " << name << ", transport " << (int)t << ": latency " << latency_ns << " ns is a guess, the trace has no short messages sent both ways between two waiting ranks (a ping-pong, see tune_pet.c).\n";
+        if (eager_threshold[t] == 0)
+            std::cerr << "The transport profile " << name << ", transport " << (int)t << ": the eager threshold is unknown, no jump in the time of MPI_Send over its sizes; --eager-thresholds or the default is used with the profile.\n";
+        profile_file.printf(0, "%d:tune by hand: parallel, packet, unit, chains, left/right ratios, cross-packet delay, whose CPU copies (not 0 for a network that is shared memory in fact)%s\n", PEAT_RT_Remark, latency[t] < 0 ? ", latency(ns): the trace does not tell it" : "");
+        profile_file.printf(0, "%d:id:parallel:packet:unit:chains:freq:bw freq:bw:latency:left num:left ratio:right num:right ratio:cross-packet delay:pre/post delays min,avg,median,max:cpu freq:eager threshold (rendezvous from this size on, 0: unknown):whose CPU copies rendezvous data (0: nobody's, 1: the receiver's, 2: the sender's)\n", PEAT_RT_Remark);
+        profile_file.printf(0, "%d:%d:%d:%lld:%lld:0:%lld:1000000000:%.6lf:%lld:0:1.00:1:1.00:0.0%s:%lld:%lld:%d\n", PEAT_RT_TRANSPORT_Vars, t, (int)in_memory, packet, unit, freq,
+                            most_bw_all * freq / 1000000000.0, latency_ns, general_delays.at(general).c_str(), ptp->get_trace_cpu_freq(0), eager_threshold[t], (int)copied_by);
         profile_file.printf(0, "%d:id:freq:function:parent, then for each size (-1: RTS/CTS/ACK) size:bw ratio:latency ratio:pre/post delays min,avg,median,max\n", PEAT_RT_Remark);
         // puts: a line of all sizes may be longer than the buffer of printf
         std::string line;
@@ -1122,6 +1186,8 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             profile_file.puts(0, line + line_it->second + "\n");
         }
     }
+    if (is_empty && globals.gather_transport_stat)
+        std::cerr << "The transport profile " << name << " is empty: no send has transport records of the kind its ranks use on the target (memory on one node, network between nodes), see --target-ppn and --no-pe-split=meat.\n";
 }
 #endif
 

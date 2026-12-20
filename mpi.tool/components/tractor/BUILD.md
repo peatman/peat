@@ -13,7 +13,8 @@
   It reaches the core through `t_shared` only and needs it: `DT_NEEDED libtractor.core.so.0`, found next to it (RUNPATH
   `$ORIGIN`), so preloading the MPI layer alone loads the core; a core variant (e.g. `libtractor_dbg.core.so`) preloaded
   before it is taken instead.
-- `libtractor.transport.{psm2,psm3,ucx,ofi}.so` shims (`TARGET=transport_layers`)
+- `libtractor.transport.{psm2,psm3,ucx,ofi,shm}.so` shims (`TARGET=transport_layers`); `shm` is the shared memory path of the MPI itself:
+  the hooks of the patched MPICH 5.0.2 (see `patches/README.md`) and `process_vm_readv/writev` called by the MPI library (not by the transport libraries: those copies are inside of their own records)
 - `libtractor.{ompt,acc,opencl,levelzero,cuda,llama,ggml}.so` event-class shims (`TARGET=class_layers`), each one when it can be built
 
 A traced MPI program preloads the MPI layer and the shims it wants, e.g.

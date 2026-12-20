@@ -814,9 +814,9 @@ my $funcname_t="t_$funcname";
 # static: two libraries with the same wrappers loaded at once (a shim loaded twice, the psm2 layer of a TARGET=mvapich2
 # library next to the psm2 shim) must not share the pointer - the first would store the second's wrapper in it, and the
 # second would call itself through it endlessly
-$t_func_pointer="static $funcretcode (*t_$funcname)($funcpars) = 0;"  if ($properties=~/PSM2|PSM3|UCX|OFI/);
+$t_func_pointer="static $funcretcode (*t_$funcname)($funcpars) = 0;"  if ($properties=~/PSM2|PSM3|UCX|OFI|CLASS_SHM/);
 $t_func_pointer="$funcretcode $funcname_t($funcpars);" if ($properties=~/T_PREFIX/); 
-$rtdl="if(!$funcname_t) { $funcname_t = reinterpret_cast<$funcretcode (*)($funcpars)>(dlsym(RTLD_NEXT, \"$funcname\")); }\n" if ($properties=~/PSM2|PSM3|UCX|OFI/); 
+$rtdl="if(!$funcname_t) { $funcname_t = reinterpret_cast<$funcretcode (*)($funcpars)>(dlsym(RTLD_NEXT, \"$funcname\")); }\n" if ($properties=~/PSM2|PSM3|UCX|OFI|CLASS_SHM/); 
 
 $c_prototype="$funcretcode mv2_$funcname($funcpars)" if ($properties=~/MV2_PREFIX/ );
 $c_prototype="$funcretcode mv2_proxy_$funcname($funcpars)" if ($properties=~/MV2_PROXY/ );
@@ -845,6 +845,11 @@ my $print_code;
 
 $funcname=$funcname_t if ($properties=~/T_PREFIX/); 
 
+# the calls a transport library makes to its own API inside of a call are no records. The shm layer has no such calls: a copy
+# between processes inside of a received cell is a record of its own, one made by another transport library is none
+my ($reentrant_skip,$reentrant_enter,$reentrant_leave)=("t_transport_reentrant ||","bool l_was_reentrant=t_transport_reentrant;\n    t_transport_reentrant=true;","t_transport_reentrant=l_was_reentrant;");
+($reentrant_skip,$reentrant_enter,$reentrant_leave)=("","","") if ($properties =~ /CLASS_SHM/);
+$reentrant_skip="!t_shm_called_by_mpi(__builtin_return_address(0)) ||" if ($properties =~ /CLASS_SHM/ && $funcid =~ /^PROCESS_VM_/);
 if ($properties =~ /VERBS/ || $properties =~ /SMPI/) {
     if ($funcid =~ /POLL/) {
         $print_code=`cat pinc/transport.poll.direct.code.inc`;
@@ -1133,6 +1138,7 @@ if ($properties =~/CLASS_PSM2/) { make_class_transport($lineref,$transport_layer
 if ($properties =~/CLASS_PSM3/) { make_class_transport($lineref,$transport_layer);return;} 
 if ($properties =~/CLASS_VERBS/) { make_class_transport($lineref,$transport_layer);return;} 
 if ($properties =~/CLASS_SMPI/) { make_class_transport($lineref,$transport_layer);return;} 
+if ($properties =~/CLASS_SHM/) { make_class_transport($lineref,$transport_layer);return;} 
 if ($properties =~/CLASS_UCX/) { make_class_transport($lineref,$transport_layer);return;} 
 if ($properties =~/CLASS_OFI/) { make_class_transport($lineref,$transport_layer);return;} 
 make_class_local($lineref); #any other functions
@@ -1438,7 +1444,7 @@ while( <IN> ) {
   # the dlsym-interceptable layers register as a class: two copies of a layer (a shim loaded twice, the psm2 layer of
   # a TARGET=mvapich2 library next to the psm2 shim) would record every call twice, the second copy stays inert.
   # verbs/smpi are called directly by the patched MPI, there is no second copy.
-  if ($transport_layer=~/^(psm2|psm3|ucx|ofi)$/) {
+  if ($transport_layer=~/^(psm2|psm3|ucx|ofi|shm)$/) {
     my $ok="t_transport_ok_$transport_layer";
     my $check = $is_shim ? "t_transport_shim_check(&t_shared, \"$transport_layer\")" : "true";
     print "static bool $ok = false; /* set by t_transport_register_$transport_layer, nothing is recorded before */\n";
@@ -1479,6 +1485,23 @@ while( <IN> ) {
   make_c_func(\@line,$transport_layer);
 }
 close (IN);
+  if ($transport_layer eq "shm") { # the copies between processes: entries of the smpi layer, where the patched mvapich2 calls them as mv2_*
+    open(IN,$file) or die "Can't open input file: $file !" ;
+    while( <IN> ) {
+      chomp($_);
+      my $line=$_;
+      next unless $line =~ /^\{ PROCESS_VM_(READV|WRITEV)_ID /;
+      $line=~s/\"|\{|\}//g;
+      $line=~s/PEAT_PROP_CLASS_SMPI/PEAT_PROP_CLASS_SHM/;
+      $line=~s/PEAT_PROP_MV2_PREFIX PROPSEP//;
+      @line = split(' COMMA ',$line);
+      $line[0]=~s/ //g;
+      $line[2]=~s/ //g;
+      $linecount++;
+      make_c_func(\@line,$transport_layer);
+    }
+    close (IN);
+  }
   print "#endif /* defined(_TRANSPORT_PROFILE_) */\n" unless $is_shim;
 
 return $linecount;

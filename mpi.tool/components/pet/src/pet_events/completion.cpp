@@ -424,6 +424,8 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             }
             // event_parts.prolog = o_event_parts.prolog;
             requests_finish = max_finish;
+            if (is_request_release() && container_event)
+                max_finish += work_after_arrival;
             if (is_request_release() && container_event && max_finish > e_time.mpi.in) {
                 // the release itself does not wait: the call around it polled till the transfer was over, then came here
                 container_event->move_nested_from(this, e_time.mpi.in - max_finish); // this record and the ones following it
@@ -713,6 +715,22 @@ PEAT_Clock PET_Completion_Event::nested_meat(PEAT_Clock span) const
         return __max__(span, requests_finish - e_time.mpi.in - event_parts.prolog);
     return span;
 }
+/* The progress tells that a request is over some time after its message has come: it handles it, runs the schedule of the
+   collective, polls on. A call that waits for the message itself has this time in its epilog, so it is taken from a receive of the
+   function split file, no more than the trace has between this record and the one before it (gap). No file: 0 */
+PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, PEAT_Clock gap) const
+{
+    if (gap <= 0 || request == NULL)
+        return 0;
+    const PEAT_Transports t = request->get_pre_transport()->t_id;
+    const PEAT_Message_Size size = __max__(request->t_bytes, (PEAT_LNum)0);
+    for (PEAT_MPI_Func_ID func : {MPIC_RECV_ID, MPI_RECV_ID}) {
+        PEAT_Time_Parts parts;
+        if (get_core()->get_func_split()->get_func_split(t, PEAT_Func_ID_Pair(func, func), 2, size, parts))
+            return (PEAT_Clock)(__min__(parts.epilog, gap) * get_core()->get_mpi_cpu_ratio(rank));
+    }
+    return 0;
+}
 PEAT_Bool PET_Completion_Event::initiate()
 {
     if (is_initiated || is_estimated()) {
@@ -730,9 +748,9 @@ PEAT_Bool PET_Completion_Event::initiate()
                 break;
             }
         }
-        if (max_finish > 0 && max_finish < e_time.mpi.in && container_event) {
-            // pull the release (and the records following it) towards the completion of the released request,
-            // but not before the end of the previous record of the same container, or the container's start
+        if (container_event) {
+            // pull the release (and the records following it) towards the completion of the released request and the work
+            // after it, but not before the end of the previous record of the same container, or the container's start
             PEAT_Clock floor = container_event->e_time.mpi.in;
             PET_Event *prev_sibling = NULL;
             PEAT_Num size = container_event->nested_events.size();
@@ -743,8 +761,9 @@ PEAT_Bool PET_Completion_Event::initiate()
             }
             if (prev_sibling)
                 floor = __max__(floor, prev_sibling->e_time.func.out);
-            PEAT_Clock sub_t = e_time.func.in - __max__(max_finish, floor);
-            if (sub_t > 0) {
+            work_after_arrival = started.empty() ? 0 : get_work_after_arrival(static_cast<PET_ToR_Event *>(started.front().event), e_time.func.in - floor);
+            PEAT_Clock sub_t = e_time.func.in - __max__(max_finish + work_after_arrival, floor);
+            if (max_finish > 0 && max_finish < e_time.mpi.in && sub_t > 0) {
                 container_event->move_nested_from(this, sub_t); // this record and the ones following it
             }
         }

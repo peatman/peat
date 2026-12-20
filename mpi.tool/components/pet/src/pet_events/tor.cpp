@@ -187,6 +187,15 @@ PEAT_Bool PET_ToR_Event::place_rts(PEAT_Clock clk_start)
     }
     return false;
 }
+/* The processor of this rank copies the data of rendezvous messages (PEAT_Copied_By), one message after another: the next one waits
+   until the copy before it and its cost are over. Returns when the turn of this message comes */
+PEAT_Clock PET_ToR_Event::queue_copy(PEAT_Clock clk_start, const TE_Event &message)
+{
+    PEAT_Clock &copy_free = get_rank()->copy_free;
+    clk_start = __max__(clk_start, copy_free);
+    copy_free = clk_start + message.tr_env.get_cpu_times() + (PEAT_Clock)(message.size / message.tr_env.general_bw);
+    return clk_start;
+}
 PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
 {
     if (cts.start < 0) {
@@ -198,6 +207,17 @@ PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
         cts_evt.type = TE_Event_CTS;
         get_core()->assign_transport(cts_evt, func_id, parent_func_id);
         cts_evt.size = 0;
+        if (get_core()->copied_by(cts_evt.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER && partitions <= 0) { // the parts of a partitioned one come when they are ready
+            TE_Event message; // the one this CTS asks for, with the transport of its send
+            message.src = get_rx_peer_rank();
+            message.dst = rank;
+            message.size = get_rx_bytes();
+            message.owner = this;
+            const PEAT_MPI_Func_ID send_func_id = translate_func_id(p_rts.tr_env.func_id);
+            get_core()->assign_transport(message, send_func_id, send_func_id);
+            clk_start = queue_copy(clk_start, message);
+            cts_evt.tr_env.general_lat = 1; // nothing is asked for: the receiver copies as soon as it knows of the message (a tick: an event can't be due at once on another node)
+        }
         cts_evt.start = clk_start + cts_evt.tr_env.pre_delay;
         cts_evt.is_blocking = guess_blocking();
         cts = *(get_core()->insert_te_event(&cts_evt));
@@ -214,8 +234,14 @@ PEAT_Bool PET_ToR_Event::place_message(PEAT_Clock clk_start)
         send_evt.owner = this;
         send_evt.type = TE_Event_Message_TX;
         get_core()->assign_transport(send_evt, translate_func_id(), translate_parent_func_id());
+        if (is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PEAT_COPIED_BY_SENDER)
+            clk_start = queue_copy(clk_start, send_evt);
+        if (is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER)
+            send_evt.tr_env.general_lat = 1; // the receiver has the data when its copy is over
         send_evt.start = clk_start + send_evt.tr_env.pre_delay;
         send_evt.is_blocking = guess_blocking();
+        if (get_core()->gathers_transport_stat() && get_event_type() == PET_EVENT_TYPE_TOR && !is_non_block() && !is_rdv(PEAT_DIRECTION_TX) && init_ids.empty())
+            send_evt.o_sent = o_time.pe.out;
         tx_message = *(get_core()->insert_te_event(&send_evt));
     }
     return false;
@@ -248,6 +274,8 @@ void PET_ToR_Event::place_partitions(PEAT_Clock clk_start)
     send_evt.type = TE_Event_Message_TX;
     send_evt.last_part = last;
     get_core()->assign_transport(send_evt, translate_func_id(), translate_parent_func_id());
+    if (is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PEAT_COPIED_BY_SENDER)
+        clk_start = queue_copy(clk_start, send_evt);
     send_evt.start = clk_start + send_evt.tr_env.pre_delay;
     send_evt.is_blocking = guess_blocking();
     const TE_Event placed = *(get_core()->insert_te_event(&send_evt));
@@ -677,7 +705,7 @@ PET_Transport_Event *PET_ToR_Event::get_recv_event(PEAT_UID index)
     return evt; // last event found
 }
 
-PEAT_MPI_Func_ID PET_ToR_Event::translate_func_id() const
+PEAT_MPI_Func_ID PET_ToR_Event::translate_func_id(PEAT_MPI_Func_ID func_id)
 {
     switch (func_id) {
     case MPI_SENDRECV_ID:
@@ -776,6 +804,9 @@ PEAT_Bool PET_ToR_Event::get_bounds()
         PEAT_Bool is_any_tx = transport_event_it->is_any_tx();
         PEAT_Bool is_any_rx = transport_event_it->is_any_rx();
         PEAT_Bool is_any_tx_rx = is_any_tx || is_any_rx;
+        // a blocking send that handles a cell waits for the receiver (rendezvous), whatever the eager threshold is set to
+        if (transport_event_it->func_id == MPI_INTERNAL_SHM_RECV_CELL_ID && check_tx() && !is_non_block())
+            is_any_tx = true;
 
         if (((is_any_tx_rx && up_status) || (is_any_tx && check_tx()) || (is_any_rx && check_rx())) && is_TT_match(transport_event_it->get_t_type())) {
             PEAT_Clock d2 = ut_time.mpi.out - (transport_event_it->ut_time.func.out - (transport_event_it->ut_time.func.out - transport_event_it->ut_time.mpi.out) / transport_event_it->l_num_calls);
@@ -865,6 +896,13 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         set_estimated();
         if (!is_persistent_init())
             put_transport_event_stat();
+        if (container_event && is_non_block()) { // issued by the progress inside of another call: the processor does not copy meanwhile
+            PEAT_Clock &copy_free = get_rank()->copy_free;
+            copy_free = __max__(copy_free, e_time.func.in) + e_time.func.duration();
+        }
+        // a short message the receive was waiting for: its latency, see Event_Set_Stat::get_latency()
+        if (rx_message.o_sent > 0 && rx_message.size <= 512 && get_event_type() == PET_EVENT_TYPE_TOR && !is_non_block() && init_ids.empty())
+            get_core()->add_latency_sample(rx_message.tr_env.t_id, rx_message.src, rank, rx_message.o_sent, o_time.pe.in, o_time.pe.out);
         if (get_completion_target()) {
             submit(event->start, EET_CHILD_COMPLETED, get_completion_target(), this, NULL);
         } else if (!init_ids.empty() && driver_event) { // started by MPI_Start(all), which waits for all it started
@@ -1167,7 +1205,9 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
             tx_message = *te_event;
         peer = (PET_ToR_Event *)get_peer_for_send();
         get_core()->repeat_last_ee_entry(this);
-        submit(te_event->finish, EET_NOTIFY, this, this, te_event);
+        if (te_event->last_part && is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(te_event->tr_env.t_id) == PEAT_COPIED_BY_RECEIVER)
+            tx_message.finish += rts.tr_env.general_lat; // the receiver has copied the data, the sender has yet to hear of it
+        submit(te_event->last_part ? tx_message.finish : te_event->finish, EET_NOTIFY, this, this, te_event);
         if (pe_type == 2) {
             if (peer->estimation_started) {
                 peer->submit(te_event->finish + te_event->tr_env.general_lat + te_event->tr_env.post_delay, EET_MSG_RECV_NOTIFY, peer, this, te_event);

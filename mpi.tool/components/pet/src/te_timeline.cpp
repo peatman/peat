@@ -35,8 +35,9 @@ void TE_Event::convert_event(TE_Event *src, PEAT_Clock last_start)
         diff = 0;
     start = src->start + diff + src->tr_env.general_lat;
     uniq_id = start;
-    stage_finish = src->stage_finish + diff + src->tr_env.general_lat;
-    ideal_finish = src->ideal_finish + diff + src->tr_env.general_lat;
+    // last_start: the last unit sets out, the ones before it are in stage_finish already
+    stage_finish = __max__(src->stage_finish, (PEAT_Float)last_start) + src->tr_env.general_lat;
+    ideal_finish = src->ideal_finish + src->tr_env.general_lat;
     switch (src->type) {
     case TE_Event_RTS:
         type = TE_Event_RTS_R;
@@ -262,24 +263,19 @@ TE_Event *PAR_Timeline::insert(TE_Event *evt)
 }
 TE_Event *SEQ_Timeline::insert(TE_Event *evt)
 {
-    if (evt->size == 0) {
-        evt->num_units = 0;
-    } else {
-        evt->num_units = evt->size / get_unit_length(evt->size);
-        evt->remainder = evt->size % get_unit_length(evt->size);
-        if (evt->remainder == 0) {
-            evt->num_units--;
-        }
-    }
-    evt->remainder = get_unit_length(evt->size);
-    PEAT_BW bw = get_bw(evt);
-    PEAT_Float time_packet = get_unit_length(evt->size) / bw;
-    PEAT_Float time = (PEAT_Float(evt->num_units + 1)) * time_packet;
-    evt->ideal_finish = (PEAT_Clock)(((PEAT_Float)evt->start) + time);
+    // a message takes whole packets; they leave unit by unit, the last unit may be shorter
+    const PEAT_LNum unit = get_unit_length(evt->size), packets = evt->size > 0 ? (evt->size + packet_length - 1) / packet_length : 1;
+    const PEAT_LNum length = packets * packet_length;
+    evt->num_units = (length - 1) / unit; // besides the last one
+    evt->remainder = length - evt->num_units * unit;
+    const PEAT_BW bw = get_bw(evt);
+    const PEAT_Float time_unit = unit / bw, time_last = evt->remainder / bw;
+    evt->ideal_finish = (PEAT_Clock)((PEAT_Float)evt->start + (PEAT_Float)evt->num_units * time_unit + time_last);
 
     PEAT_Float ideal_finish = (PEAT_Float)evt->start;
-    for (PEAT_LNum unit = 0; unit <= evt->num_units; unit++)
-        ideal_finish += time_packet;
+    for (PEAT_LNum i = 0; i < evt->num_units; i++)
+        ideal_finish += time_unit;
+    ideal_finish += time_last;
     if (ideal_finish < evt->ideal_finish) {
         pet_warning(evt->owner->pet_core, evt->owner, "Precision lost during event length idealization\n");
         evt->ideal_finish = (PEAT_Clock)ideal_finish;
@@ -557,7 +553,7 @@ TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
             TE_Event *evt = &req_it->second;
             PEAT_BW bw = get_bw(evt);
             PEAT_Clock mult_lat = get_multiplexing_lat(evt);
-            PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
+            PEAT_Float time_mtu = ((PEAT_Float)(evt->num_units > 0 ? get_unit_length(evt->size) : evt->remainder) / bw);
             if (prev_evt_owner == evt->owner)
                 mult_lat = 0; // chunks from the same request
             cur_clock = __max__(cur_clock + time_mtu + mult_lat, evt->stage_finish + time_mtu + mult_lat);
@@ -577,7 +573,7 @@ TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
             TE_Event* evt = &req_it->second;
             PEAT_BW bw = get_bw(evt);
             PEAT_Clock mult_lat = get_multiplexing_lat(evt);
-            PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
+            PEAT_Float time_mtu = ((PEAT_Float)(evt->num_units > 0 ? get_unit_length(evt->size) : evt->remainder) / bw);
             cur_clock = __max__(cur_clock + time_mtu, evt->stage_finish + time_mtu);
             if (cur_clock > clk) return NULL;
             if (evt->num_units == 0) {
@@ -592,7 +588,7 @@ TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
             TE_Event *evt = &req_it->second;
             PEAT_BW bw = get_bw(evt);
             PEAT_Clock mult_lat = get_multiplexing_lat(evt);
-            PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
+            PEAT_Float time_mtu = ((PEAT_Float)(evt->num_units > 0 ? get_unit_length(evt->size) : evt->remainder) / bw);
             if (prev_evt_owner == evt->owner)
                 mult_lat = 0; // chunks from the same request
             cur_clock = __max__(cur_clock + time_mtu + mult_lat, evt->stage_finish + time_mtu + mult_lat);

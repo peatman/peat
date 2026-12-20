@@ -63,6 +63,9 @@ struct PET_Transport_Event : public PET_Time_Event {
         case PROCESS_VM_READV_ID:
         case PROCESS_VM_WRITEV_ID:
         case MPIDI_CH3I_SMP_PROCESS_HEADER_ID:
+        case MPI_INTERNAL_SHM_SEND_CELL_ID:
+        case MPI_INTERNAL_SHM_RECV_CELL_ID:
+        case MPI_INTERNAL_SHM_RECV_POSTED_ID:
             return PEAT_TT_INTRA;
         case IBV_POST_SEND_ID:
         case IBV_POST_SRQ_RECV_ID:
@@ -122,13 +125,13 @@ struct PET_Transport_Event : public PET_Time_Event {
     }
     PEAT_Bool is_send() const
     {
-        if (func_id == PSM2_MQ_SEND_ID || func_id == PSM2_MQ_SEND2_ID || func_id == PROCESS_VM_WRITEV_ID || func_id == SMPI_COMPLETE_SEND_ID || func_id == SMPI_CHECK_AVAIL_ID || func_id == PSM3_MQ_SEND2_ID)
+        if (func_id == PSM2_MQ_SEND_ID || func_id == PSM2_MQ_SEND2_ID || func_id == PROCESS_VM_WRITEV_ID || func_id == SMPI_COMPLETE_SEND_ID || func_id == SMPI_CHECK_AVAIL_ID || func_id == PSM3_MQ_SEND2_ID || func_id == MPI_INTERNAL_SHM_SEND_CELL_ID)
             return true;
         return false;
     }
     PEAT_Bool is_recv() const
     {
-        if (func_id == PROCESS_VM_READV_ID || func_id == SMPI_COMPLETE_RECV_ID)
+        if (func_id == PROCESS_VM_READV_ID || func_id == SMPI_COMPLETE_RECV_ID || func_id == MPI_INTERNAL_SHM_RECV_CELL_ID)
             return true;
         return false;
     }
@@ -164,7 +167,7 @@ struct PET_Transport_Event : public PET_Time_Event {
     }
     PEAT_Bool is_irecv() const
     {
-        if (func_id == PSM2_MQ_IRECV_ID || func_id == PSM2_MQ_IRECV2_ID || func_id == PSM2_MQ_IMRECV_ID || func_id == IBV_POST_RECV_ID || func_id == IBV_POST_SRQ_RECV_ID || func_id == PSM3_MQ_IRECV2_ID || func_id == PSM3_MQ_IMRECV_ID || func_id == UCP_TAG_RECV_NB_ID || func_id == UCP_TAG_MSG_RECV_NB_ID || func_id == FI_RECV_ID || func_id == FI_TRECV_ID)
+        if (func_id == PSM2_MQ_IRECV_ID || func_id == PSM2_MQ_IRECV2_ID || func_id == PSM2_MQ_IMRECV_ID || func_id == IBV_POST_RECV_ID || func_id == IBV_POST_SRQ_RECV_ID || func_id == PSM3_MQ_IRECV2_ID || func_id == PSM3_MQ_IMRECV_ID || func_id == UCP_TAG_RECV_NB_ID || func_id == UCP_TAG_MSG_RECV_NB_ID || func_id == FI_RECV_ID || func_id == FI_TRECV_ID || func_id == MPI_INTERNAL_SHM_RECV_POSTED_ID)
             return true;
         return false;
     }

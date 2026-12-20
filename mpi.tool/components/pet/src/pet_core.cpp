@@ -106,6 +106,16 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
     }
     func_split = new PEAT_Function_Splitter(globals, get_trace_freq(), ptp->get_trace_cpu_freq(0), ptp->get_trace_info());
     transport = new PEAT_Transport(glob, get_trace_freq(), ptp->get_trace_cpu_freq(0), get_target_freq());
+    if (0 == globals.comm_rank)
+        check_profile_cpu_freq();
+    if (!globals.nic_eager_given && transport->te_orig[PEAT_TRANSPORT_NIC].eager_threshold > 0)
+        globals.nic_eager_threshold = transport->te_orig[PEAT_TRANSPORT_NIC].eager_threshold;
+    for (PEAT_Transports t : {PEAT_TRANSPORT_HBM, PEAT_TRANSPORT_QPI, PEAT_TRANSPORT_DDR}) { // one threshold for the node: DDR decides if it is known
+        if (!globals.smp_eager_given && transport->te_orig[t].eager_threshold > 0)
+            globals.smp_eager_threshold = transport->te_orig[t].eager_threshold;
+    }
+    if (0 == globals.comm_rank && (globals.smp_eager_threshold != glob.smp_eager_threshold || globals.nic_eager_threshold != glob.nic_eager_threshold))
+        printf("Eager Thresholds of the transport profile: intranode %lld, Internode:%lld\n", globals.smp_eager_threshold, globals.nic_eager_threshold);
     nodes.resize(ptp->get_tgt_node_num());
     messages_bound.resize(ptp->get_rank_num());
     events_processed.resize(ptp->get_rank_num());
@@ -1003,6 +1013,27 @@ TE_Event *PET_Core::update_te_timelines_serial(PEAT_Clock clk)
     return e;
 }
 
+/* The CPU parts of the profiles are scaled by the ratio of the frequencies. A trace may have the frequency of the moment it
+   was started in (tractor, where the kernel does not tell the one of the model): then the ratio is arbitrary */
+void PET_Core::check_profile_cpu_freq() const
+{
+    const PEAT_FREQ trace = ptp->get_trace_cpu_freq(0);
+    const std::map<std::string, std::string> &trace_info = ptp->get_trace_info(), &profile_info = func_split->get_info();
+    const std::map<std::string, std::string>::const_iterator trace_cpu = trace_info.find("cpu"), profile_cpu = profile_info.find("cpu");
+    const PEAT_Bool same_cpu = trace_cpu != trace_info.end() && profile_cpu != profile_info.end() && trace_cpu->second == profile_cpu->second;
+    auto differ = [trace](PEAT_FREQ profile) { return profile > 0 && trace > 0 && (profile > trace * 1.02 || profile < trace * 0.98); };
+    const char *advice = "set it to 0 in the profile if it was measured on this machine.";
+    if (same_cpu && differ(func_split->get_cpu_frequency()))
+        std::cerr << "The function split profile and the trace are of the same CPU (" << trace_cpu->second << ") but of " << func_split->get_cpu_frequency() / 1000000 << " and " << trace / 1000000
+                  << " MHz: the CPU parts of the calls are scaled by that ratio; " << advice << "\n";
+    for (const PEAT_Ext_Trasport_Environment &profile : transport->te_orig) {
+        // of another CPU for sure: nothing to say. The transport profile itself does not name its CPU
+        if (!profile.initialized || !differ(profile.cpu_frequency) || (!same_cpu && profile_cpu != profile_info.end() && trace_cpu != trace_info.end()))
+            continue;
+        std::cerr << "The transport profile (transport " << (int)profile.t_id << ") is of a CPU of " << profile.cpu_frequency / 1000000 << " MHz, the trace of " << trace / 1000000
+                  << " MHz: its CPU delays are scaled by that ratio; " << advice << "\n";
+    }
+}
 PEAT_Bool PET_Core::assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id)
 {
     PEAT_Rank src = evt.src;

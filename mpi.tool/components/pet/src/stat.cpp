@@ -19,6 +19,7 @@
 #include "stat.h"
 
 #include "pet_event.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <iomanip>
@@ -265,6 +266,51 @@ void Event_Set_Stat::add_ts_fs_event_stat(const t_stat_type t, PET_Event *event)
         // size++;
     }
     return;
+}
+
+void Event_Set_Stat::add_latency_sample(const PEAT_Transports t, const PEAT_Rank src, const PEAT_Rank dst, const PEAT_Clock sent, const PEAT_Clock recv_in, const PEAT_Clock received)
+{
+    if (t < PEAT_TRANSPORT_MAX && src != dst)
+        latency_samples[t][std::make_pair(src, dst)].push_back({sent, recv_in, received});
+}
+
+/* Latency of a transport in ticks of the trace, -1: the trace does not tell. It is the time from the end of a short send to the
+   end of the receive that was waiting for it. The clocks of two ranks differ, by more than the latency even on one machine, so
+   it is taken from round trips: a message and the answer to it. The sender's clock gives the time from the message to the
+   answer, the receiver's one the time it took to answer; the rest is the latency, twice. */
+PEAT_Clock Event_Set_Stat::get_latency(const PEAT_Transports t) const
+{
+    const size_t enough = 20; // round trips
+    std::vector<PEAT_Clock> latencies;
+    for (const auto &there : latency_samples[t]) {
+        const auto back = latency_samples[t].find(std::make_pair(there.first.second, there.first.first));
+        if (there.first.first > there.first.second || back == latency_samples[t].end())
+            continue;
+        // each in the order of its sender's clock
+        std::vector<Latency_Sample> pings = there.second, pongs = back->second;
+        auto earlier = [](const Latency_Sample &a, const Latency_Sample &b) { return a.sent < b.sent; };
+        std::sort(pings.begin(), pings.end(), earlier);
+        std::sort(pongs.begin(), pongs.end(), earlier);
+        size_t next = 0;
+        for (size_t i = 0; i < pings.size(); i++) {
+            const Latency_Sample &ping = pings[i];
+            while (next < pongs.size() && pongs[next].sent < ping.received)
+                next++;
+            if (next == pongs.size())
+                break;
+            const Latency_Sample &pong = pongs[next];
+            if (i + 1 < pings.size() && (pings[i + 1].received < pong.sent || pings[i + 1].sent < pong.received))
+                continue; // not an answer: more messages were sent before it
+            const PEAT_Clock latency = ((pong.received - ping.sent) - (pong.sent - ping.received)) / 2;
+            // a receive that began after the message was sent waits for less than the latency
+            if (latency > 0 && ping.received - ping.recv_in >= latency && pong.received - pong.recv_in >= latency)
+                latencies.push_back(latency);
+        }
+    }
+    if (latencies.size() < enough)
+        return -1;
+    std::nth_element(latencies.begin(), latencies.begin() + latencies.size() / 2, latencies.end());
+    return latencies[latencies.size() / 2];
 }
 
 void Event_Set_Stat::add_split_stat(PET_Event *event)

@@ -241,6 +241,7 @@ class PET_Rank
         return false;
     }
     void collect_garbage();
+    PEAT_Clock copy_free = 0; // the processor copies rendezvous messages one by one (PEAT_Copied_By): busy until then
     friend PET_Core;
     PEAT_Bool add_request_to_chain(Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event, PEAT_Bool completed, PEAT_Bool kept)
     {

@@ -28,7 +28,7 @@ MINOR=1
 #                     needs a core library: its DT_NEEDED is the core's SONAME libtractor.core.so.$(MAJOR), found next to
 #                     it ($ORIGIN) unless a core library variant is preloaded before it
 #   class_layers      the event-class shims (OMPT, OpenACC, OpenCL, Level Zero, CUDA, llama.cpp, ggml CPU kernels)
-#   transport_layers  the transport shims (psm2, psm3, ucx, ofi)
+#   transport_layers  the transport shims (psm2, psm3, ucx, ofi, shm)
 MPI_TARGETS=impi mpich3 mpich4 mpich5 mvapich2 mvapich4 openmpi5
 #objects
 CORE_OBJECTS=t_base_event.o tractor.o t_stat.o elf_parser.o t_topo.o t_globals.o t_transport.o t_signals.o
@@ -184,7 +184,7 @@ CONTROLS+=-D_TRANSPORT_PROFILE_
 endif
 
 # TARGET=transport_layers: standalone build of just the transport .so's.
-# psm2/psm3/ucx/ofi (genuine dlsym/RTLD_NEXT interception) each get generated into
+# psm2/psm3/ucx/ofi/shm (genuine dlsym/RTLD_NEXT interception) each get generated into
 # their own mpi_layer_transport_<layer>.cpp -> libtractor.transport.<layer>.so; 
 # verbs/smpi are NOT here: ibv_* fast-path calls (ibv_post_send, ibv_poll_cq, ...)
 # are static inline in real <infiniband/verbs.h> - there's no dynamic symbol to
@@ -201,13 +201,13 @@ ifeq "$(TARGET)" "transport_layers"
 CONTROLS+=-D_TRANSPORT_PROFILE_
 t_transport_layer_h=t_transport_layer_h.h
 #LIBS+=-L$(PSM2PATH)/lib64 -lpsm2 -L$(PSM3PATH)/lib64 -lpsm3 -L$(UCXPATH)/lib -lucp -lucs -L$(OFIPATH)/lib64 -lfabric
-transport_func_layers=-l psm2=mpi_layer_transport_psm2.cpp -l psm3=mpi_layer_transport_psm3.cpp -l ucx=mpi_layer_transport_ucx.cpp -l ofi=mpi_layer_transport_ofi.cpp
+transport_func_layers=-l psm2=mpi_layer_transport_psm2.cpp -l psm3=mpi_layer_transport_psm3.cpp -l ucx=mpi_layer_transport_ucx.cpp -l ofi=mpi_layer_transport_ofi.cpp -l shm=mpi_layer_transport_shm.cpp
 # no plain (non-shim) layers here, so the core mpi_layer.cpp content is unused - skip generating it
 mpi_layer_skip_core=on
-TRANSPORT_LAYER_SRCS=mpi_layer_transport_psm2.cpp mpi_layer_transport_psm3.cpp mpi_layer_transport_ucx.cpp mpi_layer_transport_ofi.cpp
-TRANSPORT_LAYER_OBJS=mpi_layer_transport_psm2.o mpi_layer_transport_psm3.o mpi_layer_transport_ucx.o mpi_layer_transport_ofi.o
+TRANSPORT_LAYER_SRCS=mpi_layer_transport_psm2.cpp mpi_layer_transport_psm3.cpp mpi_layer_transport_ucx.cpp mpi_layer_transport_ofi.cpp mpi_layer_transport_shm.cpp
+TRANSPORT_LAYER_OBJS=mpi_layer_transport_psm2.o mpi_layer_transport_psm3.o mpi_layer_transport_ucx.o mpi_layer_transport_ofi.o mpi_layer_transport_shm.o
 # same lib<name>.so.MAJOR.MINOR + .so.MAJOR/.so symlink scheme as $(MTB)/$(MTBL)
-TRANSPORT_SHIM_BASENAMES=tractor$(TRANSPORTLIBSUFFIX).transport.psm2 tractor$(TRANSPORTLIBSUFFIX).transport.psm3 tractor$(TRANSPORTLIBSUFFIX).transport.ucx tractor$(TRANSPORTLIBSUFFIX).transport.ofi
+TRANSPORT_SHIM_BASENAMES=tractor$(TRANSPORTLIBSUFFIX).transport.psm2 tractor$(TRANSPORTLIBSUFFIX).transport.psm3 tractor$(TRANSPORTLIBSUFFIX).transport.ucx tractor$(TRANSPORTLIBSUFFIX).transport.ofi tractor$(TRANSPORTLIBSUFFIX).transport.shm
 TRANSPORT_SHIM_LIBS=$(foreach b,$(TRANSPORT_SHIM_BASENAMES),lib$(b).so.$(MAJOR).$(MINOR))
 endif
 

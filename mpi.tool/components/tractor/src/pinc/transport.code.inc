@@ -27,7 +27,7 @@ $prototype {
     const PEAT_MPI_Func_ID_Through fidc=$funcid_through;
     int tid;
     msl_event *f_event;
-    bool l_skip_parse=!T_TRANSPORT_SHIM_OK || tractor_finished || t_transport_reentrant || (T_TRANSPORT_PERMIT==0);
+    bool l_skip_parse=!T_TRANSPORT_SHIM_OK || tractor_finished || $reentrant_skip (T_TRANSPORT_PERMIT==0);
     $rtdl // if necessary initialize pointer
     // init_transport_hooks();
     if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
@@ -39,12 +39,11 @@ $prototype {
 #else
     $declare
 #endif
-    bool l_was_reentrant=t_transport_reentrant;
-    t_transport_reentrant=true;
+    $reentrant_enter
 #ifdef _TRACTOR_PCALL_
     $call t_$funcname($funcpars);
 #endif
-    t_transport_reentrant=l_was_reentrant;
+    $reentrant_leave
 #ifndef _TRACTOR_PASSTHROUGH_
     if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
         tsc_mpi_exit = peat_get_time();

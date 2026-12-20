@@ -635,10 +635,12 @@ if(TRACTOR_TARGET STREQUAL "transport_layers")
   set(_mpi_layer_skip_core on)
   set(_transport_func_layers
     -l psm2=mpi_layer_transport_psm2.cpp -l psm3=mpi_layer_transport_psm3.cpp
-    -l ucx=mpi_layer_transport_ucx.cpp   -l ofi=mpi_layer_transport_ofi.cpp)
+    -l ucx=mpi_layer_transport_ucx.cpp   -l ofi=mpi_layer_transport_ofi.cpp
+    -l shm=mpi_layer_transport_shm.cpp)
   set(_transport_shim_outputs
     ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_psm2.cpp ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_psm3.cpp
-    ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_ucx.cpp  ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_ofi.cpp)
+    ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_ucx.cpp  ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_ofi.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_shm.cpp)
 else()
   if(TRACTOR_TARGET STREQUAL "mvapich2")
     list(APPEND _transport_func_layers -l verbs -l smpi -l psm2)
@@ -1199,11 +1201,11 @@ if(_class_layers)
     tractor_install_shim_links(${_class_install_dir} ${_base})
   endforeach()
 elseif(TRACTOR_TARGET STREQUAL "transport_layers")
-  # Standalone: only the 4 psm2/psm3/ucx/ofi shim .so's - no core lib/ptpd.
+  # Standalone: only the psm2/psm3/ucx/ofi/shm shim .so's - no core lib/ptpd.
 
   set(_transport_shim_libs)
 
-  foreach(_layer psm2 psm3 ucx ofi)
+  foreach(_layer psm2 psm3 ucx ofi shm)
     set(_src ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_${_layer}.cpp)
     set(_obj ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer_transport_${_layer}.o)
     set(_soname libtractor${TRANSPORTLIBSUFFIX}.transport.${_layer}.so.${TRACTOR_MAJOR}.${TRACTOR_MINOR})
@@ -1238,7 +1240,7 @@ elseif(TRACTOR_TARGET STREQUAL "transport_layers")
   set(_transport_install_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../../lib/${TRACTOR_COMPILER})
   install(FILES ${_transport_shim_libs} DESTINATION ${_transport_install_dir}
           PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-  foreach(_layer psm2 psm3 ucx ofi)
+  foreach(_layer psm2 psm3 ucx ofi shm)
     set(_base tractor${TRANSPORTLIBSUFFIX}.transport.${_layer})
     install(CODE "
       execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink

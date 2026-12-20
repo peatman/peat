@@ -896,6 +896,17 @@ perl_hint("smpi_layer_starts_here")
 /* exit_parsing_here */
 perl_hint("exit_parsing_here")
 
+/* shm_layer_starts_here */
+perl_hint("shm_layer_starts_here")
+/* the shared memory path of the MPI itself: the hooks of the patched MPICH (a cell sent, a cell found, a receive posted).
+   mpi_layer.pl adds process_vm_readv/writev of the smpi layer above, here taken from the C library */
+{ MPI_INTERNAL_SHM_SEND_CELL_ID COMMA "int" COMMA "mpi_internal_shm_send_cell" COMMA "int dst_rank, long long bytes, void* args" COMMA "" COMMA "" COMMA  {{PEAT_PROP_CLASS_SHM PROPSEP PEAT_PROPERTY_NONE}} }  COMMA 
+{ MPI_INTERNAL_SHM_RECV_CELL_ID COMMA "int" COMMA "mpi_internal_shm_recv_cell" COMMA "int src_rank, long long bytes, void* args" COMMA "" COMMA "" COMMA  {{PEAT_PROP_CLASS_SHM PROPSEP PEAT_PROPERTY_NONE}} }  COMMA 
+{ MPI_INTERNAL_SHM_RECV_POSTED_ID COMMA "void" COMMA "mpi_internal_shm_recv_posted" COMMA "int src_rank" COMMA "" COMMA "" COMMA  {{PEAT_PROP_CLASS_SHM PROPSEP PEAT_PROPERTY_NONE}} }  COMMA 
+
+/* exit_parsing_here */
+perl_hint("exit_parsing_here")
+
 /* psm3_layer_starts_here */
 perl_hint("psm3_layer_starts_here")
 

@@ -369,6 +369,32 @@ static int is_false(char *str, int previous_value)
     return 0;
 }
 
+/* The frequency of the processor the kernel knows by its model, in Hz: the same in every run. 0: the kernel does not tell.
+   Not "cpu MHz" of /proc/cpuinfo, which is the one of this moment: from 1.1 to 4.3 GHz on one machine */
+static long long get_model_freq(void)
+{
+    static const struct {
+        const char *file;
+        long long unit;
+    } sources[] = {
+        {"/sys/devices/system/cpu/cpu0/cpufreq/base_frequency", 1000},
+        {"/sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq", 1000000},
+        {"/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", 1000},
+    };
+    for (size_t i = 0; i < sizeof(sources) / sizeof(sources[0]); i++) {
+        long long value = 0;
+        FILE *fp = fopen(sources[i].file, "rt");
+        if (!fp)
+            continue;
+        if (fscanf(fp, "%lld", &value) != 1)
+            value = 0;
+        fclose(fp);
+        if (value > 0)
+            return value * sources[i].unit;
+    }
+    return 0;
+}
+
 #define FDELAY 1
 static void calc_freq(void)
 {
@@ -1084,6 +1110,8 @@ void tractor::init(void)
             fclose(tfp);
         }
     }
+    if (cpu_proc_freq[0] == 0)
+        cpu_proc_freq[0] = get_model_freq();
     if (cpu_proc_freq[0] == 0 && cpu_proc_freq[1] == 0) {
         calc_freq();
     } else {

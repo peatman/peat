@@ -45,6 +45,8 @@ class PEAT_Function_Splitter
     PEAT_Function_Splitter(const Global_Parameters &glob, PEAT_FREQ timer_freq, PEAT_FREQ cpu_freq, const std::map<std::string, std::string> &trace_info);
     virtual ~PEAT_Function_Splitter();
     PEAT_Bool empty() const { return is_empty; }
+    PEAT_FREQ get_cpu_frequency() const { return cpu_frequency; }
+    const std::map<std::string, std::string> &get_info() const { return info; }
     // prolog and epilog on the processor of the trace, in its ticks; false: the profile does not have the function
     PEAT_Bool get_func_split(PEAT_Transports t, const PEAT_Func_ID_Pair &func_id_pair, PEAT_Rank num_ranks, PEAT_Message_Size size, PEAT_Time_Parts &parts) const;
 

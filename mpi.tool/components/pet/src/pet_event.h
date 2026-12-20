@@ -565,6 +565,8 @@ struct PET_OSC_Event : public PET_Local_Event {
 
   public:
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_OSC; }
+    // a fence, a window being created: a barrier or another collective of the library, whose messages are the nested records
+    virtual PEAT_Bool duration_from_records() const { return global_func_id.check_property(func_id, PEAT_PROP_RMA_COLLECTIVE) && has_nested(); }
     PET_OSC_Event(PET_Core *p) : PET_Local_Event(p), comm(0), peer(-1), request(0), window(0), size(0), t_bytes(0) {}
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
@@ -933,7 +935,9 @@ struct PET_ToR_Event : public PET_Local_Event {
             return peer_rank;
         return -1;
     }
-    PEAT_MPI_Func_ID translate_func_id() const;
+    PEAT_MPI_Func_ID translate_func_id() const { return translate_func_id(func_id); }
+    static PEAT_MPI_Func_ID translate_func_id(PEAT_MPI_Func_ID func_id);
+    PEAT_Clock queue_copy(PEAT_Clock clk_start, const TE_Event &message);
     PEAT_MPI_Func_ID translate_parent_func_id() const;
 
     virtual PEAT_Transports get_msg_transport_id() const;
@@ -1393,6 +1397,8 @@ struct PET_Completion_Event : public PET_Start_Event {
     virtual PEAT_Bool split_event();
     virtual PEAT_Bool estimate(Estimation_Event *event);
     virtual PEAT_Bool duration_from_records() const { return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; } // those two are local calls
+    PEAT_Clock work_after_arrival = 0; // of a release inside of another call: what the progress does between the message and it
+    PEAT_Clock get_work_after_arrival(PET_ToR_Event *request, PEAT_Clock gap) const;
     PEAT_Bool is_request_release() const { return func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID; } // internal: frees a request already over
     PEAT_Bool override_children();
     PEAT_Clock get_event_start() const;  // when its first record starts (estimated), its own start without records; -1 not yet

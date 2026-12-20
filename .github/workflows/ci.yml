@@ -106,7 +106,7 @@ jobs:
           - { os: ubuntu-24.04, mpi: mpich-4.3.2-eng,    src: mpich,    ver: "4.3.2",   dev: "ch4:ofi",  patch: mpich-4.3.2,     target: mpich4,   diags: "OFF ON", smoke: true, smoke_tests: "p2p coll comm rma", pmat: mpich }
           - { os: ubuntu-24.04, mpi: mpich-5.0.2-eng,    src: mpich,    ver: "5.0.2",   dev: "ch4:ofi",  patch: mpich-5.0.2,     target: mpich5,   diags: "OFF ON", smoke: true, smoke_tests: "p2p coll comm rma", pmat: mpich }
           # MVAPICH 4.1 itself (stock too, without tractor) hangs in MPI_Dist_graph_create (comm) and fails a persistent
-          # collective's Waitall (coll), so those two are left out; it runs on libfabric's shm provider (mvapich-4.1.shm.patch)
+          # collective's Waitall (coll), so those two are left out; it runs on libfabric's shm provider (mvapich-4.1.provider.patch)
           # (its embedded libfabric's ucr provider includes <infiniband/ib.h>: verbs headers needed to build)
           - { os: ubuntu-24.04, mpi: mvapich-4.1-eng,    src: mvapich,  ver: "4.1",     dev: "ch4:ofi",  patch: mvapich-4.1,     target: mvapich4, diags: "OFF ON", smoke: true, smoke_tests: "p2p rma", fi_provider: shm, mpi_pkg: libibverbs-dev librdmacm-dev, pmat: mpich }
           # MVAPICH2 on its PSM2 device (ch3:psm, libpsm2 12.0.1 built from source by tests/ci/build_psm2.sh - Ubuntu's 11.2

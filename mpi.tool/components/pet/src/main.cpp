@@ -210,8 +210,11 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
         case 'e': {
             char *endptr = NULL;
             extract(glob_param.smp_eager_threshold, optarg, &endptr);
-            if (endptr && strlen(endptr) > 0)
+            glob_param.smp_eager_given = true;
+            if (endptr && strlen(endptr) > 0) {
                 extract(glob_param.nic_eager_threshold, endptr + 1, &endptr);
+                glob_param.nic_eager_given = true;
+            }
         } break;
         case 'v':
             glob_param.verbose = 1;

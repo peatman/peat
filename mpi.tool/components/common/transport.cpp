@@ -319,6 +319,17 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
             extract(tmp.max_post_delay, line.at(22));
             if (line.size() > 23)
                 extract(tmp.cpu_frequency, line.at(23));
+            if (line.size() > 24)
+                extract(tmp.eager_threshold, line.at(24));
+            if (line.size() > 25) {
+                int copied_by = PEAT_COPIED_BY_ADAPTER;
+                extract(copied_by, line.at(25));
+                if (copied_by < PEAT_COPIED_BY_ADAPTER || copied_by >= PEAT_COPIED_BY_MAX) {
+                    std::cerr << "Transport profile, transport " << id << ": who copies the data is 0 (nobody's CPU), 1 (the receiver's) or 2 (the sender's), not " << copied_by << ". 0 is taken.\n";
+                    copied_by = PEAT_COPIED_BY_ADAPTER;
+                }
+                tmp.copied_by = (PEAT_Copied_By)copied_by;
+            }
             tmp.initialized = true;
             tmp.t_id = (PEAT_Transports)id;
             te_orig[id] = tmp;

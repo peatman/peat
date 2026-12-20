@@ -541,6 +541,7 @@ struct Global_Parameters {
     int print_location;
     PEAT_Message_Size nic_eager_threshold;
     PEAT_Message_Size smp_eager_threshold;
+    PEAT_Bool nic_eager_given = false, smp_eager_given = false; // by the user: the transport profile does not change them
     PEAT_Message_Size short_threshold[PEAT_TRANSPORT_MAX];
     PEAT_Bool HBM_enabled;
     PEAT_Ratio MPI_CPI_ratio; // both: CPI of the traced CPU / CPI of the target one, > 1: the target is faster

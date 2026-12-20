@@ -523,6 +523,8 @@ struct Event_Set_Stat {
     void add_split_stat(PET_Event *event);
     Split_Stat &get_split_stat(const PEAT_Transports t) { return split_stat[t]; }
     PEAT_LNum split_not_measured = 0; // calls left out
+    void add_latency_sample(const PEAT_Transports t, const PEAT_Rank src, const PEAT_Rank dst, const PEAT_Clock sent, const PEAT_Clock recv_in, const PEAT_Clock received);
+    PEAT_Clock get_latency(const PEAT_Transports t) const;
     void add_mpi_event_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_Thread thread, const PEAT_Clock in, const PEAT_Clock out, const PEAT_Clock len_in, const PEAT_Clock cpu_len_in);
     void add_uc_event_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_Clock len_in, const PEAT_Bool changed);
     void add_mpi_length_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_Message_Size msg_size, const PEAT_Clock msg_len);
@@ -538,6 +540,11 @@ struct Event_Set_Stat {
     std::map<PEAT_Rank, std::map<PEAT_Num, std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>>>> stat_per_func[tst_size];
     std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> ts_fs_stat[tst_size][PEAT_TRANSPORT_MAX];
     Split_Stat split_stat[PEAT_TRANSPORT_MAX];
+    struct Latency_Sample {
+        PEAT_Clock sent;              // the end of the send, clock of the sender
+        PEAT_Clock recv_in, received; // the receive, clock of the receiver
+    };
+    std::map<std::pair<PEAT_Rank, PEAT_Rank>, std::vector<Latency_Sample>> latency_samples[PEAT_TRANSPORT_MAX]; // by sender and receiver
 };
 
 #endif // __STAT_H__

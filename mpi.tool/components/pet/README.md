@@ -56,9 +56,22 @@ Options list:
 --transport-file= (-t) - name of transport profile file (required)
 --user-region-file= (-u) - name of user region file (optional)
 --gather-transport-stat (-g) write a new transport profile, 0.transport_stat.trc.txt in the current directory, at the end;
-  it can be given to --transport-file. The trace does not tell the parallelism, packet and unit sizes, chains, latency,
-  left/right ratios and cross-packet delay of a transport: its line 80 has neutral values for them, to be tuned by hand.
-  On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty
+  it can be given to --transport-file. The trace does not tell the parallelism, packet and unit sizes, chains,
+  left/right ratios and cross-packet delay of a transport: its line 80 has default values for them, to be tuned by hand:
+  messages do not hinder each other in memory (DDR, HBM: parallel 1) and share the channel elsewhere (parallel 0, units of 4096 bytes).
+  The latency is the time from the end of a short eager MPI_Send to the end of the MPI_Recv waiting for it, taken from
+  round trips (the clocks of the ranks differ): the trace needs a ping-pong, mask 20000 (hex) of Tune/tune_pet.c (it goes over the sizes
+  PET_TUNE_PASSES times, default 5, so that a slow moment of the machine does not spoil a size). Without one it is 100 ns, with a warning.
+  PET_TUNE_SPREAD=<KB> makes Tune/tune_pet.c send from and receive into other places every time, going round regions of this size: for
+  programs with more data than their caches hold, whose copies are slower (by default every message is in the same buffer).
+  Tune/tune_pet.c touches its buffers between the calls as a program does (PET_TUNE_TOUCH=0 switches it off) and keeps its messages on 4 KB pages (PET_TUNE_PAGES=small, the default). Copies of large messages between processes are up to
+  twice faster on huge pages: make a second profile with PET_TUNE_PAGES=huge for programs whose data are there (large malloc'ed arrays, as a rule).
+  The eager threshold is the size where the shortest time of MPI_Send jumps by more than the latency; --eager-thresholds overrides it.
+  The last field of line 80 tells whose CPU copies the data of rendezvous messages, one message after another: 0 nobody's (the network
+  adapter moves them), 1 the receiver's (it copies as soon as it knows of the message: one latency, not three), 2 the sender's. -g writes 1 for memory and 0 for a network. Set it by hand for a network that is
+  shared memory in fact: with libfabric shm it is 1, also for MPIR_CVAR_CH4_OFI_RNDV_PROTOCOL=write and direct of MPICH, and 2 for
+  read (the side fi_read addresses copies). These protocols work only from MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD on, by default never.
+  On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty (pet tells it)
 --no-pe-split= (-p) [prolog,meat,epilog] the part that gets the whole time of a call without transport-API records
   (default epilog: CPU time; meat: transfer time)
 --transport-selection= (-s) [min,avg,max] select values from (transport) profile
@@ -74,7 +87,8 @@ Options list:
   traced CPU at the same frequency (a single value: the user code only): the time is divided by it, so a value > 1 makes the code FASTER, < 1 slower (it is
   CPI of the traced CPU / CPI of the target one, not the reverse). Default 1,1. It multiplies with --target-cpu-freq
 --working-dir= (-w) specifies working directory if omitted current directory will be used
---eager-thresholds=(-e) <smp_eager_threshold,netmod_eager_threshold>
+--eager-thresholds=(-e) <smp_eager_threshold,netmod_eager_threshold> messages of this size and longer go by rendezvous: their send
+  waits for the receiver. Default: the one of the transport profile (field 25 of its lines 80), 16000,64000 if it does not tell
 --target-cpu-freq=freq specifies target CPU frequency in Hz (default: the CPU of the trace). The CPU parts of the calls, the
   pre/post delays of the transport profile and the user code keep their number of CPU clocks; transfer times do not change
 --target-ppn=<ppn,numa_pp> specifies target Processes Per Node and Processes Per NUMA Node

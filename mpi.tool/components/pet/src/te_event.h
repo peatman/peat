@@ -76,6 +76,7 @@ struct TE_Event {
     TE_Timeline *src_timeline, *dst_timeline;
     PET_Event *owner;
     PEAT_Trasport_Environment tr_env;
+    PEAT_Clock o_sent = -1; // an eager message of a blocking send: when the transport part of the send ended in the trace (pet -g)
     TE_Event *driver_event;
     TE_Event() : order_id(-1), global_order_id(-1), completed_id(-1), uniq_id(-1),
                  start(-1), t_finish(LLONG_MAX), finish(-1), valid_till(-1),

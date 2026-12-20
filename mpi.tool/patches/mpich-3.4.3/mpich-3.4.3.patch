@@ -789,3 +789,169 @@
  #undef MPI_Waitall
  #define MPI_Waitall PMPI_Waitall
  #undef MPI_Waitany
+--- a/src/mpid/ch4/shm/posix/eager/include/posix_eager.h
++++ b/src/mpid/ch4/shm/posix/eager/include/posix_eager.h
+@@ -61,6 +61,21 @@
+                                                     struct iovec **iov,
+                                                     size_t * iov_num) MPL_STATIC_INLINE_SUFFIX;
+ 
++/* Hooks of the shared memory path for trace collection, exported with weak names as the MPIC_ calls: a message cell being sent, a
++ * cell found (not the polls that find none), a receive posted. Ranks are those of MPI_COMM_WORLD, bytes what is left of the message,
++ * its header included (send), or the size of the cell's contents (receive), args is for the library only. */
++typedef struct {
++    MPIDI_POSIX_am_header_t **msg_hdr;
++    struct iovec **iov;
++    size_t *iov_num;
++} MPIDI_POSIX_send_cell_args_t;
++int mpi_internal_shm_send_cell(int dst_rank, long long bytes, void *args) MPICH_API_PUBLIC;
++int mpi_internal_shm_recv_cell(int src_rank, long long bytes, void *args) MPICH_API_PUBLIC;
++void mpi_internal_shm_recv_posted(int src_rank) MPICH_API_PUBLIC;
++int pmpi_internal_shm_send_cell(int dst_rank, long long bytes, void *args) MPICH_API_PUBLIC;
++int pmpi_internal_shm_recv_cell(int src_rank, long long bytes, void *args) MPICH_API_PUBLIC;
++void pmpi_internal_shm_recv_posted(int src_rank) MPICH_API_PUBLIC;
++
+ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_eager_recv_begin(MPIDI_POSIX_eager_recv_transaction_t *
+                                                           transaction) MPL_STATIC_INLINE_SUFFIX;
+ 
+--- a/src/mpid/ch4/shm/posix/posix_am.h
++++ b/src/mpid/ch4/shm/posix/posix_am.h
+@@ -172,7 +172,7 @@
+         goto fn_exit;
+     }
+ 
+-    result = MPIDI_POSIX_eager_send(grank, &msg_hdr_p, &iov_left_ptr, &iov_num_left);
++    result = MPIDI_POSIX_send_cell(grank, &msg_hdr_p, &iov_left_ptr, &iov_num_left);
+ 
+     /* If the message was not completed, queue it to be sent later. */
+     if (unlikely((MPIDI_POSIX_NOK == result) || iov_num_left)) {
+@@ -368,7 +368,7 @@
+                                                    iov_num_left);
+         MPIR_ERR_CHECK(mpi_errno);
+     } else {
+-        result = MPIDI_POSIX_eager_send(grank, &msg_hdr_p, &iov_left_ptr, &iov_num_left);
++        result = MPIDI_POSIX_send_cell(grank, &msg_hdr_p, &iov_left_ptr, &iov_num_left);
+         if (unlikely((MPIDI_POSIX_NOK == result) || iov_num_left)) {
+             mpi_errno =
+                 MPIDI_POSIX_am_enqueue_req_hdr(am_hdr, am_hdr_sz, handler_id, grank, msg_hdr,
+--- a/src/mpid/ch4/shm/posix/posix_am_impl.h
++++ b/src/mpid/ch4/shm/posix/posix_am_impl.h
+@@ -65,4 +65,14 @@
+     goto fn_exit;
+ }
+ 
++MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_send_cell(int grank, MPIDI_POSIX_am_header_t ** msg_hdr,
++                                                   struct iovec **iov, size_t * iov_num)
++{
++    MPIDI_POSIX_send_cell_args_t args = { msg_hdr, iov, iov_num };
++    long long bytes = 0;
++    for (size_t i = 0; i < *iov_num; i++)
++        bytes += (*iov)[i].iov_len;
++    return mpi_internal_shm_send_cell(grank, bytes, &args);
++}
++
+ #endif /* POSIX_AM_IMPL_H_INCLUDED */
+--- a/src/mpid/ch4/shm/posix/posix_pre.h
++++ b/src/mpid/ch4/shm/posix/posix_pre.h
+@@ -125,6 +125,7 @@
+     int grank_ = ((rank) >= 0) ? MPIDIU_rank_to_lpid((rank), (communicator)) : (rank); \
+     (request)->dev.ch4.am.shm_am.posix.eager_recv_posted_hook_grank = grank_; \
+     MPIDI_POSIX_eager_recv_posted_hook(grank_); \
++    mpi_internal_shm_recv_posted(grank_); \
+ } while (0)
+ 
+ #define MPIDI_POSIX_EAGER_RECV_COMPLETED_HOOK(request)\
+--- a/src/mpid/ch4/shm/posix/posix_progress.c
++++ b/src/mpid/ch4/shm/posix/posix_progress.c
+@@ -24,12 +24,44 @@
+ static int progress_recv(int blocking);
+ static int progress_send(int blocking);
+ 
+-static int progress_recv(int blocking)
++/* Trace hooks of the shared memory path, see posix_eager.h */
++#if defined(HAVE_PRAGMA_WEAK)
++#pragma weak mpi_internal_shm_send_cell = pmpi_internal_shm_send_cell
++#pragma weak mpi_internal_shm_recv_cell = pmpi_internal_shm_recv_cell
++#pragma weak mpi_internal_shm_recv_posted = pmpi_internal_shm_recv_posted
++#elif defined(HAVE_PRAGMA_HP_SEC_DEF)
++#pragma _HP_SECONDARY_DEF pmpi_internal_shm_send_cell  mpi_internal_shm_send_cell
++#pragma _HP_SECONDARY_DEF pmpi_internal_shm_recv_cell  mpi_internal_shm_recv_cell
++#pragma _HP_SECONDARY_DEF pmpi_internal_shm_recv_posted  mpi_internal_shm_recv_posted
++#elif defined(HAVE_PRAGMA_CRI_DUP)
++#pragma _CRI duplicate mpi_internal_shm_send_cell as pmpi_internal_shm_send_cell
++#pragma _CRI duplicate mpi_internal_shm_recv_cell as pmpi_internal_shm_recv_cell
++#pragma _CRI duplicate mpi_internal_shm_recv_posted as pmpi_internal_shm_recv_posted
++#elif defined(HAVE_WEAK_ATTRIBUTE)
++int mpi_internal_shm_send_cell(int dst_rank, long long bytes, void *args)
++                  __attribute__((weak,alias("pmpi_internal_shm_send_cell")));
++int mpi_internal_shm_recv_cell(int src_rank, long long bytes, void *args)
++                  __attribute__((weak,alias("pmpi_internal_shm_recv_cell")));
++void mpi_internal_shm_recv_posted(int src_rank)
++                  __attribute__((weak,alias("pmpi_internal_shm_recv_posted")));
++#endif
++
++int pmpi_internal_shm_send_cell(int dst_rank, long long bytes, void *args)
+ {
++    MPIDI_POSIX_send_cell_args_t *a = (MPIDI_POSIX_send_cell_args_t *) args;
++    return MPIDI_POSIX_eager_send(dst_rank, a->msg_hdr, a->iov, a->iov_num);
++}
+ 
+-    MPIDI_POSIX_eager_recv_transaction_t transaction;
++void pmpi_internal_shm_recv_posted(int src_rank)
++{
++}
++
++/* handles a cell progress_recv has found */
++int pmpi_internal_shm_recv_cell(int src_rank, long long bytes, void *args)
++{
++    MPIDI_POSIX_eager_recv_transaction_t transaction =
++        *(MPIDI_POSIX_eager_recv_transaction_t *) args;
+     int mpi_errno = MPI_SUCCESS;
+-    int result = MPIDI_POSIX_OK;
+     MPIR_Request *rreq = NULL;
+     void *p_data = NULL;
+     size_t in_total_data_sz = 0;
+@@ -41,13 +73,6 @@
+     MPIR_FUNC_VERBOSE_STATE_DECL(MPID_STATE_PROGRESS_RECV);
+     MPIR_FUNC_VERBOSE_ENTER(MPID_STATE_PROGRESS_RECV);
+ 
+-    /* Check to see if any new messages are ready for processing from the eager submodule. */
+-    result = MPIDI_POSIX_eager_recv_begin(&transaction);
+-
+-    if (MPIDI_POSIX_OK != result) {
+-        goto fn_exit;
+-    }
+-
+     /* Process the eager message */
+     msg_hdr = transaction.msg_hdr;
+ 
+@@ -114,6 +139,17 @@
+     return mpi_errno;
+ }
+ 
++static int progress_recv(int blocking)
++{
++    MPIDI_POSIX_eager_recv_transaction_t transaction;
++
++    /* Check to see if any new messages are ready for processing from the eager submodule. */
++    if (MPIDI_POSIX_OK != MPIDI_POSIX_eager_recv_begin(&transaction))
++        return MPI_SUCCESS;
++    return mpi_internal_shm_recv_cell(MPIR_Process.node_local_map[transaction.src_local_rank],
++                                      transaction.payload_sz, &transaction);
++}
++
+ static int progress_send(int blocking)
+ {
+ 
+@@ -129,9 +165,9 @@
+         /* Drain postponed queue */
+         curr_sreq_hdr = MPIDI_POSIX_global.postponed_queue;
+ 
+-        result = MPIDI_POSIX_eager_send(curr_sreq_hdr->dst_grank,
+-                                        &curr_sreq_hdr->msg_hdr,
+-                                        &curr_sreq_hdr->iov_ptr, &curr_sreq_hdr->iov_num);
++        result = MPIDI_POSIX_send_cell(curr_sreq_hdr->dst_grank,
++                                       &curr_sreq_hdr->msg_hdr,
++                                       &curr_sreq_hdr->iov_ptr, &curr_sreq_hdr->iov_num);
+ 
+         if ((MPIDI_POSIX_NOK == result) || curr_sreq_hdr->iov_num) {
+             goto fn_exit;

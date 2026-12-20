@@ -410,6 +410,7 @@ class PET_Core
     PEAT_Signed_Num get_pe_type() { return globals.progress_engine; }
     int get_partitioned_mode() const { return globals.partitioned_mode; }
     PEAT_Bool get_up_status() { return globals.use_up != 0; }
+    PEAT_Copied_By copied_by(const PEAT_Transports t) const { return t < PEAT_TRANSPORT_MAX ? transport->te_orig[t].copied_by : PEAT_COPIED_BY_ADAPTER; }
     PEAT_Bool is_verbose() const { return globals.verbose != 0; }
     void no_more_events(PEAT_Bool);
     void check_progress(PEAT_Bool, std::list<PET_Event *> &);
@@ -514,7 +515,14 @@ class PET_Core
     PEAT_UID loop_counter;
     void write_event_profile(const std::string &name, const Event_Set_Stat::t_stat_type type);
     void write_trace_info(const std::string &name);
+    void check_profile_cpu_freq() const;
     void write_transport_profile(const std::string &name, const Event_Set_Stat::t_stat_type type);
+    PEAT_Bool gathers_transport_stat() const { return globals.gather_transport_stat; }
+    void add_latency_sample(const PEAT_Transports t, const PEAT_Rank src, const PEAT_Rank dst, const PEAT_Clock sent, const PEAT_Clock recv_in, const PEAT_Clock received)
+    {
+#pragma omp critical(pet_stat) // the statistics are shared by the threads of all nodes
+        stat.add_latency_sample(t, src, dst, sent, recv_in, received);
+    }
     void write_function_split_profile(const std::string &name);
     PEAT_Bool no_estimation() const { return (PEAT_Bool)globals.no_estimation; }
     friend PET_Event;

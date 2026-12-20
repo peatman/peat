@@ -20,7 +20,7 @@
  * verbs/smpi/psm2 layers of a TARGET=mvapich2 MPI layer). The core's transport profiler (t_transport.h) does not need
  * them.
  * A layer's wrappers need only the headers of its own API: mpi_layer.pl defines T_API_<LAYER> (PSM2, PSM3, UCX, OFI,
- * VERBS; smpi has none, it uses the MPI's own types) before including this file, so a build neither needs nor looks for
+ * VERBS, SHM; smpi has none, it uses the MPI's own types) before including this file, so a build neither needs nor looks for
  * the headers of the APIs it does not intercept (UCX headers for an MVAPICH2/PSM2 layer, say). The file is included once
  * per layer: every section has its own guard. */
 /* the generated files include this inside their extern "C" block: the headers have their own C linkage guards, and some
@@ -53,6 +53,31 @@ extern "C++" {
 #if defined(T_API_VERBS) && !defined(T_API_VERBS_INCLUDED)
 #define T_API_VERBS_INCLUDED
 #include <infiniband/verbs.h>
+#endif
+#if defined(T_API_SHM) && !defined(T_API_SHM_INCLUDED)
+#define T_API_SHM_INCLUDED
+#include <dlfcn.h>
+#include <sys/types.h>
+#include <sys/uio.h>
+/* true: the call came from the MPI library itself. A transport library (PSM3 in libfabric, UCX) may copy between processes as
+ * well: that copy is a part of a call of its own API, which the shim of that API records */
+static bool t_shm_called_by_mpi(const void *return_address)
+{
+    static thread_local const void *last_address = NULL;
+    static thread_local bool last_result = false;
+    if (return_address != last_address) {
+        static const void *mpi_base = NULL;
+        Dl_info info;
+        if (!mpi_base) {
+            void *init = dlsym(RTLD_DEFAULT, "PMPI_Init");
+            if (init && dladdr(init, &info))
+                mpi_base = info.dli_fbase;
+        }
+        last_result = mpi_base != NULL && dladdr(return_address, &info) && info.dli_fbase == mpi_base;
+        last_address = return_address;
+    }
+    return last_result;
+}
 #endif
 #if defined(__cplusplus)
 }

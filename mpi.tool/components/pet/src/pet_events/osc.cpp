@@ -53,5 +53,8 @@ PET_Event *PET_OSC_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *
 {
     write_function_head(gz_MPI);
     gz_MPI->printf(rank, ":%llx:%d:%llx:%llx:%lld:%lld\n", comm, peer, request, window, size, t_bytes);
-    return write_trace_line(gz_MPI);
+    PET_Event *written = write_trace_line(gz_MPI);
+    if (written)
+        write_nested_records(gz_MPI, gz_bind); // the messages of the library inside of a fence
+    return written;
 }

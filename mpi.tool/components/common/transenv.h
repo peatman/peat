@@ -21,6 +21,13 @@
 #include "common_plain_types.h"
 #include "limits.h"
 
+// whose processor copies the data of a rendezvous message, one message after another (the last field of line 80 of a profile)
+enum PEAT_Copied_By {
+    PEAT_COPIED_BY_ADAPTER = 0, // nobody's
+    PEAT_COPIED_BY_RECEIVER = 1,
+    PEAT_COPIED_BY_SENDER = 2,
+    PEAT_COPIED_BY_MAX
+};
 struct PEAT_Trasport_Environment {
     PEAT_FREQ frequency = -1; //(in Hz) of the ticks
                               // all times below are in ticks
@@ -43,6 +50,8 @@ struct PEAT_Trasport_Environment {
 };
 struct PEAT_Ext_Trasport_Environment : public PEAT_Trasport_Environment {
     PEAT_FREQ cpu_frequency = 0; // of the processor the profile was measured on, 0: the profile does not tell
+    PEAT_Message_Size eager_threshold = 0; // messages of this size and longer go by rendezvous, 0: the profile does not tell
+    PEAT_Copied_By copied_by = PEAT_COPIED_BY_ADAPTER; // the data of a rendezvous message
     PEAT_MPI_Message message_size;
     PEAT_Ratio mult_lat = 0.0;
     PEAT_LAT min_pre_delay = 0;
