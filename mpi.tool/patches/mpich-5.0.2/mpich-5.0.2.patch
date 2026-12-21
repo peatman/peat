@@ -944,12 +944,12 @@
 +void PT_MPID_Request_release(MPIR_Request *req) MPICH_API_PUBLIC;
 +
  #endif /* MPIDU_SCHED_H_INCLUDED */
---- a/src/mpid/ch4/shm/posix/eager/include/posix_eager.h
-+++ b/src/mpid/ch4/shm/posix/eager/include/posix_eager.h
-@@ -52,6 +52,28 @@
- int MPIDI_POSIX_eager_set_vcis(void *slab, MPIR_Comm * comm, int num_vcis);
- int MPIDI_POSIX_eager_finalize(void);
- MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_eager_send(int grank, MPIDI_POSIX_am_header_t * msg_hdr, const void *am_hdr, MPI_Aint am_hdr_sz, const void *buf, MPI_Aint count, MPI_Datatype datatype, MPI_Aint offset, int src_vci, int dst_vci, MPI_Aint * bytes_sent) MPL_STATIC_INLINE_SUFFIX;
+--- a/src/mpid/ch4/shm/posix/posix_types.h
++++ b/src/mpid/ch4/shm/posix/posix_types.h
+@@ -130,4 +130,26 @@
+ 
+ int MPIDI_POSIX_init_vci(int vci);
+ 
 +/* Hooks of the shared memory path for trace collection, exported with weak names as the MPIC_ calls: a message cell being sent, a
 + * cell found (not the polls that find none), a receive posted. Ranks are those of MPI_COMM_WORLD, bytes the user data the cell may
 + * take from the message (send) or the size of the cell's contents (receive), args is for the library only. */
@@ -972,9 +972,7 @@
 +int pmpi_internal_shm_recv_cell(int src_rank, long long bytes, void *args) MPICH_API_PUBLIC;
 +void pmpi_internal_shm_recv_posted(int src_rank) MPICH_API_PUBLIC;
 +
- MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_eager_recv_begin(int vci, MPIDI_POSIX_eager_recv_transaction_t * transaction) MPL_STATIC_INLINE_SUFFIX;
- MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_eager_recv_memcpy(MPIDI_POSIX_eager_recv_transaction_t * transaction, void *dst, const void *src, size_t size) MPL_STATIC_INLINE_SUFFIX;
- MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_eager_recv_commit(MPIDI_POSIX_eager_recv_transaction_t * transaction) MPL_STATIC_INLINE_SUFFIX;
+ #endif /* POSIX_TYPES_H_INCLUDED */
 --- a/src/mpid/ch4/shm/posix/globals.c
 +++ b/src/mpid/ch4/shm/posix/globals.c
 @@ -12,3 +12,43 @@
@@ -982,7 +980,7 @@
  
  MPL_atomic_uint64_t *MPIDI_POSIX_shm_limit_counter = NULL;
 +
-+/* Trace hooks of the shared memory path, see posix_eager.h */
++/* Trace hooks of the shared memory path, see posix_types.h */
 +#if defined(HAVE_PRAGMA_WEAK)
 +#pragma weak mpi_internal_shm_send_cell = pmpi_internal_shm_send_cell
 +#pragma weak mpi_internal_shm_recv_cell = pmpi_internal_shm_recv_cell
