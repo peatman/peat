@@ -180,6 +180,7 @@ tractor::tractor(void)
     last_tsc = 0;
     max_ret_level = 0;
     abort_sleep = 300;
+    nested_cost_ns = 0;
     resolve_comms_and_ranks = 1;
     highval = (void *)0x7FFFFFFFFFFFFFFF;
     binval = (void *)0x7FFFFFFFFFFFFFFF;
@@ -737,6 +738,10 @@ void tractor::parse_env_vars(void)
     temp = __msl_getenv("PEAT_TRACTOR_ABORT_SLEEP");
     if (temp)
         abort_sleep = atoi(temp);
+
+    temp = __msl_getenv("PEAT_TRACTOR_NESTED_COST");
+    if (temp)
+        nested_cost_ns = atoll(temp);
 #ifdef _TRANSPORT_PROFILE_
         t_collect_transport = is_true(__msl_getenv("PEAT_TRACTOR_COLLECT_TRANSPORT"), t_collect_transport);
 #endif
@@ -3109,6 +3114,8 @@ void tractor::write_com_file(const num_processed_events &num_of_events, /*user_r
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_MPM_Rank_Time_Stamp, app_start, app_start_parallel, app_end_parallel, app_end);
     gzprintf(fps_com, "%d:%d:%lld:%lld\n", PEAT_RT_CPU_Freq, 0, proc_freq[0], proc_freq[1]);
     write_machine_info(fps_com);
+    if (nested_cost_ns > 0)
+        gzprintf(fps_com, "%d:nested_cost:%lld\n", PEAT_RT_Profile_Info, nested_cost_ns); /* ns */
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%d:%lld\n", PEAT_RT_Number_Of_Events, num_of_events.processed_events, num_of_events.max_uniq_idx, num_of_events.max_thread_id, num_of_events.nesting_levels, num_of_events.max_transport_uniq_idx); /* 4: id columns (nesting levels), 5: transport-API events */
     gzprintf(fps_com, "%d:%d\n", PEAT_RT_HWLOC_Proc_Record, core_id);
     if (node_topology.length() > 0)

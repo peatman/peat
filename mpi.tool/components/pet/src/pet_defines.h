@@ -30,6 +30,10 @@
    other calls their records are their own work. A completion begins to wait with its first poll, not with its first record.
    Off: a transport call belongs to every record around it, a completion is split by its nested records only. */
 #define PET_SPLIT_OWN_PARTS
+/* The tracer's cost per nested record that the stamps of the records miss (PEAT_RT_Profile_Info nested_cost, ns, from
+   PEAT_TRACTOR_NESTED_COST) lands in the time of the enclosing call: remove_tractor_overhead() takes it from the code
+   after each nested record, at most the code there is. Off: only the stamps are removed. */
+#define PET_NESTED_COST
 /* Sanity check, off by default (-DPET_CHECK_REFS): a transfer in a TE timeline is counted in the events it names
    as an estimation event is, and pet aborts where an event is destroyed that a transfer or an estimation event still
    names or whose transfer is not over. Without it nothing is counted for the transfers: check_completion() (a transfer

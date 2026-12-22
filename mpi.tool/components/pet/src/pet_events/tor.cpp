@@ -791,11 +791,11 @@ PEAT_Trasport_Environment *PET_ToR_Event::get_pre_transport()
 }
 PEAT_Bool PET_ToR_Event::get_bounds()
 {
-    if (transport_events.empty() && !is_persistent_init() && is_send() && !is_non_block()) {
-        pet_warning(pet_core, this, "No transport events during send Suspicious.\n");
+    if (is_persistent_init())
         return PET_Local_Event::get_bounds();
-    }
-    if (is_persistent_init()) {
+    if (transport_events.empty()) { // the profile or the option splits the call
+        if (get_core()->has_transport_records(rank) && is_send() && !is_non_block())
+            pet_warning(pet_core, this, "No transport records during a blocking send: split by the profile or the option.\n");
         return PET_Local_Event::get_bounds();
     }
     PEAT_Bool up_status = check_up_status();

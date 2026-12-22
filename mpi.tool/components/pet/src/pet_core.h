@@ -404,8 +404,11 @@ class PET_Core
     };
     PEAT_Bool assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id);
     const PEAT_Function_Splitter *get_func_split() const { return func_split; }
+    PEAT_Clock get_nested_cost() const { return nested_cost; }
     void build_transport_events_list(PET_Event *event);
     PEAT_Bool read_transport_events(PET_Event *event);
+    // the rank has a transport file: the transport layer was traced
+    PEAT_Bool has_transport_records(PEAT_Rank rank) const { return globals.pe_transport_files_in_rank.count(rank) != 0; }
     PEAT_Bool update_time_predictor(PEAT_Clock &, PET_Time_Event *, PET_Event *);
     PEAT_Signed_Num get_pe_type() { return globals.progress_engine; }
     int get_partitioned_mode() const { return globals.partitioned_mode; }
@@ -501,6 +504,7 @@ class PET_Core
 
     Address_File_Storage *user_region_file;
     PEAT_Function_Splitter *func_split;
+    PEAT_Clock nested_cost = 0; // trace ticks, see PET_NESTED_COST
     Global_Parameters globals;
     PET_Bind_Store bind_store; // mat's precomputed peer/completion/collective bindings; see PET_Bind_Store
 

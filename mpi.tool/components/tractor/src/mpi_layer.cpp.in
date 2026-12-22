@@ -86,7 +86,6 @@ T_COUNTERS_ENTRY_TO(counters);
     __msl_leave_call(tid);
     event->num_children += (short)(__msl_child_base(tid, level) - children_base);
     gt_info(post_mpi_init());
-#endif
 #ifdef _TRACTOR_USE_PTPD_
     gt_info(ptpd_init());
 #endif
@@ -108,6 +107,7 @@ T_COUNTERS_EXIT_TO(counters);
     overall_entries[fidc]++;
     overall_tool_overhead[fidc] += local_tool_overhead;
 //    } // if (__builtin_expect((counting_permission[fidc]>0),1))
+#endif
 #endif
 #endif
     __DEBUG_EPILOG_MPI_LAYER__
@@ -964,6 +964,7 @@ void mpi_internal_comm_create_internal(MPID_Comm *comm, int kind, void **p_entry
         __DEBUG_EPILOG_MPI_LAYER__
         return;
     }
+#ifndef _TRACTOR_PASSTHROUGH_
     const MPI_Comm parent_handle = MPI_COMM_NULL; /* the hooks report no parent */
     const MPI_Comm comm_handle = mpi_internal_get_comm_handle_from_comm(comm);
     int peek_tid = __msl_get_tid();
@@ -973,6 +974,7 @@ void mpi_internal_comm_create_internal(MPID_Comm *comm, int kind, void **p_entry
         __DEBUG_EPILOG_MPI_LAYER__
         return;
     }
+#endif
 #include "mpi_layer_comm_begin.prolog.h"
 #ifdef _TRACTOR_PCALL_
 //    pmpi_internal_comm_create(comm, kind); //its no-op at least now
@@ -993,6 +995,7 @@ void mpi_internal_comm_free_internal(MPID_Comm *comm, void **p_entrys)
         __DEBUG_EPILOG_MPI_LAYER__
         return;
     }
+#ifndef _TRACTOR_PASSTHROUGH_
     const MPI_Comm comm_handle = mpi_internal_get_comm_handle_from_comm(comm);
     int peek_tid = __msl_get_tid();
     int peek_level = gt_info(current_level(peek_tid));
@@ -1001,6 +1004,7 @@ void mpi_internal_comm_free_internal(MPID_Comm *comm, void **p_entrys)
         __DEBUG_EPILOG_MPI_LAYER__
         return;
     }
+#endif
     // debug_printf ("internal comm destruction %x\n", mpi_internal_get_comm_handle_from_comm(comm));
 #include "mpi_layer_comm_end.prolog.h"
 #ifdef _TRACTOR_PCALL_

@@ -1065,6 +1065,17 @@ PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead)
         }
         ct_overhead += overhead;
         child->sub_t_t_t = get_core()->get_tractor_overhead(rank) + ct_overhead + prolog;
+#ifdef PET_NESTED_COST
+        // the unstamped cost of the record, in the code up to the next record (not moved by the prolog yet) or to the end of
+        // the call (not shortened by the overhead of the record yet)
+        const PEAT_Clock code_after = (i + 1 < size ? nested_events[i + 1]->e_time.func.in - prolog : e_time.mpi.out - overhead) - child->e_time.func.out;
+        const PEAT_Clock unstamped = __min__(get_core()->get_nested_cost(), __max__(code_after, (PEAT_Clock)0));
+        for (PEAT_Num j = i + 1; j < size; j++) {
+            nested_events[j]->move_event(unstamped);
+        }
+        ct_overhead += unstamped;
+        overhead += unstamped;
+#endif
         e_time.mpi.adjust(overhead);
         e_time.func.adjust(overhead);
         if (e_time.pe > 0)
