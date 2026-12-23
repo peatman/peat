@@ -31,8 +31,9 @@
     if (globals.verbose > x) \
     std::cerr
 
-PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String_Split &line_trace, PEAT_Bool second_line)
+PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String_Split &line_trace, const Tractor_Event *send_part)
 {
+    const bool second_line = send_part != NULL;
     line_mpi.clear();
     if (!input_MPI->is_file_good(rank)) {
         return false;
@@ -61,7 +62,6 @@ PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String
         return true;
     }
     Tractor_Event t_event(rank, line_mpi, line_trace, model_id.num_hwcs, model_id.num_addrs, user_region_store, com_store, model_id);
-    Tractor_Event send_line, recv_line;
     if(!second_line && (t_event.ids.size()<2 || t_event.ids[1] < 0)) { //count only 'user' events
 #pragma omp atomic
         events_processed++;
@@ -75,15 +75,13 @@ PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String
     if (t_event.func_class == PEAT_PROP_CLASS_P2P) { // P2P
         if (global_func_id.check_property(mpifunc, PEAT_PROP_DATA_TXRX)) {
             if (second_line) {
-                recv_line = t_event;
-                recv_line.tsc_time = send_line.tsc_time;
-                recv_line.tsc_u_time = send_line.tsc_u_time;
-                parse_P2PTx(rank, send_line, f_event);
-                parse_P2PRx(rank, recv_line, f_event);
+                t_event.tsc_time = send_part->tsc_time;
+                t_event.tsc_u_time = send_part->tsc_u_time;
+                parse_P2PTx(rank, *send_part, f_event);
+                parse_P2PRx(rank, t_event, f_event);
             } else {
-                send_line = t_event;
-                String_Split line_mpi; // the trace-specific line is the one of the send part
-                parse_single_event(rank, line_mpi, line_trace, true);
+                String_Split recv_line_mpi; // the trace-specific line is the one of the send part
+                return parse_single_event(rank, recv_line_mpi, line_trace, &t_event); // the pair is reported as one call
             }
         } else {
             if (global_func_id.check_property(mpifunc, PEAT_PROP_DATA_TX)) { // send f.i
@@ -208,7 +206,7 @@ void CTT::process()
         String_Split line_trace;
         PEAT_Rank rank = ranks.at(i);
         while (input_MPI->is_file_good(rank)) {
-            parse_single_event(rank, line_mpi, line_trace, false);
+            parse_single_event(rank, line_mpi, line_trace, NULL);
             if (events_processed > total_event_num * cur_percent / 100) {
 #ifdef PEAT_OMP
                 if (omp_get_thread_num() == 0)

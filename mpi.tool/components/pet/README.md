@@ -66,6 +66,11 @@ Options list:
   programs with more data than their caches hold, whose copies are slower (by default every message is in the same buffer).
   Tune/tune_pet.c touches its buffers between the calls as a program does (PET_TUNE_TOUCH=0 switches it off) and keeps its messages on 4 KB pages (PET_TUNE_PAGES=small, the default). Copies of large messages between processes are up to
   twice faster on huge pages: make a second profile with PET_TUNE_PAGES=huge for programs whose data are there (large malloc'ed arrays, as a rule).
+  The bandwidth and the CPU time of a send come from a line through the shortest times of all its eager sizes (20 at least; with fewer
+  the size with the best bandwidth stands for all). The CPU time of a rendezvous send is taken from that line too, the rest of its
+  time is the transfer, less the two latencies the model adds itself (off: PET_FIT_EAGER_SENDS in src/pet_defines.h).
+  Delays are CPU work and are written in clocks of the CPU, with its frequency in the freq field of lines 80 and 81; the bandwidth is in
+  bytes per ns and the latency in ns. The tables in the remarks are in ticks of the timer.
   The eager threshold is the size where the shortest time of MPI_Send jumps by more than the latency; --eager-thresholds overrides it.
   The last field of line 80 tells whose CPU copies the data of rendezvous messages, one message after another: 0 nobody's (the network
   adapter moves them), 1 the receiver's (it copies as soon as it knows of the message: one latency, not three), 2 the sender's. -g writes 1 for memory and 0 for a network. Set it by hand for a network that is
@@ -79,10 +84,15 @@ Options list:
 --function-split-file= (-f) - name of function split file: prolog and epilog of the MPI calls, for traces without
   transport records; a call measured in the trace itself keeps its own split, a function the file does not have falls
   back to --no-pe-split. --transport-selection selects min, avg, median or max of it. -g writes it as 0.function_split_stat.trc.txt in the current
-  directory, from a trace with transport records. It is valid only for the CPU, memory, NIC, transport and MPI it was
+  directory, from a trace with transport records, in clocks of the CPU. It is valid only for the CPU, memory, NIC, transport and MPI it was
   measured on: check the 84: lines at its beginning (tractor records the CPU, the MPI
   and InfiniBand adapters, fill the rest) and tell them in its name, e.g.
-  8260-2993-ddr4_2933-ib_200-verbs-mpich_5.0.1.split. cpu_freq is used, so keep it right
+  8260-2993-ddr4_2933-ib_200-verbs-mpich_5.0.1.split. cpu_freq is used, so keep it right.
+  Lines 85:cpu_freq:function:parent:inner:outer (clocks of the CPU it was measured on) are the tracer's cost of a record that
+  its stamps miss; * is any function, the most exact line applies, the parent of a call of the application is the call itself.
+  inner is taken out of the window of every call, a half at each end; outer out of the enclosing call after each nested
+  record. They are measured apart, by comparing traced and untraced runs; a file may have nothing else (with 84:cpu_freq).
+  -g together with -f copies them to the new file
 --CPI-scale= (-a) user_scale[,mpi_scale] - speedup of the user code and of the CPU code of the MPI functions against the
   traced CPU at the same frequency (a single value: the user code only): the time is divided by it, so a value > 1 makes the code FASTER, < 1 slower (it is
   CPI of the traced CPU / CPI of the target one, not the reverse). Default 1,1. It multiplies with --target-cpu-freq

@@ -1040,8 +1040,32 @@ void PET_Event::post_read_event()
     }
 }
 
-PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead)
+PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead, const PET_Event *parent)
 {
+#ifdef PET_RECORD_COST
+    // a record without a prolog and an epilog has the times of somebody else (a GPU activity) or no length
+    if (e_time.mpi.in > e_time.func.in || e_time.func.out > e_time.mpi.out) {
+        PEAT_Clock inner = 0, outer = 0;
+        get_core()->get_record_cost(func_id, parent ? parent->func_id : func_id, inner, outer);
+        if (inner > 0) {
+            PEAT_Clock head = inner / 2, tail = inner - head;
+            const PEAT_Clock window = __max__(e_time.mpi.out - e_time.mpi.in, (PEAT_Clock)0);
+            if (nested_events.empty()) {
+                head = __min__(head, window / 2);
+                tail = __min__(tail, window - head);
+            } else { // the nested records stay in the window
+                head = __min__(head, __max__(nested_events.front()->e_time.func.in - e_time.mpi.in, (PEAT_Clock)0));
+                tail = __min__(tail, __max__(e_time.mpi.out - nested_events.back()->e_time.func.out, (PEAT_Clock)0));
+            }
+            e_time.mpi.in += head; // now a part of the prolog and of the epilog
+            e_time.mpi.out -= tail;
+            if (e_time.pe > 0) {
+                e_time.pe.in = __max__(e_time.pe.in, e_time.mpi.in);
+                e_time.pe.out = __min__(e_time.pe.out, e_time.mpi.out);
+            }
+        }
+    }
+#endif
     PEAT_Clock prolog = e_time.mpi.in - e_time.func.in, epilog = e_time.func.out - e_time.mpi.out;
     e_time.mpi.move(prolog);
     if (e_time.pe > 0)
@@ -1058,18 +1082,20 @@ PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead)
         PET_Event *child = nested_events[i];
         child->move_event(prolog); // the mpi window of this call moved by its prolog
         PEAT_Clock cp_overhead = 0;
-        PEAT_Clock overhead = child->remove_tractor_overhead(&cp_overhead);
+        PEAT_Clock overhead = child->remove_tractor_overhead(&cp_overhead, this);
         child->sub_t_t = overhead;
         for (PEAT_Num j = i + 1; j < size; j++) {
             nested_events[j]->move_event(overhead);
         }
         ct_overhead += overhead;
         child->sub_t_t_t = get_core()->get_tractor_overhead(rank) + ct_overhead + prolog;
-#ifdef PET_NESTED_COST
+#ifdef PET_RECORD_COST
         // the unstamped cost of the record, in the code up to the next record (not moved by the prolog yet) or to the end of
         // the call (not shortened by the overhead of the record yet)
         const PEAT_Clock code_after = (i + 1 < size ? nested_events[i + 1]->e_time.func.in - prolog : e_time.mpi.out - overhead) - child->e_time.func.out;
-        const PEAT_Clock unstamped = __min__(get_core()->get_nested_cost(), __max__(code_after, (PEAT_Clock)0));
+        PEAT_Clock inner = 0, unstamped = 0;
+        get_core()->get_record_cost(child->func_id, func_id, inner, unstamped);
+        unstamped = __min__(unstamped, __max__(code_after, (PEAT_Clock)0));
         for (PEAT_Num j = i + 1; j < size; j++) {
             nested_events[j]->move_event(unstamped);
         }

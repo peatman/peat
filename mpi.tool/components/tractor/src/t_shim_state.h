@@ -62,6 +62,7 @@ struct t_shim_state {
     void *lowval, *highval, *binval, *lowfort, *highfort;
     int counters_size;   /* bytes of a counter sample (hardware counters, memory), 0 without */
     int compress_events; /* PEAT_TRACTOR_COMPRESS_EVENTS */
+    int use_realtime_dump; /* PEAT_TRACTOR_USE_REALTIME_DUMP: full buffers are written during the run, see __msl_check_chain */
     int abort_sleep;     /* seconds MPI_Abort waits for the trace to be written */
     int t_permit_collect_transport; /* set once the core is ready to take transport records */
 
@@ -92,7 +93,7 @@ struct t_shim_state {
     void (*allocate_record)(int tid, int level, int skip_dump, msl_event **event, struct msl_extras_counters *counters);
     int (*reuse_record)(int tid, int level, msl_event **event, struct msl_extras_counters *counters, short func_id);
     int (*discard_record)(int tid, int level, msl_event **event, long long children_base);
-    void (*uncount_record)(int tid, int level); /* the second record of a pair (sendrecv) */
+    void (*uncount_record)(int tid, int level, const msl_event *event); /* the second record of a pair (sendrecv) */
     msl_event *(*last_record)(int tid, int level);
     /* counter samples: entry into a sample buffer, then into the record with the exit sample (sample NULL: the entry
        is in the record already, counters_entry) */

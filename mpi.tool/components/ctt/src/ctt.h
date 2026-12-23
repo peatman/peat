@@ -107,7 +107,8 @@ class CTT
     std::map<PEAT_Rank, User_Address_Key> last_key;
     CTT(Global_Parameters &file_names, Model_ID &model_id_storage);
     ~CTT();
-    PEAT_Bool parse_single_event(const int rank, String_Split &line_mpi, String_Split &line_trace, PEAT_Bool second_line);
+    /* send_part: the send part of the send-receive whose receive part is read now, NULL for a record of its own */
+    PEAT_Bool parse_single_event(const int rank, String_Split &line_mpi, String_Split &line_trace, const Tractor_Event *send_part);
     void process();
 
   private:

@@ -40,6 +40,7 @@ T_COUNTERS_DECL();
     $declare_ignore_status
     if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
         tsc_entry = peat_get_time();
+        counting_permit+=2*counting_permission_pcontrol[$funcid_through];
         tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
@@ -48,7 +49,6 @@ T_COUNTERS_DECL();
         $if_ignore_status
         $pre_event_message
         $pre_handle
-        counting_permit+=2*counting_permission_pcontrol[$funcid_through];
 T_COUNTERS_ENTRY();
         tsc_mpi_entry=peat_get_time();
     } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))
@@ -91,17 +91,21 @@ T_COUNTERS_ENTRY();
         }
 T_COUNTERS_EXIT(counters);
         // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
-        tsc_exit = peat_get_time();
         event->tscs[2] = tsc_mpi_exit;
-        event->tscs[3] = tsc_exit;
         T_VIRT2PHYS(event);
+#ifdef _TRACTOR_COLLECT_STAT_
+        overall_durations[$funcid_through] += tsc_mpi_exit - tsc_mpi_entry;
+        overall_entries[$funcid_through]++;
+        T_PREFETCH_COUNTER(overall_tool_overhead[$funcid_through]);
+#endif
+        T_PREFETCH_COUNTER(global_tool_overhead);
+        $global_mpi_time
+        tsc_exit = peat_get_time();
+        event->tscs[3] = tsc_exit;
         __msl_check_chain(tid,level);
         local_tool_overhead=tsc_mpi_entry-tsc_entry+tsc_exit-tsc_mpi_exit;
-        $global_mpi_time
         global_tool_overhead += local_tool_overhead;
 #ifdef _TRACTOR_COLLECT_STAT_
-        overall_durations[$funcid_through]+=tsc_mpi_exit-tsc_mpi_entry;
-        overall_entries[$funcid_through]++;
         overall_tool_overhead[$funcid_through] += local_tool_overhead;
 #endif
     } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))

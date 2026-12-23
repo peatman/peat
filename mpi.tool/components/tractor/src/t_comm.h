@@ -34,25 +34,16 @@
 
 #include "t_defines.h"
 
-/* return index of value in the vector if one has it. used for rank search.*/
+/* index of the value in the vector, -1 if it is not there. Used for rank search: the ranks of a group come in the order
+   the application gave them, not sorted */
 template <typename T>
 int get_val(const std::vector<T> &vec, T val)
 {
-    size_t l = 0, r = vec.size() - 1;
-    int res = -1;
-    while (l <= r) {
-        size_t m = l + (r - l) / 2;
-        if (vec[m] >= val) {
-            if (vec[m] == val) {
-                res = (int)m;
-                break;
-            }
-            r = m - 1;
-        } else {
-            l = m + 1;
-        }
+    for (size_t i = 0; i < vec.size(); ++i) {
+        if (vec[i] == val)
+            return (int)i;
     }
-    return res;
+    return -1;
 }
 
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)

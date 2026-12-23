@@ -231,7 +231,12 @@ struct t_base_event {
     void leave_call(int tid);                         /* decrements the depth */
     long long child_base(int tid, int level);         /* uniq_index of the next level: children = growth since entry */
     int current_level(int tid) { return nesting_level ? nesting_level[tid] : 0; }
-    void uncount_event(int tid, int level) { uniq_index[tid][level]--; } /* second record of a pair (sendrecv) */
+    /* second record of a pair (sendrecv); not counted if it was not stored (outside of the Pcontrol region, over the limit) */
+    void uncount_event(int tid, int level, const msl_event *event)
+    {
+        if (event != fake_event)
+            uniq_index[tid][level]--;
+    }
 
     int reuse_event(int tid, int level, msl_event **event, msl_extras_counters *counters, short func_id);
     void allocate_event(int tid, int level, int skip_dump, msl_event **event, msl_extras_counters *counters);

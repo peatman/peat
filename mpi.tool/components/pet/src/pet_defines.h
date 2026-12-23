@@ -30,10 +30,15 @@
    other calls their records are their own work. A completion begins to wait with its first poll, not with its first record.
    Off: a transport call belongs to every record around it, a completion is split by its nested records only. */
 #define PET_SPLIT_OWN_PARTS
-/* The tracer's cost per nested record that the stamps of the records miss (PEAT_RT_Profile_Info nested_cost, ns, from
-   PEAT_TRACTOR_NESTED_COST) lands in the time of the enclosing call: remove_tractor_overhead() takes it from the code
-   after each nested record, at most the code there is. Off: only the stamps are removed. */
-#define PET_NESTED_COST
+/* The tracer's cost of a record that its stamps miss (PEAT_RT_Record_Cost of the function split profile) is taken out by remove_tractor_overhead():
+   the inner one from both ends of the window of every call, the outer one from the code after a nested record; at most what
+   is there. Off: only the stamps are removed. */
+#define PET_RECORD_COST
+/* pet -g, transfer and CPU time of the blocking sends: the bandwidth and the CPU time come from a line through the shortest times
+   of all eager sizes, and the CPU time stays the same for the larger ones. The two latencies the model itself adds to a rendezvous
+   (RTS, then CTS or the news that the receiver has copied) are taken out of its time. Off: both come from the one size with the
+   best bandwidth, the CPU time of the larger ones is a constant share of their time, the latencies stay in it. */
+#define PET_FIT_EAGER_SENDS
 /* Sanity check, off by default (-DPET_CHECK_REFS): a transfer in a TE timeline is counted in the events it names
    as an estimation event is, and pet aborts where an event is destroyed that a transfer or an estimation event still
    names or whose transfer is not over. Without it nothing is counted for the transfers: check_completion() (a transfer

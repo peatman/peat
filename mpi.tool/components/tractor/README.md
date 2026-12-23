@@ -217,7 +217,7 @@ export PEAT_TRACTOR_CUDA_GRAPH_TRACE=1 record whole CUDA graphs instead of their
 PTP Daemon can be executed either by hand using "&" or by tractor itself using values below
 
 export PEAT_TRACTOR_PTPD_EXECUTABLE=<ptpd_daemon_executable> - if omitted tractor will attempt to identify correct daemon by itself
-export PEAT_TRACTOR_PTPD_OUTPUT=<output_file> - if omitted tractor will use it own predefined name
+export PEAT_TRACTOR_PTPD_OUTPUT=<output_file> - if omitted, <trace name>.ptp in the trace directory; mat, pet and qTV read only that name
 export PEAT_TRACTOR_PTPD_NODEFILE=<nodefile> - the file must exist and contains correct nodes list. if omitted tractor will build it by itself.  
 export PEAT_TRACTOR_PTPD_TIMENODE=<timenode_hostname> - if omitted timenode won't be used.
 export PEAT_TRACTOR_PTPD_UI=<update_interval_in_microseconds> - default (if omitted) 100000 usec (0.1 sec)
@@ -232,7 +232,7 @@ mpiexec.hydra -launcher ssh -genvall -genv LD_PRELOAD $LD_PRELOAD <your_usual_pa
 (adding -genvall and -launcher ssh is strongly suggested)
 
 b. (with ptpd executed manually)
-  mpiexec.hydra -launcher ssh -genvall -ppn 1 -f <PEAT_TRACTOR_PTPD_NODEFILE> -n `cat <PEAT_TRACTOR_PTPD_NODEFILE> | uniq |wc -l` <PEAT_TRACTOR_PTPD_EXECUTABLE> <PTPD_UI>  <PEAT_TRACTOR_PTPD_OUTPUT> <time_node_used> &
+  mpiexec.hydra -launcher ssh -genvall -ppn 1 -f <PEAT_TRACTOR_PTPD_NODEFILE> -n `cat <PEAT_TRACTOR_PTPD_NODEFILE> | uniq |wc -l` <PEAT_TRACTOR_PTPD_EXECUTABLE> <PTPD_UI>  <PEAT_TRACTOR_PTPD_OUTPUT> wb <time_node_used> &
   mpiexec.hydra -launcher ssh -genvall -genv LD_PRELOAD $LD_PRELOAD <your_usual_parameters>
   where
   time_node_used = 1 if first entry in nodefile is time node host (otherwise 0).

@@ -120,7 +120,6 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_ONE_TIME_ALLOC=<value>      - size of preallocated event buffers
        export PEAT_TRACTOR_MAX_THREADS=<value>         - max number of threads (default: 6)
        export PEAT_TRACTOR_MAX_NESTING_LEVELS=<value>  - max nesting depth of traced calls (MPI calls the library issues from inside another traced call, e.g. MPIC_* transfers or progress engine calls; default: 4). Exceeding it aborts like a thread overflow. Events are stored per (thread, level); the storage of a level is allocated when its first event appears, which shows up as tool prolog of that event.
-       export PEAT_TRACTOR_NESTED_COST=<ns>            - cost of the tracer per nested record that the stamps of the records do not show (it lands in the MPI time of the enclosing call); written into the trace, pet subtracts it from the time of the enclosing call after each nested record (default: 0, none). Measure it by comparing traced and untraced runs
        export PEAT_TRACTOR_CALLS_LIMIT=<value>         - stop recording new events once this many have been recorded (default: unlimited)
        export PEAT_TRACTOR_WRITE_TRACE=1|0             - write MAIN/ext trace files (default: on); when off, only overall statistics are kept
        export PEAT_TRACTOR_WRITE_ON_FINALIZE=1|0       - only flush/write trace at MPI_Finalize instead of incrementally (default: off)
@@ -131,7 +130,8 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_COMPRESS_EVENTS=<value>     - compress recorded events (default: off/0)
        export PEAT_TRACTOR_PRINT_ALL_STAT=1|0          - print statistics for all functions even with zero occurrences (default: off)
        export PEAT_TRACTOR_PRINT_FUNC_NAMES=1|0        - print MPI function names during the run (default: off)
-       export PEAT_TRACTOR_USE_SIGNALS=1|0             - install signal handlers for clean trace flushing on crash/termination (default: off)
+       export PEAT_TRACTOR_USE_SIGNALS=1|0             - install signal handlers for clean trace flushing on crash/termination (default: off). The process then ends by the signal
+                                                          (or by the handler of the application), after PEAT_TRACTOR_ABORT_SLEEP seconds at the latest
        export PEAT_TRACTOR_PARSE_OPENMP                - removed, no effect: OpenMP (OMPT) events are recorded when the OMPT shim libtractor.ompt.so is preloaded
        export PEAT_TRACTOR_FULL_<CLASS>_UNWIND=1|0     - full (1) or first-caller-only (0) stack unwinding of the records of an event class,
                                                         CLASS: OMPT, ACC, OPENCL, LEVELZERO, CUDA, GGML (default: 0, called by runtimes or in
@@ -150,7 +150,7 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_USE_PTPD=1|0                - enable PTP Daemon (default: off)
        export PEAT_TRACTOR_PTPD_EXECUTABLE=<PEAT_ROOT>/bin/<compiler>/ptpd<specifiers> - PTP daemon executable. Library will try to determine it if not specified. Aborts if it fails.
        export PEAT_TRACTOR_PTPD_NODEFILE=<path>         - make sure that tractor is allowed to WRITE into that file. ptpd-nodes-$(PEAT_TRACTOR_FILE) is the default.
-       export PEAT_TRACTOR_PTPD_OUTPUT=<path>           - make sure that tractor is allowed to WRITE into that file. ptpd-$(PEAT_TRACTOR_FILE) is the default.
+       export PEAT_TRACTOR_PTPD_OUTPUT=<path>           - make sure that tractor is allowed to WRITE into that file. $(PEAT_TRACTOR_FILE).ptp is the default, the name mat, pet and qTV look for next to the trace.
        export PEAT_TRACTOR_PTPD_UI=<update_interval_in_microseconds> - default is 100000 (0.1 sec).
        export PEAT_TRACTOR_PTPD_TIMENODE=<hostname>     - if specified tractor will use this dedicated node as ptpd root (otherwise the 1st node is used).
 
@@ -181,7 +181,7 @@ The remainder of this file is legacy documentation, kept for historical referenc
            mpiexec.hydra -bootstrap ssh  -genvall -perhost 4 -f newnodes.txt -genv LD_PRELOAD ../../../lib/intel/libtractor.impi.so -np 33 /panfs/projects/innl/aknyaze1/IMB_3.1/src/IMB-MPI1 >IMB-MPI1.debug.log #-iter 10,4,1 >IMB-MPI1.debug.log
         manual:
            cat $LSB_DJOB_HOSTFILE | uniq | sed 1d > newnodes.txt
-           mpiexec.hydra -bootstrap ssh  -genvall -perhost 1 -f $LSB_DJOB_HOSTFILE -n `cat $LSB_DJOB_HOSTFILE | uniq |wc -l` ../../../bin/intel/ptpd.impi 1000000 ptpd-IMB-MPI1.log 1 &
+           mpiexec.hydra -bootstrap ssh  -genvall -perhost 1 -f $LSB_DJOB_HOSTFILE -n `cat $LSB_DJOB_HOSTFILE | uniq |wc -l` ../../../bin/intel/ptpd.impi 1000000 tractor_t.ptp.gz wb 1 &
            mpiexec.hydra -bootstrap ssh  -genvall -perhost 4 -f newnodes.txt -genv LD_PRELOAD ../../../lib/intel/libtractor.impi.so -np 33 /panfs/projects/innl/aknyaze1/IMB_3.1/src/IMB-MPI1 >IMB-MPI1.debug.log #-iter 10,4,1 >IMB-MPI1.debug.log
            ssh `cat $LSB_DJOB_HOSTFILE | head -1` killall ptpd.impi 
 

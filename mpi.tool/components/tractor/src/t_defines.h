@@ -450,14 +450,23 @@ extern  ompt_finalize_tool_t ompt_finalize_tool;
 #define __msl_transport_reuse_event(tid_in, event, funcid) t_shared.transport_reuse_event(tid_in, event, funcid)
 
 #define __msl_get_tid() gt_info(get_tid())
-#define __msl_check_chain(tid, level) gt_info(t_check_chain(tid, level))
+/* A finished record: writes the full buffers out if they are written during the run. It has to follow the last stamp: that is
+   stored in the record, and one of a pair or with extras may be in a full buffer. */
+#define __msl_check_chain(tid, level) \
+    do { \
+        if (gt_info(use_realtime_dump)) \
+            gt_info(t_check_chain(tid, level)); \
+    } while (0)
+/* The end of a wrapper: what the last stamp does not see is taken for the time of the enclosing call, so only the stamp itself and
+   the counters that need it follow it. They are fetched before it. */
+#define T_PREFETCH_COUNTER(counter) __builtin_prefetch(&(counter), 1)
 
 /* nesting: a traced call issued while another traced call of the thread is open is one level deeper */
 #define __msl_enter_call(tid) gt_info(enter_call(tid))
 #define __msl_leave_call(tid) gt_info(leave_call(tid))
 #define __msl_child_base(tid, level) gt_info(child_base(tid, level))
 #define __msl_current_level(tid) gt_info(current_level(tid))
-#define __msl_uncount_event(tid, level) gt_info(uncount_event(tid, level))
+#define __msl_uncount_event(tid, level, event) gt_info(uncount_event(tid, level, (const msl_event *)(event)))
 
 #define __msl_write_record(tid, level, value) gt_info(write_record(tid, level, value))
 #define __msl_write_records(tid, level, value, nums) gt_info(write_records(tid, level, value, nums))

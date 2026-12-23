@@ -91,13 +91,13 @@ void PEAT_Function_Splitter::read_func_split_profile(const std::string &dir, con
     PEAT_Num functions = 0;
     for (int t = 0; t < PEAT_TRANSPORT_MAX; t++)
         functions += func_split_env[t].size();
-    if (functions == 0)
+    if (functions == 0 && record_costs.empty())
         throw std::runtime_error("no function in " + dir + name);
-    is_empty = false;
+    is_empty = functions == 0;
     if (cpu_frequency <= 0)
         std::cerr << "The function split profile does not tell the frequency of its CPU (" << PEAT_RT_Profile_Info << ":cpu_freq:Hz).\n";
     if (verbose) {
-        printf("Function Split Profile: %lld functions.", (long long)functions);
+        printf("Function Split Profile: %lld functions, %lld costs of records.", (long long)functions, (long long)record_costs.size());
         for (std::map<std::string, std::string>::const_iterator it = info.begin(); it != info.end(); ++it)
             printf(" %s: %s.", it->first.c_str(), it->second.c_str());
         printf("\n");
@@ -121,6 +121,28 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
                 extract(cpu_frequency, line.at(2));
         }
         break;
+    case PEAT_RT_Record_Cost: {
+        PEAT_MPI_Func_ID ids[2] = {TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE}; // function, parent
+        Record_Cost cost = {0, -1, -1};
+        PEAT_Bool known = line.size() == 6;
+        if (known) {
+            extract(cost.frequency, line.at(1));
+            extract(cost.inner, line.at(4));
+            extract(cost.outer, line.at(5));
+            known = cost.frequency > 0 && cost.inner >= 0 && cost.outer >= 0;
+        }
+        for (int i = 0; known && i < 2; i++) {
+            if (0 == strcmp(line.at(2 + i), "*"))
+                continue;
+            ids[i] = global_func_id.idx_by_name(line.at(2 + i));
+            known = ids[i] != TMPI_FUNC_ID_NONE;
+        }
+        if (!known) {
+            std::cerr << "Function split profile: a cost of records is ignored, " << PEAT_RT_Record_Cost << ":cpu_freq:function:parent:inner:outer (clocks) with known functions or * is expected: " << line << "\n";
+            break;
+        }
+        record_costs[PEAT_Func_ID_Pair(ids[0], ids[1])] = cost;
+    } break;
     case PEAT_RT_Func_Split: {
         const PEAT_Num line_size = line.size();
         if (line_size <= line_header || (line_size - line_header) % size_fields != 0) {
@@ -154,6 +176,37 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
         PRTDBG(2) << "PEAT_Function_Splitter::parse. Tag is ignored: " << event << " line " << line << std::endl;
         break;
     }
+}
+
+PEAT_FREQ PEAT_Function_Splitter::get_cpu_freq(PEAT_FREQ freq) const
+{
+    if (cpu_frequency > 0)
+        return cpu_frequency;
+    return freq == 1000000000 ? trace_cpu_freq : freq; // as PEAT_Transport::get_cpu_freq_ratio()
+}
+
+PEAT_Ratio PEAT_Function_Splitter::get_ticks_ratio(PEAT_FREQ freq) const
+{
+    return (PEAT_Ratio)trace_timer_freq / (PEAT_Ratio)freq * ((PEAT_Ratio)get_cpu_freq(freq) / (PEAT_Ratio)trace_cpu_freq);
+}
+
+PEAT_Bool PEAT_Function_Splitter::get_record_cost(const PEAT_Func_ID_Pair &func_id_pair, PEAT_Clock &inner, PEAT_Clock &outer) const
+{
+    if (record_costs.empty())
+        return false;
+    std::map<PEAT_Func_ID_Pair, Record_Cost>::const_iterator it = record_costs.find(func_id_pair);
+    if (it == record_costs.end())
+        it = record_costs.find(PEAT_Func_ID_Pair(func_id_pair.id, TMPI_FUNC_ID_NONE));
+    if (it == record_costs.end())
+        it = record_costs.find(PEAT_Func_ID_Pair(TMPI_FUNC_ID_NONE, func_id_pair.parent_id));
+    if (it == record_costs.end())
+        it = record_costs.find(PEAT_Func_ID_Pair(TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE));
+    if (it == record_costs.end())
+        return false;
+    const PEAT_Ratio ratio = get_ticks_ratio(it->second.frequency);
+    inner = (PEAT_Clock)((PEAT_Ratio)it->second.inner * ratio + 0.5);
+    outer = (PEAT_Clock)((PEAT_Ratio)it->second.outer * ratio + 0.5);
+    return true;
 }
 
 /* the pair, else the function called by itself, else by any other one; else the same on the memory of the node */
@@ -220,12 +273,7 @@ PEAT_Bool PEAT_Function_Splitter::get_func_split(PEAT_Transports t, const PEAT_F
     }
     const PEAT_Time_Parts &low = below->second.time_parts[selected], &high = above->second.time_parts[selected];
     const PEAT_Ratio share = above->first > below->first ? (PEAT_Ratio)(size - below->first) / (PEAT_Ratio)(above->first - below->first) : 0.0;
-    // ticks of the profile -> ticks of the trace, the same number of clocks on its processor
-    const PEAT_FREQ freq = below->second.frequency;
-    PEAT_FREQ profile_cpu_freq = cpu_frequency;
-    if (profile_cpu_freq <= 0) // as PEAT_Transport::get_cpu_freq_ratio()
-        profile_cpu_freq = freq == 1000000000 ? trace_cpu_freq : freq;
-    const PEAT_Ratio ratio = (PEAT_Ratio)trace_timer_freq / (PEAT_Ratio)freq * ((PEAT_Ratio)profile_cpu_freq / (PEAT_Ratio)trace_cpu_freq);
+    const PEAT_Ratio ratio = get_ticks_ratio(below->second.frequency);
     parts.prolog = (PEAT_Clock)((low.prolog + (high.prolog - low.prolog) * share) * ratio);
     parts.epilog = (PEAT_Clock)((low.epilog + (high.epilog - low.epilog) * share) * ratio);
     parts.meat = 0;

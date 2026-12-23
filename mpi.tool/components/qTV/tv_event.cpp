@@ -136,7 +136,7 @@ PEAT_Bool TV_Collective_Event::read_event(PEAT_Rank r_rank, const String_Split &
             extract(sizeMsgCollective, mpi_string.at(hdr.payload + 6 + bytes.tx_bytes.size()));
             bytes.rx_bytes.set_scalar(sizeMsgCollective);
         } else {
-            for (int i = 0; i < srb[0]; i++) {
+            for (int i = 0; i < srb[1]; i++) {
                 extract(sizeMsgCollective, mpi_string.at(hdr.payload + 6 + i + bytes.tx_bytes.size()));
                 bytes.rx_bytes.set_vector(sizeMsgCollective, i);
             }

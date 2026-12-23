@@ -437,10 +437,10 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
                 parse_P2P_completion_phase(rank, REQUEST_TYPE_INTERNAL,  request, tag, source, size, ph_cn, event.PControl.ctl, is_remote);
                 break;
             case REQUEST_TYPE_USER_COLLECTIVE:
-                parse_collective_completion_phase(rank, request, ph_cn, false, event.PControl.ctl, is_remote);
+                parse_collective_completion_phase(rank, request, ph_cn, event.PControl.ctl, false, is_remote);
                 break;
             case REQUEST_TYPE_USER_FIO:
-                parse_collective_completion_phase(rank, request, ph_cn, true, event.PControl.ctl, is_remote);
+                parse_collective_completion_phase(rank, request, ph_cn, event.PControl.ctl, true, is_remote);
                 break;
             default:
                 // MPID_Request_Release of a request mat doesn't hold: the user's own request released after the user

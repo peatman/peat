@@ -228,15 +228,19 @@ static void t_cupti_api_exit(const CUpti_CallbackData *cb)
     f.event->num_children += (short)(__msl_child_base(f.tid, f.level) - f.children_base);
     f.event->tscs[0] = f.tsc_entry;
     f.event->tscs[1] = f.tsc_mpi_entry;
-    const long long tsc_exit = peat_get_time();
     f.event->tscs[2] = tsc_mpi_exit;
+#ifdef _TRACTOR_COLLECT_STAT_
+    overall_durations[fidc] += tsc_mpi_exit - f.tsc_mpi_entry;
+    overall_entries[fidc]++;
+    T_PREFETCH_COUNTER(overall_tool_overhead[fidc]);
+#endif
+    T_PREFETCH_COUNTER(global_tool_overhead);
+    const long long tsc_exit = peat_get_time();
     f.event->tscs[3] = tsc_exit;
     __msl_check_chain(f.tid, f.level);
     const long long overhead = f.tsc_mpi_entry - f.tsc_entry + tsc_exit - tsc_mpi_exit;
     global_tool_overhead += overhead;
 #ifdef _TRACTOR_COLLECT_STAT_
-    overall_durations[fidc] += tsc_mpi_exit - f.tsc_mpi_entry;
-    overall_entries[fidc]++;
     overall_tool_overhead[fidc] += overhead;
 #endif
     __DEBUG_EPILOG_GPU_LAYER__

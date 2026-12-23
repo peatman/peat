@@ -355,7 +355,7 @@ int TextViewer::load_file(QStringList &search_dirs, const QString &file_name)
             }
         }
     }
-    if (!file.open(QFile::ReadOnly | QFile::Text)) {
+    if (!file.isOpen() && !file.open(QFile::ReadOnly | QFile::Text)) {
         QMessageBox::StandardButton reply = QMessageBox::question(
             this,
             tr("Text Viewer"),

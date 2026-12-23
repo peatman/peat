@@ -105,15 +105,6 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
             bind_store.print_stats(stderr);
     }
     func_split = new PEAT_Function_Splitter(globals, get_trace_freq(), ptp->get_trace_cpu_freq(0), ptp->get_trace_info());
-#ifdef PET_NESTED_COST
-    {
-        const std::map<std::string, std::string>::const_iterator cost = ptp->get_trace_info().find("nested_cost");
-        if (cost != ptp->get_trace_info().end())
-            nested_cost = (PEAT_Clock)(atof(cost->second.c_str()) * 1e-9 * (PEAT_Ratio)get_trace_freq() + 0.5);
-        if (globals.verbose && nested_cost > 0)
-            fprintf(stderr, "Tracer cost per nested record: %s ns (%lld ticks)\n", cost->second.c_str(), (long long)nested_cost);
-    }
-#endif
     transport = new PEAT_Transport(glob, get_trace_freq(), ptp->get_trace_cpu_freq(0), get_target_freq());
     if (0 == globals.comm_rank)
         check_profile_cpu_freq();

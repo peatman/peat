@@ -404,7 +404,12 @@ class PET_Core
     };
     PEAT_Bool assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id);
     const PEAT_Function_Splitter *get_func_split() const { return func_split; }
-    PEAT_Clock get_nested_cost() const { return nested_cost; }
+    // the tracer's cost of a record its stamps miss (PEAT_RT_Record_Cost of the function split profile), 0: not there
+    void get_record_cost(PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id, PEAT_Clock &inner, PEAT_Clock &outer) const
+    {
+        inner = outer = 0;
+        func_split->get_record_cost(PEAT_Func_ID_Pair(func_id, parent_id), inner, outer);
+    }
     void build_transport_events_list(PET_Event *event);
     PEAT_Bool read_transport_events(PET_Event *event);
     // the rank has a transport file: the transport layer was traced
@@ -504,7 +509,6 @@ class PET_Core
 
     Address_File_Storage *user_region_file;
     PEAT_Function_Splitter *func_split;
-    PEAT_Clock nested_cost = 0; // trace ticks, see PET_NESTED_COST
     Global_Parameters globals;
     PET_Bind_Store bind_store; // mat's precomputed peer/completion/collective bindings; see PET_Bind_Store
 

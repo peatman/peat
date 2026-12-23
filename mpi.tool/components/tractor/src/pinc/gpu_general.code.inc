@@ -68,16 +68,20 @@ T_COUNTERS_ENTRY();
         t_event->tscs[1] = tsc_mpi_entry;
 T_COUNTERS_EXIT(counters);
         // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
-        tsc_exit = peat_get_time();
         t_event->tscs[2] = tsc_mpi_exit;
+#ifdef _TRACTOR_COLLECT_STAT_
+        overall_durations[$funcid_through] += tsc_mpi_exit - tsc_mpi_entry;
+        overall_entries[$funcid_through]++;
+        T_PREFETCH_COUNTER(overall_tool_overhead[$funcid_through]);
+#endif
+        T_PREFETCH_COUNTER(global_tool_overhead);
+        $gpu_time+=tsc_mpi_exit-tsc_mpi_entry;
+        tsc_exit = peat_get_time();
         t_event->tscs[3] = tsc_exit;
         __msl_check_chain(tid,level);
         local_tool_overhead=tsc_mpi_entry-tsc_entry+tsc_exit-tsc_mpi_exit;
-        $gpu_time+=tsc_mpi_exit-tsc_mpi_entry;
         global_tool_overhead += local_tool_overhead;
 #ifdef _TRACTOR_COLLECT_STAT_
-        overall_durations[$funcid_through]+=tsc_mpi_exit-tsc_mpi_entry;
-        overall_entries[$funcid_through]++;
         overall_tool_overhead[$funcid_through] += local_tool_overhead;
 #endif
     } //if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1))

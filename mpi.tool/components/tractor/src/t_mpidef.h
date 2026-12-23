@@ -285,16 +285,20 @@ T_COUNTERS_EXIT_TO(counters);
            __msl_write_records(tid,level,TSC,4);
         }
 
-        tsc_exit = peat_get_time();
         event->tscs[2] = tsc_mpi_exit;
-        event->tscs[3] = tsc_exit;
-        __msl_check_chain(tid, level);
-        local_tool_overhead = tsc_mpi_entry - tsc_entry + tsc_exit - tsc_mpi_exit;
-        global_mpi_time += tsc_mpi_exit - tsc_mpi_entry;
-        global_tool_overhead += local_tool_overhead;
 #ifdef _TRACTOR_COLLECT_STAT_
         overall_durations[MPID_REQUEST_RELEASE_ID_THROUGH] += tsc_mpi_exit - tsc_mpi_entry;
         overall_entries[MPID_REQUEST_RELEASE_ID_THROUGH]++;
+        T_PREFETCH_COUNTER(overall_tool_overhead[MPID_REQUEST_RELEASE_ID_THROUGH]);
+#endif
+        T_PREFETCH_COUNTER(global_tool_overhead);
+        global_mpi_time += tsc_mpi_exit - tsc_mpi_entry;
+        tsc_exit = peat_get_time();
+        event->tscs[3] = tsc_exit;
+        __msl_check_chain(tid, level);
+        local_tool_overhead = tsc_mpi_entry - tsc_entry + tsc_exit - tsc_mpi_exit;
+        global_tool_overhead += local_tool_overhead;
+#ifdef _TRACTOR_COLLECT_STAT_
         overall_tool_overhead[MPID_REQUEST_RELEASE_ID_THROUGH] += local_tool_overhead;
 #endif
     } // if(__builtin_expect((counting_permission[MPID_REQUEST_RELEASE_ID_THROUGH]>0 && !l_skip_parse),1))

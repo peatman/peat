@@ -132,7 +132,6 @@ struct tractor : t_base_event {
     char app_filename[1024];
 
     int abort_sleep;
-    long long nested_cost_ns; /* PEAT_TRACTOR_NESTED_COST: tracer cost per nested record that its stamps miss, passed to pet in the trace */
     int max_ret_level;
     int resolve_comms_and_ranks;
     int *ret_levels;

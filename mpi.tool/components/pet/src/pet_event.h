@@ -364,7 +364,7 @@ struct PET_Event : public PET_Time_Event {
     virtual PET_Event *get_event_from_req(PEAT_MPI_Request req) { return this; }
     virtual void remote_written(PEAT_Bool is_send) {};
     virtual void set_written() { is_written = true; };
-    virtual PEAT_Clock remove_tractor_overhead(PEAT_Clock *prolog_overhead = NULL);
+    virtual PEAT_Clock remove_tractor_overhead(PEAT_Clock *prolog_overhead = NULL, const PET_Event *parent = NULL);
     virtual void set_sub_t(PEAT_Clock t_sub_t_t, PEAT_Clock t_sub_t_ae)
     {
         sub_t_t_t = t_sub_t_t;

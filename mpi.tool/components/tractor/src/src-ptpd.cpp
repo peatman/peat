@@ -216,7 +216,7 @@ void ptp_rank_timer_step(void)
     long long delay[MAX_ATTEMPTS][4]; // T1,T2,T3,T4
     int i, j;
     MPI_Status mpi_stat_tmp;
-    PEAT_Proc begin_core, end_core;
+    PEAT_Proc cores[MAX_ATTEMPTS][2]; // cores of the master at T1 and T4
     PMPI_Bcast(&exit_flag, 1, MPI_INT, 0, MPI_COMM_WORLD); // broadcast exit flag
     // now Adjust "remote master" timers
     if (size_master > 0 && !exit_flag) {
@@ -226,6 +226,7 @@ void ptp_rank_timer_step(void)
                 for (j = 0; j < MAX_ATTEMPTS; j++) {
                     PMPI_Ssend(delay[j], 0, MPI_DOUBLE, i, TAG_SYNC, comm_master);
                     //                    usleep(USLEEP_TIME);
+                    cores[j][0] = get_core_id();
 #ifdef USE_NANO_TIMER
                     delay[j][0] = peat_get_nano_sec();
 #else
@@ -239,8 +240,10 @@ void ptp_rank_timer_step(void)
 #else
                     delay[j][1] = rdtsc();
 #endif
+                    cores[j][1] = get_core_id();
                     PMPI_Recv(&delay[j][2], 2, MPI_DOUBLE, i, TAG_DELAYS_TF, comm_master, &mpi_stat_tmp);
                 }
+                PEAT_Proc begin_core = cores[0][0], end_core = cores[0][1];
                 long long min_delays[4] = {0, 0, 0, 0}; // T1,T2,T3,T4
                 min_delays[0] = delay[0][0];
                 min_delays[3] = delay[0][1];
@@ -262,6 +265,8 @@ void ptp_rank_timer_step(void)
                         min_delays[1] = delay[j][2];
                         min_delays[3] = delay[j][1];
                         min_delays[2] = delay[j][3];
+                        begin_core = cores[j][0];
+                        end_core = cores[j][1];
                     }
 #endif
                 }
@@ -320,6 +325,11 @@ int main(int argc, char *argv[])
     char *endptr = 0;
     struct sigaction sa;
     debug_printf("ptpd is launched\n");
+#ifdef USE_NANO_TIMER
+    char *systimer = getenv("PEAT_TRACTOR_SYSTIMER"); // the clock of the trace
+    if (systimer)
+        default_timer = (clockid_t)atoi(systimer);
+#endif
     PMPI_Init(&argc, &argv);
     PMPI_Comm_rank(MPI_COMM_WORLD, &rank);
     PMPI_Comm_size(MPI_COMM_WORLD, &size);

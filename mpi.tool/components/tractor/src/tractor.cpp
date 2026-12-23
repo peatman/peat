@@ -180,7 +180,6 @@ tractor::tractor(void)
     last_tsc = 0;
     max_ret_level = 0;
     abort_sleep = 300;
-    nested_cost_ns = 0;
     resolve_comms_and_ranks = 1;
     highval = (void *)0x7FFFFFFFFFFFFFFF;
     binval = (void *)0x7FFFFFFFFFFFFFFF;
@@ -739,9 +738,6 @@ void tractor::parse_env_vars(void)
     if (temp)
         abort_sleep = atoi(temp);
 
-    temp = __msl_getenv("PEAT_TRACTOR_NESTED_COST");
-    if (temp)
-        nested_cost_ns = atoll(temp);
 #ifdef _TRANSPORT_PROFILE_
         t_collect_transport = is_true(__msl_getenv("PEAT_TRACTOR_COLLECT_TRANSPORT"), t_collect_transport);
 #endif
@@ -1014,7 +1010,7 @@ void tractor::init(void)
     if (store_map) {
         sprintf(tbuf, "/proc/%u/maps", t_pid);
         tfp = fopen(tbuf, "rt");
-        sprintf(tbuf, "%s/%s.map%s", stat_dir, tfilename, pid);
+        sprintf(tbuf, "%s.map%s", tfilename, pid);
         tfp1 = fopen(tbuf, "wb");
         if (tfp && tfp1) {
             do {
@@ -1202,7 +1198,7 @@ void tractor::pre_finalize(int abort)
         t_mpi_layer.allreduce(T_MPI_WORLD, &local_levels, &global_levels, 1, T_MPI_INT, T_MPI_MAX);
         t_achieved_nesting_levels = global_levels;
     }
-    if (t_mpi_rank >= 0) {
+    if (t_mpi_rank >= 0 && abort == 0) { /* else the process is about to end, maybe in a signal handler: no MPI calls */
         t_mpi_layer.release(); /* the private world, the node groups, the world group of the communicator tracking */
         node_groups = false;
     }
@@ -1219,7 +1215,7 @@ void tractor::ptpd_init(void)
     int rank, size;
     if (tractor_initialized < 1)
         return;
-    if (use_ptpd < 1 || t_mpi_rank < 1) {
+    if (use_ptpd < 1 || t_mpi_rank < 0) {
         debug_printf("PTPD is disabled...\n");
         __DEBUG_EPILOG_TRACTOR_LAYER__
         return;
@@ -1228,6 +1224,11 @@ void tractor::ptpd_init(void)
     debug_printf("Rank %d: ptpd_init called ...\n", rank);
 
     if (rank == 0) {
+        if (size_master <= 1) {
+            debug_printf("Rank 0: PTPD_Init: Single Node run. PTPD is not required. Disabling...\n");
+            __DEBUG_EPILOG_TRACTOR_LAYER__
+            return;
+        }
         debug_printf("Rank 0: PTPD spawn started...\n");
         char **ptpd_argv;
         // sprintf(tfn,"%s/%s",stat_dir,stat_template);
@@ -1235,7 +1236,7 @@ void tractor::ptpd_init(void)
         if (ptpd_outputfile) {
             sprintf(ptpd_fn, "%s%s", ptpd_outputfile, gz_ext);
         } else {
-            sprintf(ptpd_fn, "%s/ptpd-%s%s", stat_dir, tfn, gz_ext);
+            sprintf(ptpd_fn, "%s/%s.ptp%s", stat_dir, tfn, gz_ext);
         }
         if (ptpd_execfile == NULL) {
 #if 1
@@ -1263,7 +1264,7 @@ void tractor::ptpd_init(void)
                 if (access(ptpd_in_libpath, 0) == 0) {
                     ptpd_execfile = ptpd_in_libpath;
                 } else {
-                    debug_printf("Rank 0: PTPD_Init: PTPD executable is not found... Abort.\n");
+                    fprintf(stderr, "Rank 0: PTPD executable is not found: neither %s nor %s (PEAT_TRACTOR_PTPD_EXECUTABLE). Abort.\n", ptpd_in_binpath, ptpd_in_libpath);
                     t_core_abort(-1);
                 }
             }
@@ -1274,10 +1275,6 @@ void tractor::ptpd_init(void)
 #endif
 
             //            PMPI_Abort(TRACTOR_COMM_WORLD,-1);
-        }
-        if (size_master <= 1) {
-            debug_printf("Rank 0: PTPD_Init: Single Node run. PTPD is not required. Disabling...\n");
-            return;
         }
         if (ptpd_nodefile == NULL) {
             sprintf(ptpd_nfn, "%s/ptpd-nodes-%s", stat_dir, stat_template);
@@ -1316,7 +1313,7 @@ void tractor::ptpd_init(void)
 void tractor::ptpd_finalize(void)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    if (tractor_initialized < 1 || t_mpi_rank < 1) {
+    if (tractor_initialized < 1 || t_mpi_rank < 0) {
         __DEBUG_EPILOG_TRACTOR_LAYER__
         return;
     }
@@ -1487,7 +1484,7 @@ void tractor::end(void)
                  global_tool_overhead, t2pratio,
                  PEAT_RT_Remark,
                  init_tool_overhead);
-        gzprintf(fps_com, "%d:%lld:%.2lf%", PEAT_RT_MPI_Time, mpi_time, m2pratio);
+        gzprintf(fps_com, "%d:%lld:%.2lf%%\n", PEAT_RT_MPI_Time, mpi_time, m2pratio);
 #endif
     }
 
@@ -3110,12 +3107,16 @@ void tractor::write_com_file(const num_processed_events &num_of_events, /*user_r
     PEAT_Clock app_start = 0, app_end = 0, app_start_parallel = 0, app_end_parallel = 0, overall_tool_overhead = 0, overall_MPI = 0;
     get_rank_time(&app_start, &app_start_parallel, &app_end_parallel, &app_end, &overall_tool_overhead, &overall_MPI);
 
-    gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_App_Start_Stop_Info, app_start, app_end, app_end - app_start, t_tsc_init);
+#ifdef USE_NANO_TIMER
+    PEAT_Clock timer_base = t_nano_init;
+#else
+    PEAT_Clock timer_base = t_tsc_init;
+#endif
+    /* 5: the reading of the node's clock at zero of the rank's time stamps; the PTP daemon records readings of the clock */
+    gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld:%lld\n", PEAT_RT_App_Start_Stop_Info, app_start, app_end, app_end - app_start, t_tsc_init, timer_base);
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_MPM_Rank_Time_Stamp, app_start, app_start_parallel, app_end_parallel, app_end);
     gzprintf(fps_com, "%d:%d:%lld:%lld\n", PEAT_RT_CPU_Freq, 0, proc_freq[0], proc_freq[1]);
     write_machine_info(fps_com);
-    if (nested_cost_ns > 0)
-        gzprintf(fps_com, "%d:nested_cost:%lld\n", PEAT_RT_Profile_Info, nested_cost_ns); /* ns */
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%d:%lld\n", PEAT_RT_Number_Of_Events, num_of_events.processed_events, num_of_events.max_uniq_idx, num_of_events.max_thread_id, num_of_events.nesting_levels, num_of_events.max_transport_uniq_idx); /* 4: id columns (nesting levels), 5: transport-API events */
     gzprintf(fps_com, "%d:%d\n", PEAT_RT_HWLOC_Proc_Record, core_id);
     if (node_topology.length() > 0)
@@ -3342,14 +3343,12 @@ void tractor::dump_events(pid_t tid, int level, msl_adv_chain **chain)
 
 int tractor::t_check_chain(pid_t tid, int level)
 {
-    if (use_realtime_dump) {
-        check_chain(tid, level);
+    check_chain(tid, level);
 #if defined(_TRANSPORT_PROFILE_)
-        if (t_collect_transport) {
-            t_transport_prof.check_chain(tid, 0);
-        }
-#endif
+    if (t_collect_transport) {
+        t_transport_prof.check_chain(tid, 0);
     }
+#endif
     return 0;
 }
 
@@ -3469,9 +3468,9 @@ static int t_shim_discard_record(int tid, int level, msl_event **event, long lon
 {
     return gt_info(discard_event(tid, level, event, children_base));
 }
-static void t_shim_uncount_record(int tid, int level)
+static void t_shim_uncount_record(int tid, int level, const msl_event *event)
 {
-    gt_info(uncount_event(tid, level));
+    gt_info(uncount_event(tid, level, event));
 }
 static msl_event *t_shim_last_record(int tid, int level)
 {
@@ -3711,6 +3710,7 @@ static void t_shim_sync(const tractor *t)
     t_shared.lowfort = t->lowfort;
     t_shared.highfort = t->highfort;
     t_shared.compress_events = t->compress_events;
+    t_shared.use_realtime_dump = t->use_realtime_dump;
     t_shared.abort_sleep = t->abort_sleep;
     t_shared.counters_size = t_shim_counters_size();
     __atomic_store_n(&t_shared.tractor_initialized, t->tractor_initialized, __ATOMIC_RELEASE); /* last */
@@ -3733,6 +3733,7 @@ struct t_shim_state t_shared = {
     NULL,
     0,   /* counters_size */
     0,   /* compress_events */
+    0,   /* use_realtime_dump */
     300, /* abort_sleep */
     0,   /* t_permit_collect_transport: set once transport collection is set up (PEAT_TRACTOR_COLLECT_TRANSPORT) */
     /* event classes */

@@ -40,6 +40,7 @@ Mat_Recursive_Spin_Lock mat_store_lock;
 PEAT_Bool Mat::parse_single_event(const int rank)
 {
     Mat_Worker &w = worker();
+    const bool receive_part = w.second_line; // of a send-receive
     w.line_mpi.clear();
     if (!input_MPI->is_file_good(rank)) {
         return false;
@@ -265,7 +266,7 @@ PEAT_Bool Mat::parse_single_event(const int rank)
         t.occurences += (t_time != 0);
         w.timings[0][PEAT_PROP_CODE_TRACTOR_OVERHEAD] = t;
     }
-    if (!w.second_line && (t_event.ids.size()<2 || t_event.ids[1] < 0)) { //count only 'user' events
+    if (!receive_part && (t_event.ids.size()<2 || t_event.ids[1] < 0)) { //count only 'user' events
         rank_events_processed[rank]++;
 PEAT_OMP_PRAGMA(omp atomic)
         events_processed++;

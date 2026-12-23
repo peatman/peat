@@ -338,10 +338,8 @@ int t_base_event::discard_event(int tid, int level, msl_event **event, long long
 void t_base_event::check_chain(pid_t tid, int level)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    if (use_realtime_dump) {
-        if (events_start_chain[tid][level] && events_start_chain[tid][level] != events_chain[tid][level])
-            dump_events(tid, level, &events_start_chain[tid][level]);
-    }
+    if (events_start_chain[tid][level] && events_start_chain[tid][level] != events_chain[tid][level])
+        dump_events(tid, level, &events_start_chain[tid][level]);
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 

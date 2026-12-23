@@ -68,7 +68,7 @@ T_COUNTERS_ENTRY();
         event[0]->p2p_pr_pb.tag=$stag;
         event[0]->p2p_pr_pb.peer=$dest;
         event[0]->p2p_pr_pb.transfer_bytes=(s_count*s_data_size);
-        __msl_uncount_event(tid,level); /* the pair is one call: one child of the enclosing record */
+        __msl_uncount_event(tid,level,event[1]); /* the pair is one call: one child of the enclosing record */
         memcpy(counters[1].addrs,counters[0].addrs,gt_info(num_addrs)*sizeof(void *));
         memcpy((void *)event[1],(const void *) event[0],sizeof(msl_mpi_event));
         event[1]->num_children=0; /* the children belong to the first record */
@@ -85,23 +85,27 @@ T_COUNTERS_ENTRY();
 
 T_COUNTERS_EXIT(counters[0]); T_COUNTERS_COPY(counters[1], counters[0]);
         // counting_permit-=4*counting_permission_pcontrol[$funcid_through];
-        tsc_exit = peat_get_time();
         event[0]->tscs[2] = tsc_mpi_exit;
-        event[0]->tscs[3] = tsc_exit;
         event[1]->tscs[0] = event[0]->tscs[0];
         event[1]->tscs[1] = event[0]->tscs[1];
         event[1]->tscs[2] = event[0]->tscs[2];
-        event[1]->tscs[3] = event[0]->tscs[3];
-        // event[1]->tscs[1] = event[1]->tscs[2] = event[1]->tscs[3]  = 0;
         T_VIRT2PHYS(event[0]);
         T_VIRT2PHYS(event[1]);
+#ifdef _TRACTOR_COLLECT_STAT_
+        overall_durations[$funcid_through] += tsc_mpi_exit - tsc_mpi_entry;
+        overall_entries[$funcid_through]++;
+        T_PREFETCH_COUNTER(overall_tool_overhead[$funcid_through]);
+#endif
+        T_PREFETCH_COUNTER(global_tool_overhead);
+        $global_mpi_time
+        tsc_exit = peat_get_time();
+        event[0]->tscs[3] = tsc_exit;
+        event[1]->tscs[3] = tsc_exit;
+        // event[1]->tscs[1] = event[1]->tscs[2] = event[1]->tscs[3]  = 0;
         __msl_check_chain(tid,level);
         local_tool_overhead=tsc_mpi_entry-tsc_entry+tsc_exit-tsc_mpi_exit;
-        $global_mpi_time
         global_tool_overhead += local_tool_overhead;
 #ifdef _TRACTOR_COLLECT_STAT_
-        overall_durations[$funcid_through]+=tsc_mpi_exit-tsc_mpi_entry;
-        overall_entries[$funcid_through]++;
         overall_tool_overhead[$funcid_through] += local_tool_overhead;
 #endif
     } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))

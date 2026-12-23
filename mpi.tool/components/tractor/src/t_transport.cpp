@@ -170,6 +170,10 @@ long long t_transport_profiler::write_transport_file(bool print_names)
         std::map<t_timeline, int> timeline;
         if (use_realtime_dump) {
             for (int i = 0; i < t_tid_counter; i++) {
+                record_counter[i] = max_events[i] = 0;
+                current_array[i] = NULL;
+                if (events_chain[i][0] == NULL) /* the thread made no transport calls */
+                    continue;
                 events_chain[i][0]->num_events = event_index[i][0];
                 dump_events(i, 0, &events_start_chain[i][0]);
                 current_array[i] = (msl_event *)t_malloc((onetimealloc + 1) * t_record_size, 128);
@@ -183,9 +187,11 @@ long long t_transport_profiler::write_transport_file(bool print_names)
             }
         } else {
             for (int i = 0; i < t_tid_counter; i++) {
+                record_counter[i] = max_events[i] = 0;
+                current_array[i] = NULL;
                 current_chain[i] = events_start_chain[i][0];
-
-                record_counter[i] = 0;
+                if (current_chain[i] == NULL) /* the thread made no transport calls */
+                    continue;
                 max_events[i] = (current_chain[i]->next == NULL) ? event_index[i][0] : onetimealloc;
 
                 current_array[i] = (msl_event *)current_chain[i]->events_array;
@@ -252,7 +258,8 @@ long long t_transport_profiler::write_transport_file(bool print_names)
         }
         if (use_realtime_dump) {
             for (int i = 0; i < t_tid_counter; i++) {
-                t_free(current_array[i], (onetimealloc + 1) * t_record_size);
+                if (current_array[i])
+                    t_free(current_array[i], (onetimealloc + 1) * t_record_size);
             }
         }
         gzclose(fps);

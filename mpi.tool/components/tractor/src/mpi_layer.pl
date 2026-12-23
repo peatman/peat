@@ -120,7 +120,7 @@ if ($properties =~/FLAG/) {
    $skip_parse_update="l_flag=*flag;";
    $skip_parse_update="$add_l_flag l_skip_parse=(l_flag==0) && ((gt_info(compress_events) & 2)!=0); if (l_skip_parse) l_skip_parse=__msl_discard_event(tid, level, &event, children_base);" if $properties =~/COMPRESSIBLE/ ;
 } else {
-   $skip_parse_update="l_skip_parse=(*onum!=MPI_UNDEFINED)  && ((gt_info(compress_events) & 2)!=0); if (l_skip_parse) l_skip_parse=__msl_discard_event(tid, level, &event, children_base);" if $properties =~/COMPRESSIBLE/ ;
+   $skip_parse_update="l_skip_parse=(*onum==0) && ((gt_info(compress_events) & 2)!=0); if (l_skip_parse) l_skip_parse=__msl_discard_event(tid, level, &event, children_base);" if $properties =~/COMPRESSIBLE/ ;
 }
 # a traced call only (level>=0): the status (MPI_STATUS_IGNORE replaced on entry) and tid are set up there
 $skip_parse_update="if (level>=0) { $skip_parse_update }" if $skip_parse_update;

@@ -32,17 +32,19 @@ T_COUNTERS_EXIT(counters);
 event->tscs[0] = tsc_entry;
 event->tscs[1] = tsc_mpi_entry;
 event->tscs[2] = tsc_mpi_exit;
+#ifdef _TRACTOR_COLLECT_STAT_
+overall_durations[fidc] += tsc_mpi_exit - tsc_mpi_entry;
+overall_entries[fidc]++;
+T_PREFETCH_COUNTER(overall_tool_overhead[fidc]);
+#endif
+T_PREFETCH_COUNTER(global_tool_overhead);
+global_mpi_time += tsc_mpi_exit - tsc_mpi_entry;
 tsc_exit = peat_get_time();
 event->tscs[3] = tsc_exit;
 __msl_check_chain(tid, level);
 local_tool_overhead = tsc_mpi_entry - tsc_entry + tsc_exit - tsc_mpi_exit;
 global_tool_overhead += local_tool_overhead;
-global_mpi_time += tsc_mpi_exit - tsc_mpi_entry;
 #ifdef _TRACTOR_COLLECT_STAT_
-//    if (__builtin_expect((counting_permission[fidc]>0 && !l_skip_parse),1)) {
-overall_durations[fidc] += tsc_mpi_exit - tsc_mpi_entry;
-overall_entries[fidc]++;
 overall_tool_overhead[fidc] += local_tool_overhead;
-//    } // if (__builtin_expect((counting_permission[fidc]>0 && !l_skip_parse),1))
 #endif
 #endif

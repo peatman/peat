@@ -134,12 +134,13 @@ class PTP
         return freq_scale.at(rank);
     }
     void resetPTPDRecords()
-    { // if we have ptpd file we need to clear syncpoints defined in app file
+    {
         PTPD_master_adjustments.clear();
         PTPD_deliveries.clear();
         parsed_PTPD_records.clear();
     }
     void sync_points_to_PTPD_records();
+    PEAT_Bool node_records_to_PTPD_records(); // false: there are none usable
     void update_boundaries(const PEAT_Rank rank, const std::map<PEAT_Num, Times_Sync> &records, const PEAT_Num index);
     void consistency_check();
     void parse(const String_Split &line, PEAT_Rank rank); // temp
@@ -148,10 +149,13 @@ class PTP
     std::map<std::string, std::string> trace_info; // PEAT_RT_Profile_Info
     std::map<PEAT_Rank, std::string> MPM_host_names;
     std::map<std::string, PEAT_Node> map_host_names;
-    std::map<PEAT_Rank, PEAT_FREQ> MPM_proc_freq; // timer
+    std::map<PEAT_Rank, PEAT_FREQ> MPM_node_freq; // timer, by the master rank of the node
     std::map<PEAT_Rank, PEAT_FREQ> MPM_cpu_freq;  // processor, by the master rank of the node
     std::map<PEAT_Rank, std::string> PTPD_host_names; // used in consystency check only
-    std::map<PEAT_Rank, PEAT_FREQ> PTPD_proc_freq;
+    std::map<PEAT_Rank, PEAT_FREQ> PTPD_proc_freq;                    // timer, by rank
+    std::map<PEAT_Rank, PEAT_FREQ> PTPD_node_freq;                    // timer, by node of the daemon
+    std::map<PEAT_Rank, std::vector<Times_Sync>> PTPD_node_records;   // by node of the daemon, readings of the node clocks
+    std::map<PEAT_Rank, PEAT_Clock> timer_base;                       // clock of the node at zero of the rank's time stamps
     std::map<PEAT_Rank, PEAT_Clock> rank_MPI;
 
     std::map<PEAT_Rank, std::vector<PEAT_Rank>> MPM_SMP_grp;

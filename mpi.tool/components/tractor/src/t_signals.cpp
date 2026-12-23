@@ -20,9 +20,11 @@
 #include "t_defines.h"
 #include "tractor.h"
 #include <malloc.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 struct sigaction old_handlers[SIGTERM + 1];
 static int signals_installed = 0;
@@ -34,13 +36,25 @@ void handler_ignore(int i)
 void handler_do(int i)
 {
     if (gt_info(t_use_signals)) {
+        gt_info(t_use_signals) = 0; /* a signal taken by another thread meanwhile does not write a second time */
+        /* the writing allocates memory: it never ends if the signal came inside malloc. SIGALRM ends the process then */
+        struct sigaction alarm_action;
+        memset(&alarm_action, 0, sizeof(alarm_action));
+        alarm_action.sa_handler = SIG_DFL;
+        sigaction(SIGALRM, &alarm_action, 0);
+        sigset_t alarm_set;
+        sigemptyset(&alarm_set);
+        sigaddset(&alarm_set, SIGALRM);
+        pthread_sigmask(SIG_UNBLOCK, &alarm_set, 0);
+        alarm(gt_info(abort_sleep));
 #ifdef _TRACTOR_USE_PTPD_
         gt_info(ptpd_finalize());
 #endif
         gt_info(pre_finalize(1));
         gt_info(abort());
-        gt_info(t_use_signals) = 0;
+        alarm(0);
         restore_signals(-1);
+        raise(i); /* taken after the return, by the handler of the application or the default one: ends the process */
     }
 }
 
@@ -65,6 +79,7 @@ void install_signals(int rank)
     int ret;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = handler_do; // handler_ignore;
+    sigfillset(&sa.sa_mask); /* the writing of the trace is not interrupted; a crash in it ends the process */
     /* SIGUSR is being used by MPICH to terminate child processes in case one faults */
     ret = sigaction(SIGUSR1, &sa, &old_handlers[SIGUSR1]);
     // printf("%d:SIGUSR1=%d\n",rank,ret);
