@@ -37,11 +37,14 @@
 #include <mpi.h>
 #endif
 
-PEAT_Bool PET_TaR_Event::is_null_peer(PEAT_Rank r) const
+#ifdef PET_CHECK_REFS
+PET_TaR_Event::~PET_TaR_Event()
 {
-    return r == static_cast<PEAT_Rank>(get_core()->get_comm()->get_MPI_PROC_NULL());
+    if (!get_core()->no_estimation() && !check_completion()) // its peer may still have the transfer to start
+        refs_error("destroyed before its transfer is over");
+    peer_rank = static_cast<PEAT_Rank>(get_core()->get_comm()->get_MPI_PROC_NULL()); // checked: the base class's destructor knows nothing of the two peers
 }
-
+#endif
 PEAT_Bool PET_TaR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
 {
     if (!process_second_line) {

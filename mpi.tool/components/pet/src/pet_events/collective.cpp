@@ -48,7 +48,7 @@ PEAT_Bool PET_Collective_Event::read_event(PEAT_Rank r_rank, const String_Split 
     extract(srb[0], mpi_string.at(hdr.payload + 4));
     extract(srb[1], mpi_string.at(hdr.payload + 5));
 
-    ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm);
+    ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm, rank);
     PEAT_Message_Size size_msg_collective = -1;
     if (srb[0] > 0) {
         if (srb[0] == 1) {

@@ -142,7 +142,7 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_TRANSPORT_LAYER=ucx|ofi|psm2|psm3 - collect transport-API (PSM2/PSM3/Verbs/UCX/OFI) events, when PEAT_TRACTOR_COLLECT_TRANSPORT is on (only for libraries with .eng suffix)
        export PEAT_TRACTOR_INCLUDE_EVENTS / PEAT_TRACTOR_EXCLUDE_EVENTS="comma_separated_ids" - include/exclude particular MPI functions from recording (see mpifuncids.h for IDs). If both are specified, PEAT_TRACTOR_EXCLUDE_EVENTS is ignored.
        export PEAT_TRACTOR_INCLUDE_FULL_STACK_EVENTS / PEAT_TRACTOR_EXCLUDE_FULL_STACK_EVENTS="comma_separated_ids" - same, but controls which events get full-stack (multi-level) return-address resolution.
-       export PEAT_TRACTOR_BOUNDARIES=<value>          - restrict tracing to a boundary range
+       export PEAT_TRACTOR_BOUNDARIES=<comma_separated_values> - bounds of the message size groups in the statistics of the .com file
        export PEAT_TRACTOR_PCONTROL=<value>            - enable MPI_Pcontrol-gated tracing; >0 activates PEAT_TRACTOR_PCONTROL_FUNCS filtering
        export PEAT_TRACTOR_PCONTROL_FUNCS="comma_separated_ids" - functions counted even outside of MPI_Pcontrol region
 

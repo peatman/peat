@@ -797,58 +797,61 @@ PEAT_Bool PET_Core::update_time_predictor(PEAT_Clock &predictor, PET_Time_Event 
 
 void PET_Core::build_transport_events_list(PET_Event *event)
 {
-    PET_Event *prev_event = NULL;
-    PEAT_Clock min_clock = 0;
-    PEAT_Clock max_clock = event->ut_time.func.in;
-    if (event->host_event) {
-        prev_event = event->host_event->get_prev_event(true);
-    } else {
-        prev_event = event->get_prev_event(true);
-    }
-    if (prev_event) {
-        min_clock = prev_event->ut_time.func.out;
-    }
-    // build UC events first
     PET_Rank *r = get_pet_rank(event);
-    if (event->uc_transport_events.empty()) { // for children avoid putting events twice
-        std::deque<PET_Transport_Event>::iterator transport_event_it = r->first_transport_event(min_clock);
+#ifdef PET_DEBUG_UC_TRANSPORT
+    { // the transport calls of the user code before the event
+        PET_Event *prev_event = NULL;
+        PEAT_Clock min_clock = 0;
+        PEAT_Clock max_clock = event->ut_time.func.in;
+        if (event->host_event) {
+            prev_event = event->host_event->get_prev_event(true);
+        } else {
+            prev_event = event->get_prev_event(true);
+        }
+        if (prev_event) {
+            min_clock = prev_event->ut_time.func.out;
+        }
+        if (event->uc_transport_events.empty()) { // for children avoid putting events twice
+            std::deque<PET_Transport_Event>::iterator transport_event_it = r->first_transport_event(min_clock);
 
-        for (; transport_event_it != r->transport_events.end(); ++transport_event_it) {
-            PET_Transport_Event &evt = *transport_event_it;
-            if (evt.ut_time.func.out < min_clock)
-                continue;
-            if (evt.ut_time.func.in > max_clock)
-                break;
-            PEAT_Clock pre_tractor_overhead = (evt.e_time.mpi.in - evt.e_time.func.in) / evt.l_num_calls;
-            PEAT_Clock post_tractor_overhead = (evt.e_time.func.out - evt.e_time.mpi.out) / evt.l_num_calls;
-
-            PEAT_Clock clocks_bitween_calls = evt.total_clocks_bitween_calls / evt.l_num_calls;
-            PEAT_Clock func_clocks = (evt.e_time.func.out - evt.e_time.func.in - evt.total_clocks_bitween_calls) / evt.l_num_calls - pre_tractor_overhead - post_tractor_overhead;
-            PET_Transport_Event tmp_evt = evt, tmp_evt2;
-            PEAT_LNum i, i_s;
-            for (i = 0, i_s = 0; i < evt.l_num_calls; i++) {
-                tmp_evt.e_time.func.in = evt.e_time.func.in + i_s * (func_clocks + clocks_bitween_calls + pre_tractor_overhead + post_tractor_overhead);
-                tmp_evt.e_time.mpi.in = tmp_evt.e_time.func.in + pre_tractor_overhead * (i - i_s + 1);
-                tmp_evt.e_time.mpi.out = tmp_evt.e_time.mpi.in + (func_clocks + clocks_bitween_calls) * (i - i_s + 1);
-                tmp_evt.e_time.func.out = i == evt.l_num_calls - 1 ? evt.e_time.func.out : tmp_evt.e_time.mpi.out + post_tractor_overhead * (i - i_s + 1);
-                tmp_evt.ut_time = tmp_evt.e_time;
-                tmp_evt.total_clocks_bitween_calls = clocks_bitween_calls * (i - i_s + 1);
-                tmp_evt.l_num_calls = i - i_s + 1;
-                if (tmp_evt.ut_time.func.in < min_clock) {
-                    i_s = i;
+            for (; transport_event_it != r->transport_events.end(); ++transport_event_it) {
+                PET_Transport_Event &evt = *transport_event_it;
+                if (evt.ut_time.func.out < min_clock)
                     continue;
-                }
-                if (tmp_evt.ut_time.func.out > max_clock) {
+                if (evt.ut_time.func.in > max_clock)
                     break;
+                PEAT_Clock pre_tractor_overhead = (evt.e_time.mpi.in - evt.e_time.func.in) / evt.l_num_calls;
+                PEAT_Clock post_tractor_overhead = (evt.e_time.func.out - evt.e_time.mpi.out) / evt.l_num_calls;
+
+                PEAT_Clock clocks_bitween_calls = evt.total_clocks_bitween_calls / evt.l_num_calls;
+                PEAT_Clock func_clocks = (evt.e_time.func.out - evt.e_time.func.in - evt.total_clocks_bitween_calls) / evt.l_num_calls - pre_tractor_overhead - post_tractor_overhead;
+                PET_Transport_Event tmp_evt = evt, tmp_evt2;
+                PEAT_LNum i, i_s;
+                for (i = 0, i_s = 0; i < evt.l_num_calls; i++) {
+                    tmp_evt.e_time.func.in = evt.e_time.func.in + i_s * (func_clocks + clocks_bitween_calls + pre_tractor_overhead + post_tractor_overhead);
+                    tmp_evt.e_time.mpi.in = tmp_evt.e_time.func.in + pre_tractor_overhead * (i - i_s + 1);
+                    tmp_evt.e_time.mpi.out = tmp_evt.e_time.mpi.in + (func_clocks + clocks_bitween_calls) * (i - i_s + 1);
+                    tmp_evt.e_time.func.out = i == evt.l_num_calls - 1 ? evt.e_time.func.out : tmp_evt.e_time.mpi.out + post_tractor_overhead * (i - i_s + 1);
+                    tmp_evt.ut_time = tmp_evt.e_time;
+                    tmp_evt.total_clocks_bitween_calls = clocks_bitween_calls * (i - i_s + 1);
+                    tmp_evt.l_num_calls = i - i_s + 1;
+                    if (tmp_evt.ut_time.func.in < min_clock) {
+                        i_s = i;
+                        continue;
+                    }
+                    if (tmp_evt.ut_time.func.out > max_clock) {
+                        break;
+                    }
+                    tmp_evt2 = tmp_evt;
                 }
-                tmp_evt2 = tmp_evt;
+                if (tmp_evt2.total_clocks_bitween_calls >= 0)
+                    event->uc_transport_events.push_back(tmp_evt2);
             }
-            if (tmp_evt2.total_clocks_bitween_calls >= 0)
-                event->uc_transport_events.push_back(tmp_evt2);
         }
     }
-    min_clock = event->ut_time.func.in;
-    max_clock = event->ut_time.func.out;
+#endif
+    const PEAT_Clock min_clock = event->ut_time.func.in;
+    const PEAT_Clock max_clock = event->ut_time.func.out;
     if (event->transport_events.empty()) { // for children avoid putting events twice
         std::deque<PET_Transport_Event>::iterator transport_event_it = r->first_transport_event(min_clock);
         for (; transport_event_it != r->transport_events.end(); ++transport_event_it) {

@@ -29,6 +29,10 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#include <algorithm>
+#include <set>
+#include <string>
+#include <vector>
 #include "tractor.h"
 
 #include "t_signals.h"
@@ -128,31 +132,43 @@ void so_ident(void)
     return;
 }
 
-int parse_event_mask(char *events, char c_p[MPI_MAX_FUNCID_THROUGH])
+/* the fields of a comma separated list, without the empty ones */
+static std::vector<std::string> split_list(const std::string &list)
 {
-    char *temp1, *temp2;
-    char temp_fn[256];
+    std::vector<std::string> fields;
+    size_t start = 0, comma;
+    do {
+        comma = list.find(',', start);
+        const std::string field = list.substr(start, comma - start); // npos: up to the end
+        if (!field.empty())
+            fields.push_back(field);
+        start = comma + 1;
+    } while (comma != std::string::npos);
+    return fields;
+}
+
+/* the numbers of a comma separated list, ascending; what is not a number is skipped */
+static std::set<long long> parse_numbers(const std::string &list)
+{
+    std::set<long long> numbers;
+    const std::vector<std::string> fields = split_list(list);
+    for (std::vector<std::string>::const_iterator it = fields.begin(); it != fields.end(); ++it) {
+        char *endptr;
+        const long long number = strtoll(it->c_str(), &endptr, 10);
+        if (endptr != it->c_str())
+            numbers.insert(number);
+    }
+    return numbers;
+}
+
+int parse_event_mask(const char *events, char c_p[MPI_MAX_FUNCID_THROUGH])
+{
     int i = 0;
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    temp1 = events;
-    while ((temp2 = strchr(temp1, ',')) != NULL) {
-        memcpy(temp_fn, temp1, temp2 - temp1);
-        temp_fn[temp2 - temp1] = 0;
-        // strupr(temp_fn);
+    const std::vector<std::string> names = split_list(events);
+    for (std::vector<std::string>::const_iterator it = names.begin(); it != names.end(); ++it) {
         for (int f = MPI_MIN_FUNCID_THROUGH + 1; f < MPI_MAX_FUNCID_THROUGH; f++) {
-            if (strcasecmp(mpi_function_names[f], temp_fn) == 0) {
-                c_p[f] = !(c_p[f] > 0);
-                i++;
-            }
-        }
-        temp1 = temp2 + 1;
-    };
-
-    if (strlen(temp1) > 0) {
-        strcpy(temp_fn, temp1);
-        // strupr(temp_fn);
-        for (int f = MPI_MIN_FUNCID_THROUGH + 1; f < MPI_MAX_FUNCID_THROUGH; f++) {
-            if (strcasecmp(mpi_function_names[f], temp_fn) == 0) {
+            if (strcasecmp(mpi_function_names[f], it->c_str()) == 0) {
                 c_p[f] = !(c_p[f] > 0);
                 i++;
             }
@@ -496,86 +512,42 @@ struct func_stat {
 
 #endif
 
-int tractor::parse_boundaries(char *boundaries)
+int tractor::parse_boundaries(const char *boundaries)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    int len = strlen(boundaries);
-    char t_string[len + 1];
-    int t_o_bounds;
-    long long t_bounds[len + 2]; // [0] = 0 plus at most len values
-    char *endptr;
-    int comma, start;
-    t_bounds[0] = 0;
-    for (comma = 0, start = 0, t_o_bounds = 1; comma <= len; comma++) {
-        if (boundaries[comma] == ',' || boundaries[comma] == 0) {
-            memcpy(t_string, &boundaries[start], comma - start); // the field without its ',' / NUL
-            t_string[comma - start] = 0;
-            start = comma + 1;
-            long long bound = strtoll(t_string, &endptr, 10);
-            if (bound > 0) {
-                t_bounds[t_o_bounds++] = bound;
-            }
-        }
-    }
-    gt_func_stat.reset(t_o_bounds, t_bounds);
+    std::set<long long> numbers = parse_numbers(boundaries);
+    numbers.erase(numbers.begin(), numbers.lower_bound(0));
+    numbers.insert(0);
+    numbers.insert(LLONG_MAX); // the table shows the groups between two bounds: the last one has an upper bound too
+    std::vector<long long> bounds(numbers.begin(), numbers.end());
+    gt_func_stat.reset((int)bounds.size(), bounds.data());
     __DEBUG_EPILOG_TRACTOR_LAYER__
-    return t_o_bounds;
+    return (int)bounds.size();
 }
 
-void tractor::parse_pc_levels(char *levels)
+void tractor::parse_pc_levels(const char *levels)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    int len = strlen(levels);
-    char t_string[len + 1];
-    char *endptr;
-    int comma, start;
-    for (comma = 0, start = 0; comma <= len; comma++) {
-        if (levels[comma] == ',' || levels[comma] == 0) {
-            memcpy(t_string, &levels[start], comma - start); // the field without its ',' / NUL
-            t_string[comma - start] = 0;
-            start = comma + 1;
-            int level = (int)strtol(t_string, &endptr, 10);
-            pc_levels[level] = 1;
-        }
-    }
+    const std::set<long long> numbers = parse_numbers(levels); // a level may be negative
+    for (std::set<long long>::const_iterator it = numbers.begin(); it != numbers.end(); ++it)
+        pc_levels[(int)*it] = 1;
     __DEBUG_EPILOG_TRACTOR_LAYER__
-    return;
 }
 
-int tractor::parse_levels(char *levels)
+int tractor::parse_levels(const char *levels)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    int len = strlen(levels);
-    char t_string[len + 1];
-    char *endptr;
-    int comma, start;
-    int t_levels[len + 1];
-    int prev_level = -1, level = 0;
-    for (comma = 0, start = 0, t_o_levels = 0; comma <= len; comma++) {
-        if (levels[comma] == ',' || levels[comma] == 0) {
-            memcpy(t_string, &levels[start], comma - start); // the field without its ',' / NUL
-            t_string[comma - start] = 0;
-            start = comma + 1;
-            level = strtol(t_string, &endptr, 10);
-            if (level > prev_level) {
-                t_levels[t_o_levels] = prev_level = level;
-                t_o_levels++;
-            }
-        }
-    }
-    max_ret_level = level; // last level specified
+    std::set<long long> numbers = parse_numbers(levels); // stack_unwind walks them from the lowest one up
+    numbers.erase(numbers.begin(), numbers.lower_bound(0));
+    if (numbers.empty())
+        numbers.insert(0);
+    t_o_levels = (int)numbers.size();
+    max_ret_level = (int)*numbers.rbegin();
     ret_levels = (int *)t_malloc(t_o_levels * sizeof(int), 128);
-    debug_printf("%d:", t_o_levels);
-    for (int i = 0; i < t_o_levels; i++) {
-        ret_levels[i] = t_levels[i];
-        debug_printf(" %d", ret_levels[i]);
-    }
-    debug_printf("\n");
-
+    std::copy(numbers.begin(), numbers.end(), ret_levels);
     __DEBUG_EPILOG_TRACTOR_LAYER__
     return t_o_levels;
 }
-
 
 #ifdef _TRACTOR_VIRT2PHYS_
 /* The buffers of an MPI record are listed by the MPI layer (t_mpi_view::bufs, the group of the function decides which
@@ -1165,7 +1137,13 @@ void tractor::post_mpi_init(void)
         return;
     /* the MPI layer does not record its own MPI calls, those of the t_mpi_layer functions */
     if (t_mpi_rank >= 0) {
-        t_mpi_layer.post_init(); /* the private world; communicator tracking (unless an internal comm created during PMPI_Init did it) */
+        if (!t_mpi_layer.post_init()) { /* started by MPI_Comm_spawn: no records, no files */
+            memset(counting_permission, 0, sizeof(counting_permission));
+            tractor_initialized = 0;
+            t_shared.tractor_initialized = 0;
+            return;
+        }
+        /* the private world; communicator tracking (unless an internal comm created during PMPI_Init did it) */
         gt_ninfo = new t_nodes_info;
         nodes_info(NULL);
     }

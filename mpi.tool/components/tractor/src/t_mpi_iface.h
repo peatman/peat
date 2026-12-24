@@ -89,7 +89,7 @@ struct t_mpi {
        communicators inside it); post_init after MPI_Init (the private world, communicator tracking); release before
        MPI_Finalize/MPI_Abort; end when the core is done */
     void (*setup)(void);
-    void (*post_init)(void);
+    int (*post_init)(void); /* 0: the process was started by MPI_Comm_spawn, it is not traced */
     void (*bind_comms)(void); /* collective: global communicator ids, before release */
     void (*release)(void);
     void (*end)(void);

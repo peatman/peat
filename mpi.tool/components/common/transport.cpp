@@ -98,6 +98,24 @@ PEAT_Ratio PEAT_Transport::get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environmen
         profile_cpu_freq = profile.frequency == 1000000000 ? src_cpu_freq : profile.frequency;
     return (PEAT_Ratio)profile_cpu_freq / (PEAT_Ratio)tgt_cpu_freq;
 }
+/* get_env() searches a line 81 by the size: they have to grow, the last element is that of rts/cts/ack, its size is -1 */
+void PEAT_Transport::check_sizes(int which, const PEAT_Func_ID_Pair &func, const std::vector<PEAT_Ext_Trasport_Environment> &sizes) const
+{
+    std::ostringstream reason;
+    if (sizes.back().message_size != -1)
+        reason << "the last size is " << sizes.back().message_size << ", not -1";
+    for (size_t i = 0; i + 1 < sizes.size() && reason.str().empty(); i++) {
+        if (sizes[i].message_size < 0 || (i > 0 && sizes[i].message_size <= sizes[i - 1].message_size))
+            reason << "element " << i + 1 << " has the size " << sizes[i].message_size << (i > 0 ? " after " + std::to_string(sizes[i - 1].message_size) : "");
+    }
+    if (reason.str().empty())
+        return;
+    std::ostringstream err;
+    err << "The transport profile " << globals.transport_file << ", transport " << which << ", line 81 of " << global_func_id.name_by_idx(func.id)
+        << " called by " << global_func_id.name_by_idx(func.parent_id) << ": " << reason.str()
+        << ". The sizes have to grow and to end with -1, one line per pair of functions.\n";
+    peat_throw_error(err.str().c_str());
+}
 void PEAT_Transport::convert_profiles()
 {
     PEAT_Ratio cpi_ratio = 1.0 / globals.MPI_CPI_ratio;
@@ -135,7 +153,8 @@ void PEAT_Transport::convert_profiles()
                 cte_mod.corrections[fid_pair][0].initialized = true;
             } else {
                 for (std::map<PEAT_Func_ID_Pair, std::vector<PEAT_Ext_Trasport_Environment>>::const_iterator corr_func_it = te_corr_orig[i].corrections.cbegin(); corr_func_it != te_corr_orig[i].corrections.cend(); ++corr_func_it) {
-                    cte_mod.corrections[corr_func_it->first].reserve(te_corr_orig[i].corrections.size());
+                    check_sizes(i, corr_func_it->first, corr_func_it->second);
+                    cte_mod.corrections[corr_func_it->first].reserve(corr_func_it->second.size());
                     for (std::vector<PEAT_Ext_Trasport_Environment>::const_iterator size_it = corr_func_it->second.cbegin(); size_it != corr_func_it->second.cend(); ++size_it) {
                         PEAT_Ext_Trasport_Environment tmp;
                         // ratio between the ticks of the timelines and those of the correction
@@ -194,29 +213,26 @@ PEAT_Trasport_Environment PEAT_Transport::cvt_env(const PEAT_Ext_Trasport_Enviro
 
 PEAT_Trasport_Environment PEAT_Transport::get_env(int which, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_func_id, PEAT_Message_Size message_size, PEAT_Num numa_ppn, PET_Transport_Selector ts)
 {
-    PEAT_Func_ID_Pair fid_pair(func_id, parent_func_id);
-    if (te_mod[which].corrections.count(fid_pair) < 1) {
-        fid_pair.parent_id = fid_pair.id;
-        if (te_mod[which].corrections.count(fid_pair) < 1) {
-            fid_pair.parent_id = TMPI_FUNC_ID_NONE;
-            if (te_mod[which].corrections.count(fid_pair) < 1) {
-                fid_pair.id = TMPI_FUNC_ID_NONE;
-            }
-            fid_pair.id = TMPI_FUNC_ID_NONE;
-        }
+    // the pair, else the function called by itself, else by any other one, else the line of all functions
+    const std::map<PEAT_Func_ID_Pair, std::vector<PEAT_Ext_Trasport_Environment>> &corrections = te_mod[which].corrections;
+    std::map<PEAT_Func_ID_Pair, std::vector<PEAT_Ext_Trasport_Environment>>::const_iterator it = corrections.find(PEAT_Func_ID_Pair(func_id, parent_func_id));
+    if (it == corrections.end())
+        it = corrections.find(PEAT_Func_ID_Pair(func_id, func_id));
+    if (it == corrections.end())
+        it = corrections.find(PEAT_Func_ID_Pair(func_id, TMPI_FUNC_ID_NONE));
+    if (it == corrections.end())
+        it = corrections.find(PEAT_Func_ID_Pair(TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE));
+    if (it == corrections.end() || it->second.empty()) {
+        std::ostringstream err;
+        err << "The transport profile " << globals.transport_file << ", transport " << which << ": no line for " << global_func_id.name_by_idx(func_id)
+            << " called by " << global_func_id.name_by_idx(parent_func_id) << " and no line of all functions (0:0).\n";
+        peat_throw_error(err.str().c_str());
     }
-    if (te_mod[which].corrections[fid_pair].empty()) {
-        // crutch: create "speedoflight" transport;
-    }
-    if (te_mod[which].corrections.at(fid_pair).size() == 1)
-        return cvt_env(te_mod[which].corrections.at(fid_pair).at(0), ts);
-
-    if (te_mod[which].corrections.at(fid_pair).size() == 2)
-        return cvt_env(te_mod[which].corrections.at(fid_pair).at(0), ts);
-    std::vector<PEAT_Ext_Trasport_Environment> &working_list = te_mod[which].corrections.at(fid_pair);
-    if (message_size < 0) { // rts, cts and ack are handled separatelly
-        return cvt_env(working_list.at(working_list.size() - 1), ts);
-    }
+    const std::vector<PEAT_Ext_Trasport_Environment> &working_list = it->second; // sorted by the size, see check_sizes()
+    if (message_size < 0) // rts, cts and ack are handled separatelly
+        return cvt_env(working_list.back(), ts);
+    if (working_list.size() <= 2)
+        return cvt_env(working_list.front(), ts);
     PEAT_Signed_Num start = 0, stop = (PEAT_Signed_Num)working_list.size() - 2; // size-1 is special for rts/cts/ack
     if (working_list.at(stop).message_size < message_size) {
         start = stop;
@@ -270,8 +286,16 @@ PEAT_Trasport_Environment PEAT_Transport::get_env(int which, PEAT_MPI_Func_ID fu
         rt.post_delay = rt.max_post_delay;
         break;
     }
-    PEAT_Ratio rank_ratio = (PEAT_Ratio)(numa_ppn - rt.left_ratio_num) / ((PEAT_Ratio)rt.left_ratio_num + (PEAT_Ratio)rt.right_ratio_num);
-    rank_ratio = rt.left_ratio * (1 - rank_ratio) + rt.right_ratio * rank_ratio;
+    // The ranks of one numa node share its bandwidth, although their transfers should not disturb each other: it was seen to
+    // change with their number. The factor is left_ratio at left_ratio_num ranks, right_ratio at right_ratio_num, linear in
+    // between; outside of the measured numbers it stays that of the nearest one.
+    const PEAT_Ratio left_num = (PEAT_Ratio)rt.left_ratio_num, right_num = (PEAT_Ratio)rt.right_ratio_num;
+    PEAT_Ratio rank_ratio = rt.right_ratio;
+    if ((PEAT_Ratio)numa_ppn < right_num) {
+        rank_ratio = rt.left_ratio;
+        if ((PEAT_Ratio)numa_ppn > left_num)
+            rank_ratio += (rt.right_ratio - rt.left_ratio) * ((PEAT_Ratio)numa_ppn - left_num) / (right_num - left_num);
+    }
     rt.general_bw *= rank_ratio;
     return rt;
 }

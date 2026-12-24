@@ -140,11 +140,24 @@ static void t_mpi_setup(void)
     if (t_global_comms_p == NULL)
         t_global_comms_p = new t_global_comms;
 }
-static void t_mpi_post_init(void)
+static int t_mpi_post_init(void)
 {
     t_own_mpi_calls own;
+    /* A process the application starts by MPI_Comm_spawn has an MPI_COMM_WORLD of its own: its trace would take the file
+       names of its parents' one. Not supported (README.md) */
+    MPI_Comm parent = MPI_COMM_NULL;
+    PMPI_Comm_get_parent(&parent);
+    if (parent != MPI_COMM_NULL) {
+        int rank;
+        PMPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        if (rank == 0)
+            fprintf(stderr, "tractor: processes started by MPI_Comm_spawn are not supported: they are not traced.\n");
+        own.old = 1; /* the wrappers record nothing from here on */
+        return 0;
+    }
     PMPI_Comm_dup(MPI_COMM_WORLD, &t_mpi_comm_world);
     t_local_comms_p->init(); /* no-op if already done by an internal comm created during PMPI_Init */
+    return 1;
 }
 static void t_mpi_bind_comms(void)
 {
@@ -348,7 +361,7 @@ static int t_mpi_real_rank(long long comm64, int rank_in, long long tsc, int is_
             if (get_val(event_comm_it->l_comm2world_ranks, t_mpi_rank) >= 0) {
                 if (event_comm_it->r_comm2world_ranks.size() > rank_in) {
                     __DEBUG_EPILOG_TRACTOR_LAYER__
-                    return event_comm_it->r_comm2world_ranks.at(rank_in);
+                    return known_peer(event_comm_it->r_comm2world_ranks.at(rank_in));
                 } else {
                     debug_printf("Destination rank %d is out of range for rank %d in intercomm %x, remote size %zu\n", rank_in, t_mpi_rank, peat_handle_id(comm), event_comm_it->r_comm2world_ranks.size());
                     __DEBUG_EPILOG_TRACTOR_LAYER__
@@ -360,7 +373,7 @@ static int t_mpi_real_rank(long long comm64, int rank_in, long long tsc, int is_
                 // I suppose this shouldn't happen
                 if (event_comm_it->l_comm2world_ranks.size() > rank_in) {
                     __DEBUG_EPILOG_TRACTOR_LAYER__
-                    return event_comm_it->l_comm2world_ranks.at(rank_in);
+                    return known_peer(event_comm_it->l_comm2world_ranks.at(rank_in));
                 } else {
                     debug_printf("Destination rank %d is out of range for rank %d in intercomm %x local size %zu\n", rank_in, t_mpi_rank, peat_handle_id(comm), event_comm_it->l_comm2world_ranks.size());
                     __DEBUG_EPILOG_TRACTOR_LAYER__
@@ -371,7 +384,7 @@ static int t_mpi_real_rank(long long comm64, int rank_in, long long tsc, int is_
             // T_MPI_INTRA_COMM
             if (event_comm_it->l_comm2world_ranks.size() > rank_in) {
                 __DEBUG_EPILOG_TRACTOR_LAYER__
-                return event_comm_it->l_comm2world_ranks.at(rank_in);
+                return known_peer(event_comm_it->l_comm2world_ranks.at(rank_in));
             } else {
                 debug_printf("Destination rank %d is out of range for rank %d in intracomm %x local size %zu\n", rank_in, t_mpi_rank, peat_handle_id(comm), event_comm_it->l_comm2world_ranks.size());
                 __DEBUG_EPILOG_TRACTOR_LAYER__

@@ -81,8 +81,8 @@ class Communicators
                                                                */
         // friend std::ostream &operator<<(std::ostream &dbg, const Communicator_Info &mp);
     };
-    std::map<PEAT_Rank, PEAT_Rank> get_ranks_map_from_comm(const PEAT_MPI_Comm comm) const;
-    std::set<PEAT_Rank> get_ranks_set_from_comm(const PEAT_MPI_Comm comm) const;
+    std::map<PEAT_Rank, PEAT_Rank> get_ranks_map_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const; // rank: whose MPI_COMM_SELF
+    std::set<PEAT_Rank> get_ranks_set_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const;
     std::map<PEAT_MPI_Comm, Communicator_Info> comms;
     PEAT_Num get_comms_num() const { return comms.size(); }
     PEAT_MPI_Comm get_MPI_COMM_NULL() const

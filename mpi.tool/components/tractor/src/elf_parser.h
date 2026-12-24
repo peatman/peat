@@ -74,37 +74,6 @@ struct elf_symbols {
         }
         __DEBUG_EPILOG_TRACTOR_LAYER__
     }
-    std::string find_function_symbol(const PEAT_Addr address) const
-    {
-        __DEBUG_PROLOG_TRACTOR_LAYER__
-        for (std::map<int, object_info>::const_iterator obj_it = objects.begin(); obj_it != objects.end(); ++obj_it) {
-            const object_info &obj_info = obj_it->second;
-            for (std::map<PEAT_Addr, symbol_info>::const_iterator it = obj_info.obj_symbols.begin(); it != obj_info.obj_symbols.end(); ++it) {
-                const symbol_info &sym = it->second;
-                if (sym.addr_begin <= address && sym.addr_end > address) {
-                    __DEBUG_EPILOG_TRACTOR_LAYER__
-                    return sym.symbol_name;
-                }
-            }
-        }
-        __DEBUG_EPILOG_TRACTOR_LAYER__
-        return "<unknown>";
-    }
-    void find_source_and_line(const PEAT_Addr address, std::string &source_name, int &line_number) const
-    {
-        __DEBUG_PROLOG_TRACTOR_LAYER__
-        for (std::map<int, object_info>::const_iterator obj_it = objects.begin(); obj_it != objects.end(); ++obj_it) {
-            const object_info &obj_info = obj_it->second;
-            std::map<PEAT_Addr, DWARF_lines_addresses>::const_iterator src_ptr = obj_info.obj_sources.lower_bound(address); // return last if nothing found
-            if (obj_info.obj_sources.end() != src_ptr) {
-                const DWARF_lines_addresses &src_store = src_ptr->second;
-                line_number = src_store.source_line;
-                source_name = *src_store.source_file; // TODO dangerous operation. Pointer might be better. if(0 != ptr) {
-                break;
-            }
-        }
-        __DEBUG_EPILOG_TRACTOR_LAYER__
-    }
     void dump_symbols(const std::string &path, const std::string &mask, const int rank) const;
 
   private:

@@ -233,7 +233,7 @@ int main(int argc, char **argv)
 
         std::map<PEAT_Rank, std::string> MPI_files = get_file_names(glob_param.input_path, glob_param.trace_files, glob_param.mpi_files, true);
         glob_param.trace_comm_size = MPI_files.size();
-        peat_mkdir(glob_param.output_path, glob_param.verbose);
+        peat_mkdir(glob_param.output_path);
         trace_info_file = make_out_file_name(glob_param.output_path, glob_param.trace_files, ".trace.info", "");
         glob_param.whole_ranks.resize(glob_param.trace_comm_size);
         glob_param.my_ranks.reserve(glob_param.trace_comm_size);

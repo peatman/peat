@@ -46,6 +46,7 @@ class PEAT_Transport
     void write_func_profile(const std::string &dir, const std::string &name) const;
     void parse(const String_Split &line, PEAT_Rank rank);
     void convert_profiles();
+    void check_sizes(int which, const PEAT_Func_ID_Pair &func, const std::vector<PEAT_Ext_Trasport_Environment> &sizes) const;
     PEAT_Ratio get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environment &profile) const;
     PEAT_FREQ timer_freq;              // ticks of the timelines
     PEAT_FREQ src_cpu_freq, tgt_cpu_freq; // processors of the trace and of the target

@@ -115,6 +115,13 @@ The trace is written when the process took records of a class that needs no MPI:
 
 No run-time switches of the event classes: a class records when its shim is preloaded, and is not recorded when it is not (see the removed `PEAT_TRACTOR_PARSE_*` variables below).
 
+## Not supported: MPI_Comm_spawn
+
+Processes the application starts by `MPI_Comm_spawn` or `MPI_Comm_spawn_multiple` are not traced, and there are no plans to
+support them: they have an `MPI_COMM_WORLD` of their own, so theirs would be a second, unrelated trace. tractor switches itself
+off in them with one message. The processes that spawn them are traced as usual; in their trace the spawned processes are
+rank -1 in the communicators that have them (`MPI_Intercomm_merge`), and messages to and from them have no peer.
+
 ## Known issues
 
 ### MPI-IO on stock (unpatched) MPICH-based MPIs: ROMIO's internal calls leak into the trace
@@ -180,7 +187,7 @@ export PEAT_TRACTOR_WRITE_TRACE=0 Do not write main trace file if you want only 
 export PEAT_TRACTOR_USE_REALTIME_DUMP=1 dump events once the buffer is full. Decreases tractor memory footprint but increases 
 intrusiveness.
 export PEAT_TRACTOR_RETURN_LEVELS={comma separated list} (no spaces or other delimiters allowed), Return levels for stack unwind 
-    recording. Example: "0,3,7" will save 3 levels 0-th, 3-rd and 7-th. Default "0".
+    recording. Example: "0,3,7" will save 3 levels 0-th, 3-rd and 7-th (from the lowest one up, whatever the order given). Default "0".
     Levels > 0 walk the frame-pointer chain, so the application (and any library between it and MPI) must be
     compiled with -fno-omit-frame-pointer; without it the stack walk crashes.
 export PEAT_TRACTOR_INCLUDE_EVENTS={comma separated list} (no spaces or other delimiters allowed) a list of mpi functions with will be 
@@ -196,7 +203,8 @@ export PEAT_TRACTOR_COLLECT_TRANSPORT=1 - collect transport-API (PSM2/PSM3/UCX/O
 
 export PEAT_TRACTOR_RESOLVE=0 - do not resolve communicators and ranks i.e. write them "as is". Sometimes usefull for debugging purposes. 
 export PEAT_TRACTOR_BOUNDARIES={comma separated list} (no spaces or other delimiters allowed) a list of boundaries which groups message 
-    sizes (for statistic section in ".com" file). Default is {0,16,64,256,16384,262144,LLONG_MAX}.
+    sizes (for statistic section in ".com" file), in any order; 0 and LLONG_MAX are added, so every size has a group.
+    Default is {0,16,64,256,16384,262144,LLONG_MAX}.
 export PEAT_TRACTOR_MIN_ADDRESS=<min_adress>
 export PEAT_TRACTOR_MAX_ADDRESS=<max_adress>
     are system specific. Usualy user should leave them blank.

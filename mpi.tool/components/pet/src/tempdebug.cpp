@@ -1206,7 +1206,8 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                     max_pre_delay = floor(t_time * fwd_scale_cpu_time * clocks_per_tick / cpu_clock_divider[0][is_acked]);
                     max_post_delay = floor(t_time * bwd_scale_cpu_time * clocks_per_tick / cpu_clock_divider[0][is_acked]);
                 }
-                append_fmt(corrections, ":%lld:%.6lf:%.6lf", message_size, size_bw / most_bw_all, current_stat.ratio_lat);
+                // significant digits: the ratio of a short message that waited may be below 1e-6, and 0 is no bandwidth
+                append_fmt(corrections, ":%lld:%.6lg:%.6lg", message_size, size_bw / most_bw_all, current_stat.ratio_lat);
                 append_fmt(corrections, ":%lld:%lld", (PEAT_LAT)min_pre_delay, (PEAT_LAT)min_post_delay);
                 append_fmt(corrections, ":%lld:%lld", (PEAT_LAT)avg_pre_delay, (PEAT_LAT)avg_post_delay);
                 append_fmt(corrections, ":%lld:%lld", (PEAT_LAT)median_pre_delay, (PEAT_LAT)median_post_delay);
@@ -1230,7 +1231,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             }
             PEAT_Ratio ratio_bw = most_bw_corrected[t].at(bw_pair) / most_bw_all, ratio_lat = 1.0;
             PEAT_Clock rts_size = -1;
-            append_fmt(corrections, ":%lld:%.6lf:%.6lf", rts_size, ratio_bw, ratio_lat);
+            append_fmt(corrections, ":%lld:%.6lg:%.6lg", rts_size, ratio_bw, ratio_lat);
             append_fmt(corrections, ":%lld:%lld", (PEAT_LAT)global_min_pre_delay, (PEAT_LAT)global_min_post_delay);
             append_fmt(corrections, ":%lld:%lld", (PEAT_LAT)global_avg_pre_delay, (PEAT_LAT)global_avg_post_delay);
             append_fmt(corrections, ":%lld:%lld", (PEAT_LAT)global_median_pre_delay, (PEAT_LAT)global_median_post_delay);
@@ -1277,7 +1278,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             profile_file.puts(0, line + line_it->second + "\n");
         }
     }
-    if (is_empty && globals.gather_transport_stat)
+    if (is_empty)
         std::cerr << "The transport profile " << name << " is empty: no send has transport records of the kind its ranks use on the target (memory on one node, network between nodes), see --target-ppn and --no-pe-split=meat.\n";
 }
 #endif

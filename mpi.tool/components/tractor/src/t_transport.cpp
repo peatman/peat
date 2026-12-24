@@ -60,26 +60,26 @@ t_transport_profiler::~t_transport_profiler()
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
     if (fps_events) {
-        int tid = 0;
-        while (fps_events[tid]) {
+        for (int tid = 0; tid < t_max_threads; tid++) {
+            if (fps_events[tid] == NULL) /* the thread made no transport calls */
+                continue;
             fclose(fps_events[tid]);
             char temp_filename[MAX_PATH];
             sprintf(temp_filename, "%s/%s.%d.%d.fevts.tmp", tmp_dir, stat_template, t_mpi_rank, tid);
             debug_printf("Deleting Temporary File %s.\n", temp_filename);
             unlink(temp_filename);
-            tid++;
         }
         t_free(fps_events, t_max_threads * sizeof(FILE *));
     }
     if (fps_extras) {
-        int tid = 0;
-        while (fps_extras[tid]) {
+        for (int tid = 0; tid < t_max_threads; tid++) {
+            if (fps_extras[tid] == NULL) /* the thread made no transport calls */
+                continue;
             fclose(fps_extras[tid]);
             char temp_filename[MAX_PATH];
             sprintf(temp_filename, "%s/%s.%d.%d.fexts.tmp", tmp_dir, stat_template, t_mpi_rank, tid);
             debug_printf("Deleting Temporary File %s.\n", temp_filename);
             unlink(temp_filename);
-            tid++;
         }
         t_free(fps_extras, t_max_threads * sizeof(FILE *));
     }

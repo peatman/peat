@@ -131,7 +131,9 @@ struct PET_Event : public PET_Time_Event {
     PEAT_LNum remaining_te_events;
 #endif
     std::list<PET_Transport_Event> transport_events;
-    std::list<PET_Transport_Event> uc_transport_events;
+#ifdef PET_DEBUG_UC_TRANSPORT 
+    std::list<PET_Transport_Event> uc_transport_events; // those of the user code before the event
+#endif
     PEAT_Bool treat_as_local;
     PEAT_Num int_event_index; // the child iteration of a compound call (get_*_child_event)
 
@@ -603,7 +605,7 @@ struct PET_ToR_Event : public PET_Local_Event {
     std::vector<PET_Probe_Event *> waiting_probes; // rendezvous probes that saw this receive's message: woken by its RTS
 
   public:
-    PET_ToR_Event(PET_Core *p) : PET_Local_Event(p), comm(0), t_bytes(0), tag(-1), peer_rank(-1), request(0), message(0),
+    PET_ToR_Event(PET_Core *p) : PET_Local_Event(p), comm(0), t_bytes(0), tag(-1), peer_rank(PEAT_ERROR_INVALID_PARAM), request(0), message(0),
                                  peer_func_id(TMPI_FUNC_ID_NONE), peer_bind_func_id(TMPI_FUNC_ID_NONE),
                                  peer_event(NULL), comp_event(NULL), block_override(false), rs_created(false),
                                  partitions(0), part_ready(0), part_sent(0), part_sent_bytes(0), part_cts(false), started_tx_index(-1)
@@ -676,6 +678,12 @@ struct PET_ToR_Event : public PET_Local_Event {
     void partitions_ready(PEAT_Num count, PEAT_Clock clk); // MPI_Pready* on its request marked count partitions at clk
     void place_partitions(PEAT_Clock clk_start);           // sends the ready partitions not sent yet, as the mode says
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_TOR; }
+    PEAT_Bool is_null_peer(const PEAT_Rank &r) const; // MPI_PROC_NULL
+    virtual PEAT_Bool moves_nothing() const { return is_null_peer(peer_rank); } // no direction has a peer: no data, no peer record, a local call
+    virtual PEAT_Bool check_tx() const { return !moves_nothing() && PET_Local_Event::check_tx(); }
+    virtual PEAT_Bool check_rx() const { return !moves_nothing() && PET_Local_Event::check_rx(); }
+    virtual PEAT_Bool check_real_tx() const { return !moves_nothing() && PET_Local_Event::check_real_tx(); }
+    virtual PEAT_Bool check_real_rx() const { return !moves_nothing() && PET_Local_Event::check_real_rx(); }
     virtual ~PET_ToR_Event();
     virtual void notify_before_destroy(PET_Event *event);
 
@@ -773,7 +781,8 @@ struct PET_ToR_Event : public PET_Local_Event {
             snprintf(buf, sizeof(buf), "Rank Mismatch %d received %d rank %d,ids=%s\n", peer_rank, r, rank, ids_str().c_str());
             pet_throw_error(pet_core, this, NULL, buf);
         }
-        peer_rank = r;
+#pragma omp atomic write
+        peer_rank = r; // is_null_peer() may read it from the thread of another node
     }
 
     virtual PEAT_MPI_Tag get_send_tag() const
@@ -869,7 +878,7 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Clock get_rts_finish(PEAT_DIRECTION direction) const;
     PEAT_Clock get_cts_finish(PEAT_DIRECTION direction) const;
     PEAT_Clock get_message_start(PEAT_DIRECTION direction) const;
-    virtual PEAT_Clock get_transfer_start() const { return get_message_start(PEAT_DIRECTION_AUTO_SELECT); }
+    virtual PEAT_Clock get_transfer_start() const { return get_message_start(PEAT_DIRECTION_AUTO_SELECT); } // moves_nothing(): -1, get_ack_finish: the call's own end
     virtual PEAT_Clock get_transfer_finish() const { return get_ack_finish(PEAT_DIRECTION_AUTO_SELECT); }
     PEAT_Clock get_message_finish(PEAT_DIRECTION direction) const;
     virtual PEAT_Clock get_ack_finish(PEAT_DIRECTION direction) const;
@@ -976,7 +985,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     PET_Event *completion_event;
 
   public:
-    PET_TaR_Event(PET_Core *p) : PET_ToR_Event(p), process_second_line(false), t_bytes_2(-1), tag_2(-1), peer_rank_2(-1),
+    PET_TaR_Event(PET_Core *p) : PET_ToR_Event(p), process_second_line(false), t_bytes_2(-1), tag_2(-1), peer_rank_2(PEAT_ERROR_INVALID_PARAM),
                                  peer_func_id_2(TMPI_FUNC_ID_NONE),
                                  request_tx(0), completion_event(NULL)
     {
@@ -988,7 +997,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     {
     }
     PET_TaR_Event(const PET_ToR_Event &s) : PET_ToR_Event(s.pet_core), process_second_line(false),
-                                            t_bytes_2(-1), tag_2(-1), peer_rank_2(-1),
+                                            t_bytes_2(-1), tag_2(-1), peer_rank_2(PEAT_ERROR_INVALID_PARAM),
                                             peer_func_id_2(TMPI_FUNC_ID_NONE),
                                             request_tx(0), completion_event(NULL)
     {
@@ -1000,6 +1009,9 @@ struct PET_TaR_Event : public PET_ToR_Event {
             peer_init_ids.clear();
         }
     }
+#ifdef PET_CHECK_REFS
+    virtual ~PET_TaR_Event();
+#endif
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_TAR; }
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
@@ -1011,7 +1023,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     virtual PEAT_Message_Size get_rx_bytes() const { return t_bytes_2; };
     virtual PEAT_Message_Size get_real_rx_bytes() const { return check_real_rx() ? t_bytes_2 : -1; };
     /* a direction whose peer is MPI_PROC_NULL moves no data: it is never bound, transported or waited for */
-    PEAT_Bool is_null_peer(PEAT_Rank r) const;
+    virtual PEAT_Bool moves_nothing() const { return is_null_peer(peer_rank) && is_null_peer(peer_rank_2); }
     virtual PEAT_Bool check_tx() const { return PET_ToR_Event::check_tx() && !is_null_peer(peer_rank); }
     virtual PEAT_Bool check_rx() const { return PET_ToR_Event::check_rx() && !is_null_peer(peer_rank_2); }
     virtual PEAT_Bool check_real_tx() const { return PET_ToR_Event::check_real_tx() && !is_null_peer(peer_rank); }
@@ -1055,6 +1067,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
             snprintf(buf, sizeof(buf), "Rank Mismatch %d received %d rank %d,ids=%s\n", peer_rank_2, r, rank, ids_str().c_str());
             pet_throw_error(pet_core, this, NULL, buf);
         }
+#pragma omp atomic write
         peer_rank_2 = r;
     }
     virtual void set_t_bytes(PEAT_LNum b)
@@ -1141,8 +1154,9 @@ struct PET_Probe_Event : public PET_ToR_Event {
     void detach(); // leave the receive's waiting list
     void recv_destroyed() { probe_recv = NULL; }
     virtual PEAT_Bool bind_own();
-    virtual PEAT_Bool is_bound() const { return treat_as_local || probe_recv != NULL; }
+    virtual PEAT_Bool is_bound() const { return treat_as_local || probe_recv != NULL || finish_calculations; } // the end lets the receive go
     virtual PEAT_Bool completion_received() const { return true; } // never completed by a request
+    virtual PEAT_Transports get_msg_transport_id() const { return PEAT_TRANSPORT_MAX; } // it looks, the receive transfers
     virtual PET_Event *query_request(PEAT_MPI_Request req) { return NULL; }
     virtual PEAT_Rank get_rank_read_suggestion() { return is_bound() ? -1 : wait_rank; }
     virtual PEAT_Bool estimate(Estimation_Event *event);

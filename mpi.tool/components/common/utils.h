@@ -586,7 +586,7 @@ inline std::string trim(const std::string &str, const std::string &whitespace = 
 }
 
 // #pragma weak pet_throw_error=c_pet_throw_error
-PEAT_Bool peat_mkdir(std::string fullPath, int verbose); // creates multy-sub-directories
+void peat_mkdir(const std::string &path); // with all its parents
 
 std::string peat_get_relative_path(const std::string &from, const std::string &to);
 

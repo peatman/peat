@@ -102,6 +102,10 @@ Options list:
 --target-cpu-freq=freq specifies target CPU frequency in Hz (default: the CPU of the trace). The CPU parts of the calls, the
   pre/post delays of the transport profile and the user code keep their number of CPU clocks; transfer times do not change
 --target-ppn=<ppn,numa_pp> specifies target Processes Per Node and Processes Per NUMA Node
+--target-map=<file> places the ranks on the target nodes one by one, for what --target-ppn can not tell (round robin, unequal
+  nodes); the two exclude each other. A line per rank: rank:node[:numa_node], e.g. 5:n1:0. The node is any name, the NUMA node a
+  number (0 if omitted), # starts a comment. Every rank of the trace has to be there once. A name without / is looked for in
+  the trace directory, as the one of the transport profile
 --garbage-limit=<N> destroy the written events once N per rank have been written since the last time (default 1000): a
   pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one
   makes it destroy them more often

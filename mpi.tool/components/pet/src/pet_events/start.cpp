@@ -618,7 +618,9 @@ PEAT_Bool PET_Start_Event::split_event()
             continue;
         PET_Event *evt = started[i].event;
         evt->transport_events = own_transport;
+#ifdef PET_DEBUG_UC_TRANSPORT
         evt->uc_transport_events = uc_transport_events;
+#endif
         evt->e_time = e_time;
         evt->t_time = t_time;
         evt->o_time = o_time;

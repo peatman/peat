@@ -114,7 +114,7 @@ int main(int argc, char **argv)
         std::map<PEAT_Rank, std::string> MPI_files = get_file_names(glob_param.input_path, glob_param.trace_files, ".mpi", true);
         glob_param.trace_comm_size = MPI_files.size();
         std::string outpath = glob_param.input_path;
-        peat_mkdir(outpath, glob_param.verbose);
+        peat_mkdir(outpath);
 #ifdef PEAT_MPI
         glob_param.whole_ranks.resize(glob_param.trace_comm_size);
         glob_param.my_ranks.reserve(glob_param.trace_comm_size);

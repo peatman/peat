@@ -16,21 +16,13 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <sstream>
 #include <stdexcept>
 
 #include <assert.h>
-#if !defined(_WIN32) || defined(__MINGW32__)
-#include <dirent.h>
-#include <sys/stat.h> //mkdir()
-#else
-#include <strsafe.h>
-#include <tchar.h>
-#include <windows.h>
-#endif
-
 #include <ctype.h>
-#include <errno.h> //EEXIST
+#include <filesystem>
 
 #include "utils.h"
 // int verbose;
@@ -38,9 +30,6 @@
 #define LOCOUT   \
     if (verbose) \
     std::cout
-#define LOCERR   \
-    if (verbose) \
-    std::cerr
 
 String_Split::String_Split(int v) : verbose(v)
 {
@@ -215,316 +204,59 @@ void splt_slow(const std::string &str, std::vector<std::string> &v, const char d
     } while (endLine != std::string::npos);
 }
 
+/* name is <prefix><rank>[.out][.gz], prefix is <trace files><extension>. : copies and backups beside the trace are not taken for it */
+static PEAT_Bool parse_rank_file_name(const std::string &name, const std::string &prefix, PEAT_Rank &rank)
+{
+    if (name.compare(0, prefix.size(), prefix) != 0)
+        return false;
+    const std::size_t rank_end = std::min(name.find_first_not_of("0123456789", prefix.size()), name.size());
+    if (rank_end == prefix.size())
+        return false;
+    const std::string rest = name.substr(rank_end);
+    if (!rest.empty() && rest != ".gz" && rest != ".out" && rest != ".out.gz")
+        return false;
+    extract(rank, name.substr(prefix.size(), rank_end - prefix.size()).c_str());
+    return true;
+}
+
 std::map<PEAT_Rank, std::string> get_file_names(const std::string &dir, const std::string &beginName, const std::string &fileExtension, PEAT_Bool throw_exeptions)
 {
-#if !defined(_WIN32) || defined(__MINGW32__)
-    DIR *curDir = 0;
-    struct dirent *cur_file = 0;
-    char pathBuf[PATH_MAX + 1];
-    std::map<PEAT_Rank, std::string> fileset;
-
-    curDir = opendir(dir.c_str());
-    if (!curDir) {
-        std::ostringstream tmp;
-        tmp << "Error getting directory info in " << dir << "\n";
-        throw std::runtime_error(tmp.str());
-    }
-    while ((cur_file = readdir(curDir))) {
-        if (strlen(cur_file->d_name) > beginName.size()) {
-            if (!strncmp(cur_file->d_name, beginName.c_str(), beginName.size())) {
-                const std::string curFile = cur_file->d_name;
-                std::size_t foundExt = curFile.find(fileExtension);
-                if (std::string::npos != foundExt) {
-                    std::string::size_type foundPos = 0;
-                    while (!isdigit(curFile[foundPos])) {
-                        foundPos = curFile.find_first_of(".", foundPos);
-                        if (foundPos == std::string::npos) {
-                            break;
-                        }
-                        ++foundPos;
-                    }
-                    if (foundPos == std::string::npos) {
-                        continue;
-                    }
-                    // curFile = curFile.substr(0, foundPos); //cut last ".00"
-                    // foundPos = curFile.find_last_of(".");
-                    // string curfile_name = curFile.substr(0, foundPos); //cut last ".12"
-                    // string curFileRank = curFile.substr(foundPos + 1); //get last "12" as rank number
-                    int rank = 0;
-                    extract(rank, &curFile[foundPos]); // convert rank into numeric
-
-                    // cout << "DEBUG123 "<< cur_file->d_name << "_" << rank << endl;
-#if defined(__MINGW32__)
-                    char *resultPath = _fullpath(pathBuf, (dir + DIR_DELIMITER + curFile).c_str(), PATH_MAX);
-#else
-                    char *resultPath = realpath((dir + DIR_DELIMITER + curFile).c_str(), pathBuf);
-#endif
-                    if (!resultPath) {
-                        std::ostringstream tmp;
-                        tmp << "Can't convert file '" << curFile << "' to canonical path in ' " << dir << "\n";
-                        throw std::runtime_error(tmp.str());
-                    }
-                    fileset[rank] = resultPath;
-                }
-            }
-        }
-    }
-    if (fileset.empty() && throw_exeptions) {
-        closedir(curDir);
-        char ctmp[1024];
-        size_t stmp = 1024;
-        std::ostringstream tmp;
-        tmp << "No files found given by template (\"" << beginName << "\") in " << getcwd(ctmp, stmp) << "\n";
-        throw std::runtime_error(tmp.str());
-    }
-    closedir(curDir);
-    return fileset;
-#else
-    WIN32_FIND_DATA FindData;
-    HANDLE hfnd = INVALID_HANDLE_VALUE;
-    std::map<PEAT_Rank, std::string> fileset;
-    char fullname[MAX_PATH];
-
-    sprintf_s(fullname, "%s\\%s.*", dir.c_str(), beginName.c_str());
-    hfnd = FindFirstFile((LPCSTR)fullname, &FindData);
-    if (hfnd == INVALID_HANDLE_VALUE) {
-        std::ostringstream tmp;
-        tmp << "Error getting directory info in " << dir << ". Error code " << GetLastError() << std::endl;
-        throw std::runtime_error(tmp.str());
-    }
-    do {
-        if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            continue; /* skip directories */
-        size_t len1 = strlen((const char *)FindData.cFileName);
-        size_t len2 = beginName.length();
-        if (len1 >= len2) {
-            if (!strncmp((const char *)FindData.cFileName, beginName.c_str(), beginName.length())) {
-                std::string curFile = (const char *)FindData.cFileName;
-                // std::string::size_type foundPos = curFile.find_last_of(".");
-
-                size_t foundExt = curFile.find(fileExtension);
-                if (std::string::npos != foundExt) {
-                    std::string::size_type foundPos = 0;
-                    while (!isdigit(curFile[foundPos])) {
-                        foundPos = curFile.find_first_of(".", foundPos);
-                        if (foundPos == std::string::npos) {
-                            break;
-                        }
-                        ++foundPos;
-                    }
-                    if (foundPos == std::string::npos) {
-                        if (fileExtension.length() == 0) {
-                            std::string file = (char *)FindData.cFileName;
-                            std::string full_path = dir + DIR_DELIMITER + file;
-                            fileset[0] = full_path.c_str();
-                        } else {
-                            continue;
-                        }
-                    } else {
-                        char *endptr;
-                        int rank = 0;
-                        extract(rank, &curFile[foundPos], &endptr); // convert rank into numeric
-                        std::string file = (char *)FindData.cFileName;
-                        std::string full_path = dir + DIR_DELIMITER + file;
-                        fileset[rank] = full_path.c_str();
-                    }
-                }
-            }
-        }
-    } while (FindNextFile(hfnd, &FindData) != 0);
-    FindClose(hfnd);
-
-    if (fileset.empty() && throw_exeptions) {
-        std::ostringstream tmp;
-        tmp << "No files found given by template (\"" << beginName << "\") in " << dir << std::endl;
-        throw std::runtime_error(tmp.str());
-    }
-    return fileset;
-#endif
+    return get_file_names(dir, beginName, fileExtension, std::set<PEAT_Rank>(), throw_exeptions);
 }
 
+/* the files of the ranks of rank_set, of all ranks if it is empty */
 std::map<PEAT_Rank, std::string> get_file_names(const std::string &dir, const std::string &beginName, const std::string &fileExtension, const std::set<PEAT_Rank> &rank_set, PEAT_Bool throw_exeptions)
 {
-    if (rank_set.empty())
-        return get_file_names(dir, beginName, fileExtension, throw_exeptions);
-#if !defined(_WIN32) || defined(__MINGW32__)
-    DIR *curDir = 0;
-    struct dirent *cur_file = 0;
-    char pathBuf[PATH_MAX + 1];
-    std::map<PEAT_Rank, std::string> fileset;
-
-    curDir = opendir(dir.c_str());
-    if (!curDir) {
+    const std::string prefix = beginName + fileExtension + ".";
+    std::map<PEAT_Rank, std::string> names;
+    const auto add_name = [&](const std::string &name) {
+        PEAT_Rank rank = 0;
+        if (!parse_rank_file_name(name, prefix, rank) || (!rank_set.empty() && !rank_set.count(rank)))
+            return;
+        const auto known = names.emplace(rank, name);
+        if (!known.second && name < known.first->second) // the trace itself goes before the .out made of it
+            known.first->second = name;
+    };
+    for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(dir))
+        add_name(entry.path().filename().string());
+    if (names.empty() && throw_exeptions) {
         std::ostringstream tmp;
-        tmp << "Error getting directory info in " << dir << "\n";
+        tmp << "No files " << prefix << "<rank>[.gz] found in " << dir << "\n";
         throw std::runtime_error(tmp.str());
     }
-    while ((cur_file = readdir(curDir))) {
-        if (strlen(cur_file->d_name) > beginName.size()) {
-            if (!strncmp(cur_file->d_name, beginName.c_str(), beginName.size())) {
-                const std::string curFile = cur_file->d_name;
-                std::size_t foundExt = curFile.find(fileExtension);
-                if (std::string::npos != foundExt) {
-                    std::string::size_type foundPos = 0;
-                    while (!isdigit(curFile[foundPos])) {
-                        foundPos = curFile.find_first_of(".", foundPos);
-                        if (foundPos == std::string::npos) {
-                            break;
-                        }
-                        ++foundPos;
-                    }
-                    if (foundPos == std::string::npos) {
-                        continue;
-                    }
-                    // curFile = curFile.substr(0, foundPos); //cut last ".00"
-                    // foundPos = curFile.find_last_of(".");
-                    // string curfile_name = curFile.substr(0, foundPos); //cut last ".12"
-                    // string curFileRank = curFile.substr(foundPos + 1); //get last "12" as rank number
-                    int rank = 0;
-                    extract(rank, &curFile[foundPos]); // convert rank into numeric
-
-                    // cout << "DEBUG123 "<< cur_file->d_name << "_" << rank << endl;
-#if defined(__MINGW32__)
-                    char *resultPath = _fullpath(pathBuf, (dir + DIR_DELIMITER + curFile).c_str(), PATH_MAX);
-#else
-                    char *resultPath = realpath((dir + DIR_DELIMITER + curFile).c_str(), pathBuf);
-#endif
-                    if (!resultPath) {
-                        std::ostringstream tmp;
-                        tmp << "Can't convert file '" << curFile << "' to canonical path in ' " << dir << "\n";
-                        throw std::runtime_error(tmp.str());
-                    }
-                    if (rank_set.count(rank))
-                        fileset[rank] = resultPath;
-                }
-            }
-        }
-    }
-    if (fileset.empty() && throw_exeptions) {
-        closedir(curDir);
-        char ctmp[1024];
-        size_t stmp = 1024;
-        std::ostringstream tmp;
-        tmp << "No files found given by template (\"" << beginName << "\") in " << getcwd(ctmp, stmp) << "\n";
-        throw std::runtime_error(tmp.str());
-    }
-    closedir(curDir);
-    return fileset;
-#else
-    WIN32_FIND_DATA FindData;
-    HANDLE hfnd = INVALID_HANDLE_VALUE;
-    std::map<PEAT_Rank, std::string> fileset;
-    char fullname[MAX_PATH];
-
-    sprintf_s(fullname, "%s\\%s.*", dir.c_str(), beginName.c_str());
-    hfnd = FindFirstFile((LPCSTR)fullname, &FindData);
-    if (hfnd == INVALID_HANDLE_VALUE) {
-        std::ostringstream tmp;
-        tmp << "Error getting directory info in " << dir << ". Error code " << GetLastError() << std::endl;
-        throw std::runtime_error(tmp.str());
-    }
-    do {
-        if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            continue; /* skip directories */
-        size_t len1 = strlen((const char *)FindData.cFileName);
-        size_t len2 = beginName.length();
-        if (len1 >= len2) {
-            if (!strncmp((const char *)FindData.cFileName, beginName.c_str(), beginName.length())) {
-                std::string curFile = (const char *)FindData.cFileName;
-                // std::string::size_type foundPos = curFile.find_last_of(".");
-
-                size_t foundExt = curFile.find(fileExtension);
-                if (std::string::npos != foundExt) {
-                    std::string::size_type foundPos = 0;
-                    while (!isdigit(curFile[foundPos])) {
-                        foundPos = curFile.find_first_of(".", foundPos);
-                        if (foundPos == std::string::npos) {
-                            break;
-                        }
-                        ++foundPos;
-                    }
-                    if (foundPos == std::string::npos) {
-                        if (fileExtension.length() == 0) {
-                            std::string file = (char *)FindData.cFileName;
-                            std::string full_path = dir + DIR_DELIMITER + file;
-                            fileset[0] = full_path.c_str();
-                        } else {
-                            continue;
-                        }
-                    } else {
-                        char *endptr;
-                        int rank = 0;
-                        extract(rank, &curFile[foundPos], &endptr); // convert rank into numeric
-                        std::string file = (char *)FindData.cFileName;
-                        std::string full_path = dir + DIR_DELIMITER + file;
-                        if (rank_set.count(rank))
-                            fileset[rank] = full_path.c_str();
-                    }
-                }
-            }
-        }
-    } while (FindNextFile(hfnd, &FindData) != 0);
-    FindClose(hfnd);
-
-    if (fileset.empty() && throw_exeptions) {
-        std::ostringstream tmp;
-        tmp << "No files found given by template (\"" << beginName << "\") in " << dir << std::endl;
-        throw std::runtime_error(tmp.str());
-    }
-    return fileset;
-#endif
+    for (std::map<PEAT_Rank, std::string>::iterator it = names.begin(); it != names.end(); ++it)
+        it->second = std::filesystem::canonical(std::filesystem::path(dir) / it->second).string();
+    return names;
 }
 
-PEAT_Bool just_drive(std::string &dir)
+void peat_mkdir(const std::string &path)
 {
-#if !defined(_WIN32) || defined(__MINGW32__)
-    (void)dir; // used on Windows only
-    return false;
-#else
-    size_t len = dir.length();
-    size_t pos = dir.find_last_of(':');
-    if (pos == len - 1)
-        return true;
-    return false;
-#endif
+    std::error_code error;
+    std::filesystem::create_directories(path, error);
+    if (error)
+        std::cerr << "Can't create the directory " << path << ": " << error.message() << std::endl;
 }
-PEAT_Bool peat_mkdir(std::string fullPath, int verbose)
-{
-    size_t pre = 0, pos = 0;
-    std::string dir;
-    int result = 0;
-    LOCOUT << " Request of Creating  " << fullPath << '\n';
 
-    if (*fullPath.rbegin() != DIR_DELIMITER) {
-        fullPath += DIR_DELIMITER;
-    }
-    while ((pos = fullPath.find_first_of(DIR_DELIMITER, pre)) != std::string::npos) {
-        dir = fullPath.substr(0, pos);
-        ++pos;
-        pre = pos;
-        if (dir.empty() || just_drive(dir)) {
-            continue; // if leading '/' first time is 0 length
-        }
-        LOCOUT << " Creating  " << dir << '\n';
-#if !defined(_WIN32)
-        result = mkdir(dir.c_str(), 0777);
-#elif defined(__MINGW32__)
-        result = mkdir(dir.c_str());
-#else
-        result = _mkdir(dir.c_str());
-#endif
-        if (EEXIST == errno) {
-            LOCOUT << dir << " exists " << result << " errno " << errno << '\n';
-            result = 0;
-        } else {
-            LOCERR << dir << " result " << result << " errno " << errno << strerror(errno) << '\n';
-        }
-        if (result) {
-            return result;
-        }
-    }
-    return result;
-}
 #include <time.h>
 double Wtime(void)
 {
@@ -540,69 +272,8 @@ char *peat_strupr(char *str)
     return str;
 }
 
-#if defined(_WIN32) && !defined(__MINGW32__)
-#include <Shlwapi.h>
-#pragma comment(lib, "Shlwapi.lib")
-#else
-#include <sstream>
-#include <vector>
-#endif
-
+/* the path from the directory from to the directory to, to itself if there is none (another drive of Windows) */
 std::string peat_get_relative_path(const std::string &from, const std::string &to)
 {
-#if defined(_WIN32) && !defined(__MINGW32__)
-    char result[MAX_PATH];
-    DWORD from_attr = PathIsDirectoryA(from.c_str()) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
-    DWORD to_attr = PathIsDirectoryA(to.c_str()) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
-    if (!PathRelativePathToA(result, from.c_str(), from_attr, to.c_str(), to_attr)) {
-        return to;
-    }
-    return std::string(result);
-#else
-    std::vector<std::string> from_parts;
-    std::vector<std::string> to_parts;
-    {
-        std::stringstream ss(from);
-        std::string item;
-        while (std::getline(ss, item, '/')) {
-            if (!item.empty()) {
-                from_parts.push_back(item);
-            }
-        }
-    }
-    {
-        std::stringstream ss(to);
-        std::string item;
-        while (std::getline(ss, item, '/')) {
-            if (!item.empty()) {
-                to_parts.push_back(item);
-            }
-        }
-    }
-
-    size_t common = 0;
-    size_t max_common = std::min(from_parts.size(), to_parts.size());
-    while (common < max_common && from_parts[common] == to_parts[common]) {
-        ++common;
-    }
-
-    // from/to are both directories, so every part beyond the common prefix needs a "../"
-    size_t up_steps = from_parts.size() > common ? from_parts.size() - common : 0;
-    std::vector<std::string> result_parts(up_steps, "..");
-    result_parts.insert(result_parts.end(), to_parts.begin() + common, to_parts.end());
-
-    std::string result;
-    for (size_t i = 0; i < result_parts.size(); ++i) {
-        if (i != 0) {
-            result += "/";
-        }
-        result += result_parts[i];
-    }
-    // printf("Calculating related path bitween %s and %s. Result is %s \n",from.c_str(),to.c_str(),result.c_str());
-
-    if (result.empty()) {
-        result = ".";
-    }
-    return result;
-#endif
+    return std::filesystem::proximate(to, from).string();
 }

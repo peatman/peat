@@ -431,6 +431,8 @@ PEAT_Bool PET_Event::get_split_key(PEAT_Transports &t, PEAT_Rank &num_ranks, PEA
     switch (get_event_type()) {
     case PET_EVENT_TYPE_TOR:
     case PET_EVENT_TYPE_TAR:
+        if (static_cast<PET_ToR_Event *>(this)->moves_nothing())
+            return false; // MPI_PROC_NULL: nothing is transferred
         t = static_cast<PET_ToR_Event *>(this)->get_pre_transport()->t_id;
         return true;
     case PET_EVENT_TYPE_COLLECTIVE:
@@ -1429,6 +1431,8 @@ PEAT_Bool PET_Event::put_transport_event_stat()
     PEAT_Clock pe_entry = o_time.pe.in;
     PEAT_Clock pe_exit = o_time.pe.out;
     PEAT_Num inter;
+    if ((event_type == PET_EVENT_TYPE_TOR || event_type == PET_EVENT_TYPE_TAR) && static_cast<PET_ToR_Event *>(this)->moves_nothing())
+        return false; // MPI_PROC_NULL: no transport was used
     switch (event_type) {
     case PET_EVENT_TYPE_TOR: {
         PET_ToR_Event *tor_event = static_cast<PET_ToR_Event *>(this);
@@ -1443,7 +1447,7 @@ PEAT_Bool PET_Event::put_transport_event_stat()
     } break;
     case PET_EVENT_TYPE_TAR: {
         PET_TaR_Event *tar_event = static_cast<PET_TaR_Event *>(this);
-        PEAT_Node peer_node = tar_event->get_core()->get_ptp()->get_tgt_node(tar_event->get_src());
+        PEAT_Node peer_node = tar_event->get_core()->get_ptp()->get_tgt_node(tar_event->check_rx() ? tar_event->get_src() : tar_event->get_dest());
         if (node != peer_node) {
             // internode statistic
             inter = 1;

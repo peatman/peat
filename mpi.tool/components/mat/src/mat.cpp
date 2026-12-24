@@ -743,10 +743,9 @@ void Mat::process()
                     MAT_Collective_Record record = cIt->first;
                     MAT_Collective_Clocks clocks = cIt->second;
                     printf("%15s %10llx %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
-                    std::map<PEAT_Rank, PEAT_Rank> coll_ranks = comm_store->get_ranks_map_from_comm(record.comm);
-                    for (std::map<PEAT_Rank, PEAT_Rank>::iterator rIt = coll_ranks.begin(); rIt != coll_ranks.end(); ++rIt) {
+                    for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
                         PEAT_Rank o_rank = rIt->first;
-                        MAT_Collective_Clock clock = clocks.clocks.at(o_rank);
+                        MAT_Collective_Clock clock = rIt->second;
                         char imb_buf[32];
                         snprintf(imb_buf, sizeof(imb_buf), "%lld(%3.2lf)", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
                         printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
@@ -791,10 +790,9 @@ void Mat::process()
             MAT_Collective_Record record = cIt->first;
             MAT_Collective_Clocks clocks = cIt->second;
             printf("%15s %10llx %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
-            std::map<PEAT_Rank, PEAT_Rank> coll_ranks = comm_store->get_ranks_map_from_comm(record.comm);
-            for (std::map<PEAT_Rank, PEAT_Rank>::iterator rIt = coll_ranks.begin(); rIt != coll_ranks.end(); ++rIt) {
+            for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
                 PEAT_Rank o_rank = rIt->first;
-                MAT_Collective_Clock clock = clocks.clocks.at(o_rank);
+                MAT_Collective_Clock clock = rIt->second;
                 char imb_buf[32];
                 snprintf(imb_buf, sizeof(imb_buf), "%lld(%3.2lf)", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
                 printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",

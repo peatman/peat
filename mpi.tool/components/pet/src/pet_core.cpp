@@ -132,7 +132,9 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
         PCCOUT << "Trace CPU frequency is " << ptp->get_trace_cpu_freq(0) << "\n";
         PCCOUT << "Target CPU frequency is set to " << get_target_freq() << "\n";
         PCCOUT << "Eager/Rendevous thresholds are set to " << globals.smp_eager_threshold << "," << globals.nic_eager_threshold << "\n";
-        if (globals.target_ppn > 0) {
+        if (!globals.target_map_file.empty()) {
+            PCCOUT << "Target PPN is set by the map " << globals.target_map_file << "\n";
+        } else if (globals.target_ppn > 0) {
             PCCOUT << "Target PPN is set to " << globals.target_ppn << "\n";
         } else {
             PCCOUT << "Target PPN is set according to input trace\n";
@@ -216,7 +218,7 @@ PEAT_Bool PET_Core::new_coll(PET_Collective_Event *event, const std::vector<PET_
             collective.expected_ranks[(*members)[i].rank] = (PEAT_Rank)i;
         collective.members = members;
     } else {
-        collective.expected_ranks = com_store->get_ranks_map_from_comm(event->comm);
+        collective.expected_ranks = com_store->get_ranks_map_from_comm(event->comm, event->rank);
     }
     collective.size = collective.expected_ranks.size();
     // collective.events[event->rank] = event;
@@ -1438,6 +1440,16 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
                 head_line_str << "," << remainder;
             }
         }
+    } else if (Event_Set_Stat::tst_post == type && !globals.target_map_file.empty()) {
+        PEAT_Num previous = -1;
+        std::string delimeter_str;
+        for (const PEAT_Num ppn : ptp->get_tgt_nodes_PPN()) {
+            if (ppn != previous) {
+                head_line_str << delimeter_str << ppn;
+                delimeter_str = ",";
+            }
+            previous = ppn;
+        }
     } else {
         PEAT_Rank previous = -1;
         std::string delimeter_str;
@@ -1751,9 +1763,10 @@ PEAT_Ratio PET_Core::analyze(const std::string &output_file)
     write_event_profile(globals.input_path + DIR_DELIMITER + "0.event_stat.trc.txt", Event_Set_Stat::tst_trc);
     if (!no_estimation()) {
         write_event_profile(globals.input_path + DIR_DELIMITER + "0.event_stat.post.txt", Event_Set_Stat::tst_post);
-        write_transport_profile("0.transport_stat.trc.txt", Event_Set_Stat::tst_trc);
-        if (globals.gather_transport_stat)
+        if (globals.gather_transport_stat) { // else there is nothing to write, and the files may be those of an earlier run
+            write_transport_profile("0.transport_stat.trc.txt", Event_Set_Stat::tst_trc);
             write_function_split_profile("0.function_split_stat.trc.txt");
+        }
     }
     return tractor / estimated;
 }

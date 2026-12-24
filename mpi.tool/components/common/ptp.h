@@ -70,6 +70,7 @@ class PTP
     PEAT_Num get_numa_pp(PEAT_Node node, PEAT_Node numa_node);
 
     PEAT_Rank get_rank_num() { return static_cast<PEAT_Rank>(SMP_to_master_src.size()); }
+    std::vector<PEAT_Num> get_tgt_nodes_PPN() const; // ranks of every target node
     PEAT_Rank get_tgt_node_num() { return static_cast<PEAT_Rank>(master_to_node_tgt.size()); }
     PEAT_Rank get_src_node_num() { return static_cast<PEAT_Rank>(master_to_node_src.size()); }
     std::string get_host_name(PEAT_Rank rank) const;
@@ -144,11 +145,10 @@ class PTP
     void update_boundaries(const PEAT_Rank rank, const std::map<PEAT_Num, Times_Sync> &records, const PEAT_Num index);
     void consistency_check();
     void parse(const String_Split &line, PEAT_Rank rank); // temp
-    PEAT_Bool parse_node_map(File_Storage_GZ &input_map);
+    void read_target_map();
 
     std::map<std::string, std::string> trace_info; // PEAT_RT_Profile_Info
     std::map<PEAT_Rank, std::string> MPM_host_names;
-    std::map<std::string, PEAT_Node> map_host_names;
     std::map<PEAT_Rank, PEAT_FREQ> MPM_node_freq; // timer, by the master rank of the node
     std::map<PEAT_Rank, PEAT_FREQ> MPM_cpu_freq;  // processor, by the master rank of the node
     std::map<PEAT_Rank, std::string> PTPD_host_names; // used in consystency check only

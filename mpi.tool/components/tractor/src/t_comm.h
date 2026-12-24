@@ -53,6 +53,14 @@ extern "C" {
 #define T_MPI_INTRA_COMM 0
 #define T_MPI_INTER_COMM 1
 
+#define T_RANK_OUTSIDE -1 /* in the rank lists of a communicator: a process that is not in MPI_COMM_WORLD */
+
+/* a peer outside MPI_COMM_WORLD has no records in the trace: to the tools it is no peer at all */
+static inline int known_peer(int world_rank)
+{
+    return world_rank == T_RANK_OUTSIDE ? MPI_PROC_NULL : world_rank;
+}
+
 static bool compare_ranks(const std::vector<int>& comm1_ranks, const std::vector<int>& comm2_ranks) {
     if (comm1_ranks.size() != comm2_ranks.size()) {
         debug_printf("(local) sizes mismatch %lu != %lu.\n", comm1_ranks.size(), comm2_ranks.size());

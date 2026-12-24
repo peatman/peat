@@ -98,6 +98,14 @@ PEAT_Bool PET_ToR_Event::is_short(PEAT_Transports t) const
     return r;
 }
 
+PEAT_Bool PET_ToR_Event::is_null_peer(const PEAT_Rank &r) const
+{
+    PEAT_Rank peer;
+#pragma omp atomic read
+    peer = r; // the completion of a MPI_ANY_SOURCE receive sets it
+    return peer == static_cast<PEAT_Rank>(get_core()->get_comm()->get_MPI_PROC_NULL());
+}
+
 PEAT_Bool PET_ToR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
 {
     PET_Local_Event::read_event(r_rank, mpi_string, trace_string, host, hdr);
@@ -109,6 +117,16 @@ PEAT_Bool PET_ToR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
     extract(t_bytes, mpi_string.at(hdr.payload + 6));
     if ((func_id == MPI_PSEND_INIT_ID || func_id == MPI_PRECV_INIT_ID) && mpi_string.size() > static_cast<size_t>(hdr.payload + 7))
         extract(partitions, mpi_string.at(hdr.payload + 7));
+    if (global_func_id.check_property(func_id, PEAT_PROP_MESSAGE) && PET_Local_Event::check_rx()) {
+        // MPI_(I)mrecv names a message only, its record has 0 for the source and the tag: the sender is known from mat
+        const PET_Bind_Key *send_key = get_core()->get_bind_store().find_recv_peer(bind_key());
+        if (send_key)
+            peer_rank = send_key->rank;
+        if (is_non_block())
+            tag = -1; // its completion tells
+    }
+    if (moves_nothing())
+        set_treat_as_local(); // before the copy: what the persistent request starts is local too
     if (global_func_id.check_property(func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
         get_core()->add_persistent_request(rank, request, new PET_ToR_Event(*this));
     }
@@ -580,6 +598,8 @@ PEAT_Clock PET_ToR_Event::get_message_finish(PEAT_DIRECTION direction) const
 
 PEAT_Clock PET_ToR_Event::get_ack_finish(PEAT_DIRECTION direction) const
 {
+    if (moves_nothing())
+        return e_time.mpi.out;
     if (check_tx()) {
         if (get_up_status(direction)) {
             if (p_ack.finish > 0) {
@@ -774,14 +794,14 @@ PEAT_Transports PET_ToR_Event::get_msg_transport_id() const
         }
         return PEAT_TRANSPORT_MAX; // No actual receive occured yet.
     }
-    if (!is_persistent_init()) {
+    if (!is_persistent_init() && !moves_nothing()) {
         pet_throw_error(pet_core, this, NULL, "No assigned transport (Invalid function:Neither TX nor RX).\n");
     }
     return PEAT_TRANSPORT_MAX;
 }
 PEAT_Trasport_Environment *PET_ToR_Event::get_pre_transport()
 {
-    fake_evt.dst = peer_rank;
+    fake_evt.dst = check_tx() ? peer_rank : get_rx_peer_rank(); // a sendrecv may send to MPI_PROC_NULL
     fake_evt.src = rank;
     fake_evt.type = TE_Event_None;
     fake_evt.size = t_bytes;

@@ -227,8 +227,8 @@ struct tractor : t_base_event {
     int fp_index(int tid, int level) const { return tid * t_max_nesting_levels + level; }
 
     void init(void);
-    int parse_boundaries(char *boundaries);
-    int parse_levels(char *levels);
+    int parse_boundaries(const char *boundaries);
+    int parse_levels(const char *levels);
     void update_extras_pointers(int tid, int level, long long *max_ext_count, msl_extra_info **cur_exts_array);
 
     void finalize(void);
@@ -237,7 +237,7 @@ struct tractor : t_base_event {
     void begin(void);
     void end(void);
     void pc_change_state(int ctl);
-    void parse_pc_levels(char *levels);
+    void parse_pc_levels(const char *levels);
     void ptpd_init(void);
     void ptpd_finalize(void);
     void post_mpi_init(void);

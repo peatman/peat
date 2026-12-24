@@ -20,19 +20,11 @@
 #include "file_io.h"
 #include "utils.h"
 #include <cstdio>
-#include <set>
 
-void PET_Bind_Store::parse_rank_file(const Global_Parameters &globals, PEAT_Rank rank, int id_columns, int verbose)
+void PET_Bind_Store::parse_rank_file(const std::string &file_name, PEAT_Rank rank, int id_columns, int verbose)
 {
     std::map<PEAT_Rank, std::string> one_file;
-    {
-        std::set<PEAT_Rank> just_this_rank;
-        just_this_rank.insert(rank);
-        std::map<PEAT_Rank, std::string> found = get_file_names(globals.input_path, globals.trace_files, globals.bind_files, just_this_rank, false);
-        if (found.count(rank) == 0)
-            return; // no bind file for this rank: mat hasn't run (yet), or this rank isn't part of the trace
-        one_file[rank] = found.at(rank);
-    }
+    one_file[rank] = file_name;
     File_Storage_GZ bind_file(one_file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, verbose);
     String_Split line;
     while (bind_file.read_lines(line, rank, ':')) {
@@ -106,22 +98,30 @@ void PET_Bind_Store::parse_rank_file(const Global_Parameters &globals, PEAT_Rank
 
 void PET_Bind_Store::load(const Global_Parameters &globals, const Address_File_Storage &user_region_file, const std::vector<PEAT_Rank> &ranks, int verbose)
 {
+    const std::map<PEAT_Rank, std::string> files = get_file_names(globals.input_path, globals.trace_files, globals.bind_files, false);
+    std::vector<PEAT_Rank> missing;
     for (size_t i = 0; i < ranks.size(); i++) {
-        try {
-            parse_rank_file(globals, ranks[i], user_region_file.get_id_columns(ranks[i]), verbose);
-            loaded = true; // at least one rank's bind file was found and parsed
-        } catch (const std::exception &e) {
-            parse_errors++;
-            if (verbose)
-                fprintf(stderr, "PET_Bind_Store: failed to read bind file for rank %d: %s\n", ranks[i], e.what());
+        const std::map<PEAT_Rank, std::string>::const_iterator file = files.find(ranks[i]);
+        if (file == files.end()) {
+            missing.push_back(ranks[i]);
+            continue;
         }
+        try {
+            parse_rank_file(file->second, ranks[i], user_region_file.get_id_columns(ranks[i]), verbose);
+        } catch (const std::exception &e) {
+            peat_throw_error(("Can't read the bind file " + file->second + ": " + e.what() + "\nRun mat on the trace again.\n").c_str());
+        }
+    }
+    if (!missing.empty() && 0 == globals.comm_rank) {
+        fprintf(stderr, "WARNING: no bind files %s%s.<rank> in %s for %zu of %zu ranks, the first is %d. Has mat been run on this trace? Without them the calls of these ranks are not matched.\n",
+                globals.trace_files.c_str(), globals.bind_files.c_str(), globals.input_path.c_str(), missing.size(), ranks.size(), missing.front());
     }
 }
 
 void PET_Bind_Store::print_stats(FILE *fp) const
 {
-    fprintf(fp, "Bind store: loaded=%d peers=%lld completions=%lld initiations=%lld collectives=%lld parse_errors=%lld\n",
-            (int)loaded, (long long)peer_count, (long long)completion_count, (long long)initiation_count, (long long)collective_count, (long long)parse_errors);
+    fprintf(fp, "Bind store: peers=%lld completions=%lld initiations=%lld collectives=%lld\n",
+            (long long)peer_count, (long long)completion_count, (long long)initiation_count, (long long)collective_count);
 }
 
 const PET_Bind_Key *PET_Bind_Store::find_send_peer(const PET_Bind_Key &key) const

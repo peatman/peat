@@ -519,7 +519,7 @@ struct Global_Parameters {
     std::string transport_files;
     std::string ptpd_ext;
     std::string app_ext;
-    std::string map_file;
+    std::string target_map_file; // the placement of the ranks on the target nodes
     std::string functions_split_file;
     std::string input_path;
     std::string output_path;

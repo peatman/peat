@@ -103,6 +103,10 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
                 }
                 break;
             }
+            if (0 == strcasecmp(long_options[option_index].name, "target-map")) {
+                glob_param.target_map_file = optarg;
+                break;
+            }
             if (0 == strcasecmp(long_options[option_index].name, "pcontrol")) {
                 glob_param.pcontrol_mode = 1;
                 if (optarg) {
@@ -353,6 +357,7 @@ int main(int argc, char **argv)
         {"eager-thresholds", required_argument, 0, 'e'},
         {"target-cpu-freq", required_argument, 0, 0},
         {"target-ppn", required_argument, 0, 0},
+        {"target-map", required_argument, 0, 0},
         {"read-ahead-ratio", required_argument, 0, 0},
         {"onetime-pass-per-rank", required_argument, 0, 0},
         {"garbage-limit", required_argument, 0, 0},
@@ -374,6 +379,15 @@ int main(int argc, char **argv)
                   << "Rerun with --target-ppn <PPN>:<NUMA PPN>, e.g. --target-ppn " << glob_param.target_ppn << ":" << glob_param.target_ppn << ".\n";
         return 1;
     }
+    if (!glob_param.target_map_file.empty()) {
+        if (glob_param.no_estimation) { // the ranks stay on the traced nodes
+            std::cerr << "--no-estimation is specified together with --target-map. The target map is ignored\n";
+            glob_param.target_map_file.clear();
+        } else if (glob_param.target_ppn > 0) {
+            std::cerr << "Error: --target-map and --target-ppn both place the ranks; give one of them.\n";
+            return 1;
+        }
+    }
     if (func_id_print) {
         if (0 == glob_param.comm_rank) {
             // func_id *func_id = new func_id(glob_param.verbose);
@@ -394,7 +408,7 @@ int main(int argc, char **argv)
         if (chunk < 1) {
             chunk = 1;
         }
-        peat_mkdir(glob_param.output_path, glob_param.verbose);
+        peat_mkdir(glob_param.output_path);
         const PEAT_Rank model_rank_start = chunk * glob_param.comm_rank;
         const PEAT_Rank model_rank_end = (glob_param.comm_size - 1 == glob_param.comm_rank) ? mpi_info_files_num : chunk * glob_param.comm_rank + chunk;
 

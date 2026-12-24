@@ -222,7 +222,7 @@ void Communicators::process_def_comm(const String_Split &line)
     extract(CMPI_REQUEST_NULL, line.at(9), 16);
 }
 
-std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT_MPI_Comm comm) const
+std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const
 {
     std::map<PEAT_Rank, PEAT_Rank> resultRanks;
     if (0 == comm) {
@@ -232,7 +232,7 @@ std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT
         return resultRanks;
     }
     if (1 == comm) { // MPI_COMM_SELF
-        resultRanks[0] = 0;
+        resultRanks[rank] = 0;
         return resultRanks;
     }
     if (2 == comm) { // MPI_COMM_WORLD
@@ -253,7 +253,7 @@ std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT
     return resultRanks;
 }
 
-std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm comm) const
+std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const
 {
     std::set<PEAT_Rank> resultRanks;
     if (0 == comm) {
@@ -263,7 +263,7 @@ std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm c
         return resultRanks;
     }
     if (1 == comm) { // MPI_COMM_SELF
-        resultRanks.insert(0);
+        resultRanks.insert(rank);
         return resultRanks;
     }
     if (2 == comm) { // MPI_COMM_WORLD

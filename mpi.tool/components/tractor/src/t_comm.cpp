@@ -23,6 +23,9 @@
 
 #include <mpi.h>
 #include <stdlib.h>
+#include <algorithm>
+#include <atomic>
+#include <sstream>
 
 #include "t_comm.h"
 #include "tractor.h"
@@ -311,17 +314,35 @@ bool t_local_comms::find_by_idx(const int idx, int is_internal, std::list<t_comm
     return false;
 }
 
-/* A member that doesn't translate to MPI_COMM_WORLD makes the binding in MPI_Finalize fail (find_local_comm);
-   report it where it is recorded instead. */
-static void warn_undefined_members(const MPI_Comm comm, const PEAT_Rank *world_ranks, const PEAT_Rank size)
+/* MPI_COMM_WORLD ranks of the members of a group, T_RANK_OUTSIDE for a process of another MPI_COMM_WORLD (MPI_Comm_spawn,
+   MPI_Comm_connect/accept). The group may be larger than MPI_COMM_WORLD. */
+static std::vector<int> get_world_ranks(const MPI_Group group, const int size, const MPI_Group world_group)
 {
-    for (PEAT_Rank q = 0; q < size; q++) {
-        if (MPI_UNDEFINED == world_ranks[q]) {
-            std::cerr << "tractor: communicator " << std::hex << comm << std::dec << " at rank " << t_mpi_rank << ": member " << q
-                      << " is not in MPI_COMM_WORLD (MPI_UNDEFINED); communicator binding will fail\n";
-            return;
-        }
-    }
+    std::vector<int> ranks(size), world_ranks(size, T_RANK_OUTSIDE);
+    for (int i = 0; i < size; ++i)
+        ranks[i] = i;
+    PMPI_Group_translate_ranks(group, size, ranks.data(), world_group, world_ranks.data());
+    std::replace(world_ranks.begin(), world_ranks.end(), (int)MPI_UNDEFINED, T_RANK_OUTSIDE);
+    return world_ranks;
+}
+
+/* Said once by a process, and only by the lowest known member of the communicator: not by every rank of a large job */
+static void warn_outside_members(const t_comm &comm)
+{
+    static std::atomic<bool> warned(false);
+    if (t_mpi_comm_world == MPI_COMM_NULL)
+        return; // inside MPI_Init, or a process started by MPI_Comm_spawn: it is not traced
+    std::vector<int> ranks(comm.l_comm2world_ranks);
+    ranks.insert(ranks.end(), comm.r_comm2world_ranks.begin(), comm.r_comm2world_ranks.end());
+    std::sort(ranks.begin(), ranks.end()); // T_RANK_OUTSIDE is below any rank
+    const std::vector<int>::const_iterator known = std::upper_bound(ranks.begin(), ranks.end(), T_RANK_OUTSIDE);
+    if (known == ranks.begin() || known == ranks.end() || *known != t_mpi_rank || warned.exchange(true))
+        return;
+    std::ostringstream text; // written at once: other processes write to the same terminal
+    text << "tractor: " << known - ranks.begin() << " of " << ranks.size() << " members of communicator " << std::hex << comm.comm << std::dec
+              << " (rank " << t_mpi_rank << ") are not in MPI_COMM_WORLD: recorded as rank " << T_RANK_OUTSIDE
+              << ", messages to and from them have no peer in the trace\n";
+    std::cerr << text.str();
 }
 
 void t_local_comms::comm_begin(const MPI_Comm newcomm, const MPI_Comm group_comm, const PEAT_Clock begin, int is_internal)
@@ -356,11 +377,8 @@ void t_local_comms::intra_comm_begin(const MPI_Comm newcomm, const MPI_Comm grou
         MPI_Group newcomm_group;
         PMPI_Comm_size(group_comm, &newcomm_size);
         PMPI_Comm_group(group_comm, &newcomm_group);
-        PEAT_Rank newcomm_ranks[comm_world_size];
-        PMPI_Group_translate_ranks(newcomm_group, newcomm_size, comm_world_ranks, comm_world_group, newcomm_ranks);
-        warn_undefined_members(newcomm, newcomm_ranks, newcomm_size);
-        comm_elem.l_comm2world_ranks.resize(newcomm_size, -1);
-        memcpy(comm_elem.l_comm2world_ranks.data(), newcomm_ranks, newcomm_size * sizeof(PEAT_Rank));
+        comm_elem.l_comm2world_ranks = get_world_ranks(newcomm_group, newcomm_size, comm_world_group);
+        warn_outside_members(comm_elem);
         newcomm_lock.lock();
         if (is_internal) {
             mpi_internal_comm_store[newcomm].push_back(comm_elem);
@@ -394,16 +412,9 @@ void t_local_comms::inter_comm_begin(const MPI_Comm newcomm, const MPI_Comm grou
         PMPI_Comm_group(group_comm, &newcomm_l_group);
         PMPI_Comm_remote_size(group_comm, &newcomm_r_size);
         PMPI_Comm_remote_group(group_comm, &newcomm_r_group);
-        PEAT_Rank newcomm_l_ranks[comm_world_size];
-        PEAT_Rank newcomm_r_ranks[comm_world_size];
-        PMPI_Group_translate_ranks(newcomm_l_group, newcomm_l_size, comm_world_ranks, comm_world_group, newcomm_l_ranks);
-        PMPI_Group_translate_ranks(newcomm_r_group, newcomm_r_size, comm_world_ranks, comm_world_group, newcomm_r_ranks);
-        warn_undefined_members(newcomm, newcomm_l_ranks, newcomm_l_size);
-        warn_undefined_members(newcomm, newcomm_r_ranks, newcomm_r_size);
-        comm_elem.l_comm2world_ranks.resize(newcomm_l_size, -1);
-        comm_elem.r_comm2world_ranks.resize(newcomm_r_size, -1);
-        memcpy(comm_elem.l_comm2world_ranks.data(), newcomm_l_ranks, newcomm_l_size * sizeof(PEAT_Rank));
-        memcpy(comm_elem.r_comm2world_ranks.data(), newcomm_r_ranks, newcomm_r_size * sizeof(PEAT_Rank));
+        comm_elem.l_comm2world_ranks = get_world_ranks(newcomm_l_group, newcomm_l_size, comm_world_group);
+        comm_elem.r_comm2world_ranks = get_world_ranks(newcomm_r_group, newcomm_r_size, comm_world_group);
+        warn_outside_members(comm_elem);
         newcomm_lock.lock();
         if (is_internal) {
             mpi_internal_comm_store[newcomm].push_back(comm_elem);
@@ -598,6 +609,8 @@ int t_global_comms::bind_local_comm(int is_internal, int start_index)
                     for (int i = 0; i < comm_it->l_comm2world_ranks.size(); i++) {
                         debug_printf("(intra local) iteration %d, comm %llx...", i, (unsigned long long)(intptr_t)comm_it->comm);
                         debug_printf("(intra local) getting rank %d...",comm_it->l_comm2world_ranks.at(i));
+                        if (comm_it->l_comm2world_ranks.at(i) == T_RANK_OUTSIDE)
+                            continue; // its records are not in this trace
                         if (comm_it->l_comm2world_ranks.at(i) != rank_it) {
                             std::list<t_comm> &t_tmp_list = g_comm_store.at(comm_it->l_comm2world_ranks.at(i));
                             debug_printf("(intra local) list size %zu...",t_tmp_list.size());
@@ -631,6 +644,8 @@ int t_global_comms::bind_local_comm(int is_internal, int start_index)
                     for (int i = 0; i < comm_it->l_comm2world_ranks.size(); i++) {
                         debug_printf("(inter local) iteration %d, comm %x...",i,peat_handle_id(comm_it->comm));
                         debug_printf("(inter local) getting rank %d...",comm_it->l_comm2world_ranks.at(i));
+                        if (comm_it->l_comm2world_ranks.at(i) == T_RANK_OUTSIDE)
+                            continue; // its records are not in this trace
                         if (comm_it->l_comm2world_ranks.at(i) != rank_it) {
                             std::list<t_comm> &t_tmp_list = g_comm_store.at(comm_it->l_comm2world_ranks.at(i));
                             debug_printf("(inter local) list size %zu...",t_tmp_list.size());
@@ -657,6 +672,8 @@ int t_global_comms::bind_local_comm(int is_internal, int start_index)
                     for (size_t i = 0; i < comm_it->r_comm2world_ranks.size(); i++) {
                         debug_printf("(inter remote) iteration %lu, comm %x...",i,peat_handle_id(comm_it->comm));
                         debug_printf("(inter remote) getting rank %d...",comm_it->r_comm2world_ranks.at(i));
+                        if (comm_it->r_comm2world_ranks.at(i) == T_RANK_OUTSIDE)
+                            continue; // its records are not in this trace
                         if (comm_it->r_comm2world_ranks.at(i) != rank_it) {
                             std::list<t_comm> &t_tmp_list = g_comm_store.at(comm_it->r_comm2world_ranks.at(i));
                             debug_printf("(local) list size %lu...",t_tmp_list.size());

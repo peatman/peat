@@ -63,17 +63,15 @@ class PET_Bind_Store
     std::map<PET_Bind_Key, PET_Bind_Key> probe_map;      // probe -> the receive (same rank) that got the message it saw (Bind_Probe)
     std::map<PET_Bind_Key, PEAT_MPI_Func_ID> probe_recv_func; // probe -> that receive's function
     std::map<PET_Bind_Key, std::pair<PEAT_MPI_Func_ID, PEAT_LNum>> recv_send_info; // receiver-half -> its sender's function and the size (Bind_Peer)
-    PEAT_Bool loaded;
-    PEAT_LNum peer_count, completion_count, initiation_count, collective_count, parse_errors;
+    PEAT_LNum peer_count, completion_count, initiation_count, collective_count;
 
   public:
-    PET_Bind_Store() : loaded(false), peer_count(0), completion_count(0), initiation_count(0), collective_count(0), parse_errors(0) {}
+    PET_Bind_Store() : peer_count(0), completion_count(0), initiation_count(0), collective_count(0) {}
     /* Reads the <trace_files>.bind.<rank> files in <input_path> for every rank in ranks (mat writes them next to the
-       trace unless it runs with -f/--full). Missing files are not an error: is_loaded()
-       is only true once at least one bind file was found, so callers can fall back or report clearly.
+       trace unless it runs with -f/--full). Missing files are reported and are not an
+       error, an unreadable one is.
        user_region_file supplies each rank's id_columns (see Address_File_Storage::get_id_columns). */
     void load(const Global_Parameters &globals, const Address_File_Storage &user_region_file, const std::vector<PEAT_Rank> &ranks, int verbose);
-    PEAT_Bool is_loaded() const { return loaded; }
     void print_stats(FILE *fp) const;
 
     const PET_Bind_Key *find_send_peer(const PET_Bind_Key &key) const; // this record sends: who receives it
@@ -87,7 +85,7 @@ class PET_Bind_Store
     PEAT_Bool find_send_info(const PET_Bind_Key &key, PEAT_MPI_Func_ID &send_func_id, PEAT_LNum &size) const;
 
   private:
-    void parse_rank_file(const Global_Parameters &globals, PEAT_Rank rank, int id_columns, int verbose);
+    void parse_rank_file(const std::string &file_name, PEAT_Rank rank, int id_columns, int verbose);
 };
 
 #endif //__PET_BIND_H__

@@ -44,7 +44,7 @@ PEAT_Bool PET_Comm_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_s
     extract(newcomm, mpi_string.at(hdr.payload + 2), 16);
     extract(remotecomm, mpi_string.at(hdr.payload + 3), 16);
     extract(request, mpi_string.at(hdr.payload + 4), 16);
-    ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm); // the members of the collective
+    ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm, rank); // the members of the collective
     return true;
 }
 

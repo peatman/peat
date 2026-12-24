@@ -244,7 +244,7 @@ void CTT::process()
                         printf("Message Size:%lld\n", func_it->p2p.size);
                         break;
                     case PEAT_PROP_CLASS_COLLECTIVE: {
-                        std::map<PEAT_Rank, PEAT_Rank> comm = com_store->get_ranks_map_from_comm(func_it->coll.comm_id);
+                        std::map<PEAT_Rank, PEAT_Rank> comm = com_store->get_ranks_map_from_comm(func_it->coll.comm_id, func_it->rank);
                         printf("\t\tComm: ID:%llx Ranks:%zu ", func_it->coll.comm_id, comm.size());
                         printf("Message Sizes: %lld %lld\n\t\t", func_it->coll.aggr_send_size, func_it->coll.aggr_recv_size);
                         for (std::map<PEAT_Rank, PEAT_Rank>::const_iterator rank_it = comm.cbegin(); rank_it != comm.cend(); ++rank_it) {

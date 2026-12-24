@@ -439,7 +439,7 @@ void Collectives::process_collective(const PEAT_Rank rank, MAT_Collectives_Recor
     } else {
         // add_new_collective://push collective into collective queue
         std::map<PEAT_Rank, Collective_Event *> properties_list;
-        Collective_Ranks expected_ranks = comm_store->get_ranks_set_from_comm(event->coll_event->comm);
+        Collective_Ranks expected_ranks = comm_store->get_ranks_set_from_comm(event->coll_event->comm, rank);
         Collective_Ranks init_ranks = expected_ranks;
         long ranks = static_cast<long>(expected_ranks.size());
         expected_ranks.erase(rank); // delete self from waiting ranks

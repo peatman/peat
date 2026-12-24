@@ -16,7 +16,9 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <assert.h>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -587,7 +589,19 @@ PEAT_Clock PTP::get_real_time(const PEAT_Clock tsc_in, const PEAT_Rank rank_in)
     PEAT_Clock l_r = local_durations.at(rank);
     PEAT_Clock l_0 = global_durations.at(rank);
     PEAT_Clock d_r = tsc - local_sync_point.at(rank);
-    PEAT_Clock d_0 = static_cast<PEAT_Clock>((static_cast<double>(d_r) / static_cast<double>(l_r)) * static_cast<double>(l_0));
+    PEAT_Clock d_0 = 0;
+    if (d_r < 0 || d_r > l_r) {
+        // before the first point or after the last one: the rate over all points, that of one short segment is mostly noise
+        const std::map<PEAT_Num, Times_Sync> &records = PTPD_master_adjustments.at(rank);
+        const Times_Sync &first = records.begin()->second, &last = records.rbegin()->second;
+        if (d_r > l_r) { // counted from the last point
+            d_r -= l_r;
+            d_0 = l_0;
+        }
+        l_r = (last.t2 + last.t3) / 2 - (first.t2 + first.t3) / 2;
+        l_0 = (last.t1 + last.t4) / 2 - (first.t1 + first.t4) / 2;
+    }
+    d_0 += static_cast<PEAT_Clock>((static_cast<double>(d_r) / static_cast<double>(l_r)) * static_cast<double>(l_0));
     tsc = global_sync_point.at(rank) + d_0 - global_start;
     // last thing is conversion to nanoseconds
     if (cvt_to_ns) {
@@ -632,28 +646,27 @@ void PTP::consistency_check()
         // remove "unhealthy" measurements.
         for (std::map<PEAT_Rank, std::map<PEAT_Num, PEAT_Clock>>::iterator it = PTPD_deliveries.begin(); it != PTPD_deliveries.end(); ++it) {
 #ifndef PTPD_DELIVERY_HARD_LIMIT
-            // calculate "average" delivery
-            PEAT_Clock average = 0;
-            for (std::map<PEAT_Num, PEAT_Clock>::iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt) {
-                average += mesIt->second;
-            }
-            average /= parsed_PTPD_records.at(it->first);
-            PTPDBG(2) << "Rank:" << it->first << ". Average Delivery:" << average << " Clocks.\n";
-            const double ratio = 1.1;
-            const PEAT_Clock upper_bound = static_cast<PEAT_Clock>(average * ratio);
+            // outliers only: the usual spread of the deliveries stays, the median does not follow the outliers
+            std::vector<PEAT_Clock> deliveries;
+            for (std::map<PEAT_Num, PEAT_Clock>::const_iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt)
+                deliveries.push_back(mesIt->second);
+            std::nth_element(deliveries.begin(), deliveries.begin() + deliveries.size() / 2, deliveries.end());
+            const PEAT_Clock median = deliveries[deliveries.size() / 2];
+            PTPDBG(2) << "Rank:" << it->first << ". Median Delivery:" << median << " Clocks.\n";
+            const PEAT_Clock upper_bound = static_cast<PEAT_Clock>(median * 1.5);
 #else
             const PEAT_Clock upper_bound = (PEAT_Clock)PTPD_DELIVERY_HARD_LIMIT;
 #endif
             PEAT_Num healthyRecords = 0;
             for (std::map<PEAT_Num, PEAT_Clock>::iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt) {
-                if (upper_bound >= mesIt->second * ratio)
+                if (mesIt->second <= upper_bound)
                     healthyRecords++;
             }
             if (healthyRecords < 2) // a segment needs two points
                 continue;
             PEAT_Num deletedRecords = 0;
             for (std::map<PEAT_Num, PEAT_Clock>::iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt) {
-                if (upper_bound < mesIt->second * ratio) {
+                if (mesIt->second > upper_bound) {
                     PTPD_master_adjustments.at(it->first).erase(mesIt->first);
                     parsed_PTPD_records.at(it->first)--;
                     deletedRecords++;
@@ -701,56 +714,96 @@ void PTP::consistency_check()
     }
     //	if (global_start == 0) { global_start = record.at(0).t1 - MPM_node_freq.size() * 10 * MPM_node_freq.at(master_node); };
 }
-PEAT_Bool PTP::parse_node_map(File_Storage_GZ &input_map)
+/* The placement of the ranks on the target nodes, a line per rank: rank:node[:numa_node]. The node is any name, the NUMA node a
+   number (0 if omitted); empty lines and everything after # are skipped. Every rank of the trace has to be there once. */
+void PTP::read_target_map()
 {
-    String_Split line;
-    map_host_names.clear();
-    PEAT_Node node_counter = 0;
-    while ((input_map.is_any_file_good())) {
-        input_map.read_lines(line, 0, ':');
-        if (line.size() < 2) {
-            continue;
-        }
-        PEAT_Rank rank = 0;
-        PEAT_Node node = 0;
-        // rank:node:numa_node
+    std::string file_name = globals.target_map_file;
+    if (file_name.find(DIR_DELIMITER) == std::string::npos) // as the transport profile: a bare name is in the trace directory
+        file_name = globals.input_path + DIR_DELIMITER + file_name;
+    std::ifstream input(file_name);
+    if (!input)
+        peat_throw_error(("Can't open the target map " + file_name + "\n").c_str());
 
-        extract(rank, line.at(0));
-        std::string tmp_node = line.at(1);
-        if (map_host_names.count(tmp_node) == 1) {
-            node = map_host_names.at(tmp_node);
-            SMP_to_master_tgt[rank] = rank;
-        } else {
-            node = node_counter++;
-            map_host_names[tmp_node] = node;
+    const char *spaces = " \t\r";
+    std::map<PEAT_Rank, std::pair<std::string, PEAT_Proc>> placement; // rank -> node name, NUMA node
+    std::string line;
+    for (int line_num = 1; std::getline(input, line); line_num++) {
+        line = line.substr(0, line.find('#'));
+        if (line.find_first_not_of(spaces) == std::string::npos)
+            continue;
+        std::vector<std::string> fields;
+        std::istringstream line_str(line);
+        for (std::string field; std::getline(line_str, field, ':');) {
+            const size_t first = field.find_first_not_of(spaces);
+            fields.push_back(first == std::string::npos ? "" : field.substr(first, field.find_last_not_of(spaces) - first + 1));
         }
+        const auto wrong_line = [&](const std::string &reason) {
+            peat_throw_error((file_name + ":" + std::to_string(line_num) + ": " + reason + "\n").c_str());
+        };
+        const auto to_number = [&](const std::string &field) {
+            if (field.empty() || field.size() > 9 || field.find_first_not_of("0123456789") != std::string::npos)
+                wrong_line("\"" + field + "\" is not a number, expected rank:node[:numa_node]");
+            return std::stoi(field);
+        };
+        if (fields.size() < 2 || fields.size() > 3 || fields[1].empty())
+            wrong_line("expected rank:node[:numa_node]");
+        const PEAT_Rank rank = to_number(fields[0]);
+        const PEAT_Proc numa_node = fields.size() == 3 ? to_number(fields[2]) : 0;
+        if (SMP_to_master_src.count(rank) == 0)
+            wrong_line("there is no rank " + fields[0] + " in the trace, it has " + std::to_string(get_rank_num()) + " ranks");
+        if (!placement.emplace(rank, std::make_pair(fields[1], numa_node)).second)
+            wrong_line("rank " + fields[0] + " is already placed");
     }
-    return true;
+    for (const auto &src : SMP_to_master_src) {
+        if (placement.count(src.first) == 0)
+            peat_throw_error((file_name + ": rank " + std::to_string(src.first) + " is not placed\n").c_str());
+    }
+
+    std::map<std::string, PEAT_Rank> masters; // node name -> its lowest rank
+    numa_nodes_PPN.clear();
+    for (const auto &place : placement) {
+        const PEAT_Rank rank = place.first;
+        const PEAT_Proc numa_node = place.second.second;
+        const auto master = masters.emplace(place.second.first, rank);
+        if (master.second) {
+            const PEAT_Node new_node = static_cast<PEAT_Node>(master_to_node_tgt.size()); // numbered in the order of the ranks
+            master_to_node_tgt[rank] = new_node;
+        }
+        SMP_to_master_tgt[rank] = master.first->second;
+        const PEAT_Node node = get_tgt_node(rank);
+        std::map<PEAT_Proc, PU_Info> &proc_units = node_info_tgt[node].proc_units;
+        const PEAT_Proc pu_id = static_cast<PEAT_Proc>(proc_units.size()); // a processor of its own for every rank of the node
+        proc_units[pu_id] = PU_Info(pu_id, numa_node);
+        rank_to_proc_tgt[rank] = pu_id;
+        numa_nodes_PPN[PEAT_Numa_Node(node, numa_node)]++;
+    }
+}
+
+std::vector<PEAT_Num> PTP::get_tgt_nodes_PPN() const
+{
+    std::vector<PEAT_Num> ppn(master_to_node_tgt.size());
+    for (const auto &rank : SMP_to_master_tgt)
+        ppn.at(master_to_node_tgt.at(rank.second))++;
+    return ppn;
 }
 
 void PTP ::propagate()
 {
     if (globals.target_numa_pp > 0 && globals.target_ppn > 0) {
         int tgt_ppn = globals.target_ppn, tgt_numa_pp = globals.target_numa_pp;
-        int node = -1, last_master = 0, last_package = -1;
+        int node = -1, last_master = 0;
         // int numa_nodes_per_node = tgt_ppn / tgt_numa_pp;
         for (int rank = 0; rank < get_rank_num(); rank++) {
             if (rank % tgt_ppn == 0) {
                 // master_rank
                 master_to_node_tgt[rank] = ++node;
                 last_master = rank;
-                last_package = 0;
             }
             SMP_to_master_tgt[rank] = last_master;
-            PEAT_Proc core_id = rank % tgt_numa_pp;
-
-            if (core_id == 0) {
-                last_package++;
-            }
-            PEAT_Proc pu_id = core_id;
-            rank_to_proc_tgt[rank] = core_id;
-            PU_Info pu_info(core_id, last_package);
-            node_info_tgt[node].proc_units[pu_id] = pu_info;
+            const PEAT_Proc pu_id = rank % tgt_ppn; // a processor of its own for every rank of the node
+            rank_to_proc_tgt[rank] = pu_id;
+            node_info_tgt[node].proc_units[pu_id] = PU_Info(pu_id, pu_id / tgt_numa_pp);
         }
         numa_nodes_PPN.clear();
         for (std::map<PEAT_Rank, PEAT_Proc>::const_iterator rank_it = rank_to_proc_tgt.cbegin(); rank_it != rank_to_proc_tgt.cend(); ++rank_it) {
@@ -762,10 +815,9 @@ void PTP ::propagate()
         }
         return;
     }
-    if (!globals.map_file.empty()) {
-        File_Storage_GZ input_map(globals.input_path + DIR_DELIMITER + globals.map_file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
-        if (parse_node_map(input_map) == 0)
-            return;
+    if (!globals.target_map_file.empty()) {
+        read_target_map();
+        return;
     }
 
     SMP_to_master_tgt = SMP_to_master_src;

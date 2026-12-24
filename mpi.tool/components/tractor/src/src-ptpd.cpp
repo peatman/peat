@@ -70,7 +70,8 @@ void debug_printf(const char *format, ...) {};
 #endif
 */
 unsigned long update_interval; // in usec
-int exit_flag = 0, start_counting = 1, stop_counting = 0, sigterm_received = 0;
+int exit_flag = 0, start_counting = 1, stop_counting = 0;
+volatile sig_atomic_t sigterm_received = 0;
 MPI_Request Rstart, Rstop;
 MPI_Status Sstart, Sstop;
 
@@ -116,6 +117,21 @@ void ptp_rank_timer_init(char *filename, char *mode)
             local_ranks[local_ranks_num++] = i;
         }
     }
+    // a daemon is a node of the trace: one on every host, the first ones in the order of the node file
+    int displaced = 0;
+    for (i = 0; i < local_ranks_num; i++) {
+        if (local_ranks[i] != i)
+            displaced = 1;
+    }
+    if (rank == 0 && local_ranks_num != size) {
+        fprintf(stderr, "ptpd: %d daemons run on %d hosts only (", size, local_ranks_num);
+        for (i = 0; i < size; i++)
+            fprintf(stderr, "%s%s", i ? ", " : "", &all_hosts[i * MAX_HOSTNAME]);
+        fprintf(stderr, "), one on every node is needed: %s See PEAT_TRACTOR_PTPD_NODEFILE; the MPI library has to follow the \"hostfile\" info of MPI_Comm_spawn.\n",
+                displaced ? "Abort." : "the clocks of the other nodes are not measured.");
+    }
+    if (displaced && rank == 0)
+        PMPI_Abort(MPI_COMM_WORLD, -3);
     PMPI_Group_incl(grp_world, local_ranks_num, local_ranks, &grp_master);
     PMPI_Comm_create(MPI_COMM_WORLD, grp_master, &comm_master);
 #ifdef USE_NANO_TIMER
@@ -179,15 +195,11 @@ void ptp_rank_timer_init(char *filename, char *mode)
         PMPI_Comm_size(comm_master, &size_master);
     }
     if (size_master > 0) {
-        if (rank_master != rank) {
-            debug_printf("ptpd: Rank master and world didn't match. Abort.\n");
-            PMPI_Abort(MPI_COMM_WORLD, -3);
-        }
         PMPI_Gather(proc_freq, 2, MPI_DOUBLE, all_proc_freqs, 2, MPI_DOUBLE, 0, comm_master);
         if (!rank) { // master
             fps = gzopen(filename, mode);
             if (fps == 0) {
-                debug_printf("ptpd: Unable to open ptpd file. Abort...\n");
+                fprintf(stderr, "ptpd: Unable to open %s. Abort.\n", filename);
                 PMPI_Abort(MPI_COMM_WORLD, -1);
             }
             for (i = 0; i < size_master; i++) {
@@ -217,7 +229,9 @@ void ptp_rank_timer_step(void)
     int i, j;
     MPI_Status mpi_stat_tmp;
     PEAT_Proc cores[MAX_ATTEMPTS][2]; // cores of the master at T1 and T4
-    PMPI_Bcast(&exit_flag, 1, MPI_INT, 0, MPI_COMM_WORLD); // broadcast exit flag
+    // all stop at the same step: told by the parent (rank 0 knows) or, started by hand, by a SIGTERM to any rank
+    int stop = exit_flag || (parent_comm == MPI_COMM_NULL && sigterm_received);
+    PMPI_Allreduce(&stop, &exit_flag, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
     // now Adjust "remote master" timers
     if (size_master > 0 && !exit_flag) {
         if (!rank) { // master
@@ -310,20 +324,14 @@ void ptp_rank_timer_finalize(void)
 
 void term_handler(int i)
 {
-    debug_printf("Rank %d. SIGTERM received...Exiting...\n", rank);
-    sigterm_received = 1;
-    if (rank == 0) {
-        exit_flag = 1; // exit sign from other ranks
-    } else {
-        PMPI_Isend(&sigterm_received, 1, MPI_INT, 0, TAG_STOP, MPI_COMM_WORLD, &Rstop);
-    }
+    sigterm_received = 1; // seen by the next step
 }
 int main(int argc, char *argv[])
 {
     int rank, size;
     char *filename, *mode;
     char *endptr = 0;
-    struct sigaction sa;
+    struct sigaction sa = {}; // no flags, nothing else blocked
     debug_printf("ptpd is launched\n");
 #ifdef USE_NANO_TIMER
     char *systimer = getenv("PEAT_TRACTOR_SYSTIMER"); // the clock of the trace
@@ -333,16 +341,16 @@ int main(int argc, char *argv[])
     PMPI_Init(&argc, &argv);
     PMPI_Comm_rank(MPI_COMM_WORLD, &rank);
     PMPI_Comm_size(MPI_COMM_WORLD, &size);
+    PMPI_Comm_get_parent(&parent_comm);
     if (rank == 0) {
         if (argc < 5) {
-            debug_printf("ptpd: Too few parameters. Abort.\n");
+            fprintf(stderr, "ptpd: Too few parameters. Abort.\n");
             PMPI_Abort(MPI_COMM_WORLD, -2);
         }
         update_interval = strtoul(argv[1], &endptr, 10);
         filename = argv[2];
         mode = argv[3];
         rank_correction = strtol(argv[4], &endptr, 10);
-        PMPI_Comm_get_parent(&parent_comm);
         ptp_rank_timer_init(filename, mode);
         debug_printf("Size of COMM_WORLD is  %d...", size);
         debug_printf("Update interval is  %lu...", update_interval);
@@ -363,7 +371,6 @@ int main(int argc, char *argv[])
             sa.sa_handler = term_handler;
             sigaction(SIGTERM, &sa, 0);
             debug_printf("Rank 0.SIGTERM handler installed.\n");
-            PMPI_Irecv(&stop_counting, 1, MPI_INT, MPI_ANY_SOURCE, TAG_STOP, MPI_COMM_WORLD, &Rstop); // exit sign from other ranks
         }
     } else {
         //        PMPI_Irecv(&stop_counting,1,MPI_INT,0,TAG_STOP,MPI_COMM_WORLD,&Rstop); // exit sign from root
@@ -382,28 +389,13 @@ int main(int argc, char *argv[])
     do {
         usleep(update_interval);
         ptp_rank_timer_step();
-        if (rank == 0) {
-            if (!exit_flag) {
-                PMPI_Test(&Rstop, &exit_flag, &Sstop);
-            }
-            if (exit_flag) {
-                debug_printf("\nRank 0. Stop counting Signal Received.\n");
-                ptp_rank_timer_step();
-            }
-        } else {
-            //            PMPI_Test(&Rstop,&exit_flag,&Sstop);
-            if (parent_comm != MPI_COMM_NULL) {
-                if (exit_flag) {
-                    debug_printf("Rank %d.Stop counting Signal Received from root.\n", rank);
-                }
-            } else {
-                if (sigterm_received) {
-                    debug_printf("Rank %d.Stop counting Signal Received from SIGTERM.\n", rank);
-                    sigterm_received = 0; /*avoid multiple printing */
-                }
-            }
+        if (rank == 0 && parent_comm != MPI_COMM_NULL && !exit_flag) {
+            PMPI_Test(&Rstop, &exit_flag, &Sstop);
+            if (exit_flag)
+                ptp_rank_timer_step(); // tells the others
         }
     } while (!exit_flag);
+    debug_printf("Rank %d. Counting is stopped.\n", rank);
     PMPI_Barrier(MPI_COMM_WORLD);
     ptp_rank_timer_finalize();
     if (rank == 0) {
