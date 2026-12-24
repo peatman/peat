@@ -162,13 +162,13 @@ struct TV_Event {
     {
         return (global_func_id.check_property(func_id, PEAT_PROP_DATA_RX) || global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX));
     }
-    virtual PEAT_Message_Size get_tx_bytes() const { return -1; };
-    virtual PEAT_Message_Size get_rx_bytes() const { return -1; };
-    virtual PEAT_Message_Size get_tx_bytes(PEAT_Rank) const { return -1; };
-    virtual PEAT_Message_Size get_rx_bytes(PEAT_Rank) const { return -1; };
+    virtual PEAT_Message_Size get_tx_bytes() const { return PEAT_INVALID_SIZE; };
+    virtual PEAT_Message_Size get_rx_bytes() const { return PEAT_INVALID_SIZE; };
+    virtual PEAT_Message_Size get_tx_bytes(PEAT_Rank) const { return PEAT_INVALID_SIZE; };
+    virtual PEAT_Message_Size get_rx_bytes(PEAT_Rank) const { return PEAT_INVALID_SIZE; };
     virtual PEAT_Clock get_message_draw_start() const { return e_time.func.in; }
     virtual PEAT_Clock get_message_draw_end() const { return e_time.func.out; }
-    virtual PEAT_Rank get_root() const { return -1; };
+    virtual PEAT_Rank get_root() const { return PEAT_INVALID_INDEX; };
     virtual PEAT_Bool get_comm(PEAT_MPI_Comm &) const { return false; } // true if the event has a communicator
 
     PEAT_Bool is_nested() const { return peat_ids_nested(ids); }
@@ -197,7 +197,7 @@ struct TV_Event {
             return this;
         PEAT_Event_IDs parent(path);
         for (size_t i = level; i < parent.size(); i++)
-            parent[i] = -1;
+            parent[i] = PEAT_INVALID_INDEX;
         TV_Event *container = find_event(parent);
         return container ? container : this;
     }
@@ -249,7 +249,7 @@ struct TV_Local_Buf_Event : public TV_Local_Event {
 
   public:
     virtual TV_Event_Type get_event_type() const { return TV_EVENT_TYPE_LOCAL_BUF; }
-    TV_Local_Buf_Event() : TV_Local_Event(), buf_size(-1), buf_count(-1) {}
+    TV_Local_Buf_Event() : TV_Local_Event(), buf_size(PEAT_INVALID_SIZE), buf_count(PEAT_INVALID_SIZE) {}
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, const PEAT_Time &evt_time, const PEAT_Num num_addrs, const PEAT_Record_Header &hdr);
 };
 struct TV_OSC_Event : public TV_Local_Event {
@@ -266,10 +266,10 @@ struct TV_OSC_Event : public TV_Local_Event {
         c = comm;
         return true;
     }
-    TV_OSC_Event() : TV_Local_Event(), comm(0), peer_rank(-1), request(0), window(0), size(0), t_bytes(0) {}
+    TV_OSC_Event() : TV_Local_Event(), comm(0), peer_rank(PEAT_ERROR_INVALID_PARAM), request(0), window(0), size(0), t_bytes(0) {}
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, const PEAT_Time &evt_time, const PEAT_Num num_addrs, const PEAT_Record_Header &hdr);
-    virtual PEAT_Message_Size get_tx_bytes() const { return check_tx() ? t_bytes : -1; }
-    virtual PEAT_Message_Size get_rx_bytes() const { return check_rx() ? t_bytes : -1; }
+    virtual PEAT_Message_Size get_tx_bytes() const { return check_tx() ? t_bytes : PEAT_INVALID_SIZE; }
+    virtual PEAT_Message_Size get_rx_bytes() const { return check_rx() ? t_bytes : PEAT_INVALID_SIZE; }
 };
 struct TV_ToR_Event : public TV_Local_Event {
     PEAT_LNum t_bytes;
@@ -287,7 +287,7 @@ struct TV_ToR_Event : public TV_Local_Event {
         c = comm;
         return true;
     }
-    TV_ToR_Event() : TV_Local_Event(), t_bytes(0), peer_rank(-1), tag(-1), comm(0), request(0), message(0),
+    TV_ToR_Event() : TV_Local_Event(), t_bytes(0), peer_rank(PEAT_ERROR_INVALID_PARAM), tag(PEAT_ERROR_INVALID_PARAM), comm(0), request(0), message(0),
                      aux_event(NULL), aux_event_2(NULL)
     {
     }
@@ -305,13 +305,13 @@ struct TV_ToR_Event : public TV_Local_Event {
     {
         if (check_tx())
             return t_bytes;
-        return -1;
+        return PEAT_INVALID_SIZE;
     };
     virtual PEAT_Message_Size get_rx_bytes() const
     {
         if (check_rx())
             return t_bytes;
-        return -1;
+        return PEAT_INVALID_SIZE;
     };
 };
 
@@ -325,7 +325,7 @@ struct TV_TaR_Event : public TV_ToR_Event {
 
   public:
     TV_TaR_Event() : TV_ToR_Event(), t_bytes_2(0),
-                     tag_2(-1), process_second_line(false), peer_rank_2(-1),
+                     tag_2(PEAT_ERROR_INVALID_PARAM), process_second_line(false), peer_rank_2(PEAT_ERROR_INVALID_PARAM),
                      peer_func_id_2(TMPI_FUNC_ID_NONE), peer_parent_func_id_2(TMPI_FUNC_ID_NONE)
     {
     }
@@ -381,7 +381,7 @@ struct TV_Collective_Event : public TV_Coll_Event {
     std::map<PEAT_Rank, PEAT_Rank> ranks;
 
   public:
-    TV_Collective_Event() : TV_Coll_Event(), root(-1), request(0), message(0), msg_bytes(NULL), completion_event(NULL) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
+    TV_Collective_Event() : TV_Coll_Event(), root(PEAT_INVALID_INDEX), request(0), message(0), msg_bytes(NULL), completion_event(NULL) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
     TV_Collective_Event(const TV_Collective_Event &s) : TV_Coll_Event(), root(s.root),
                                                         request(s.request), message(s.message), completion_event(s.completion_event)
     {
@@ -448,7 +448,7 @@ struct TV_Request {
     PEAT_LNum t_bytes;
     PEAT_Num index;
     PEAT_MPI_Request request;
-    TV_Request() : src(-2), tag(-1), t_bytes(0), index(-1), request(0) {}
+    TV_Request() : src(PEAT_ERROR_INVALID_PARAM), tag(PEAT_ERROR_INVALID_PARAM), t_bytes(0), index(PEAT_INVALID_INDEX), request(0) {}
 };
 
 struct TV_Start_Event : public TV_Coll_Event {
@@ -461,7 +461,7 @@ struct TV_Start_Event : public TV_Coll_Event {
     std::vector<TV_Event *> p_events;
 
   public:
-    TV_Start_Event() : TV_Coll_Event(), input_request_num(0), triggered_request_num(0), flag(-1), addr(NULL) {}
+    TV_Start_Event() : TV_Coll_Event(), input_request_num(0), triggered_request_num(0), flag(PEAT_ERROR_INVALID_PARAM), addr(NULL) {}
     virtual ~TV_Start_Event();
 
     virtual TV_Event_Type get_event_type() const { return TV_EVENT_TYPE_START; }
@@ -520,7 +520,7 @@ struct TV_Transport_Event : public TV_Event {
   public:
     virtual int get_event_group() const { return 3; }
     virtual TV_Event_Type get_event_type() const { return TV_EVENT_TYPE_TRANSPORT; }
-    TV_Transport_Event() : TV_Event(), total_clocks_bitween_calls(-1), num_calls(-1) {}
+    TV_Transport_Event() : TV_Event(), total_clocks_bitween_calls(PEAT_INVALID_CLOCK), num_calls(PEAT_INVALID_SIZE) {}
     PEAT_Bool read_transport_event(PEAT_Rank r, const String_Split &transport_string);
     virtual bool is_mpi() const { return false; }
     virtual bool is_omp() const { return false; }
@@ -534,7 +534,7 @@ struct TV_Message {
     PEAT_Rank rank;
     PEAT_UID index;
     TV_Pen_Message_Type msg_type;
-    TV_Message() : from(NULL), to(NULL), rank(-1), index(-1), msg_type(TV_PEN_MESSAGE_TYPE_NONE) {};
+    TV_Message() : from(NULL), to(NULL), rank(PEAT_ERROR_INVALID_PARAM), index(PEAT_INVALID_INDEX), msg_type(TV_PEN_MESSAGE_TYPE_NONE) {};
 };
 
 #endif

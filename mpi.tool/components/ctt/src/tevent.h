@@ -85,7 +85,7 @@ struct Tractor_Event : public Phase {
     std::vector<PEAT_UID> addrs;
     std::vector<PEAT_MPI_Memory_Buffer> buffers;
 
-    Tractor_Event() : func_class(PEAT_PROPERTY_NONE), rank(-1), num_children(0), level(0) {}
+    Tractor_Event() : func_class(PEAT_PROPERTY_NONE), rank(PEAT_ERROR_INVALID_PARAM), num_children(0), level(0) {}
     Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, const String_Split &line_trace, const PEAT_Num num_hwcs, const PEAT_Num num_addrs, Address_File_Storage *user_region_file, const Communicators *com_store, const Model_ID &model_id);
     void get_extra_txrx(const String_Split &line, const Communicators *com_store);
     std::string to_string() const;
@@ -98,7 +98,7 @@ struct Tractor_Event : public Phase {
         statuses.clear();
         addrs.clear();
         buffers.clear();
-        num_children = -1;
+        num_children = PEAT_INVALID_SIZE;
     }
 
     // class specific values
@@ -112,7 +112,7 @@ struct Tractor_Event : public Phase {
         PEAT_MPI_Message message = 0;
     } P2P;
     struct {
-        PEAT_Signed_Num inbuf_size = -1, outbuf_size = -1;
+        PEAT_Signed_Num inbuf_size = PEAT_INVALID_SIZE, outbuf_size = PEAT_INVALID_SIZE;
     } buf;
     struct {
         PEAT_Signed_Num input_request_num = 0;
@@ -308,8 +308,8 @@ struct Tractor_Request_Event : public Phase {
     PEAT_Rank rank;
     PEAT_Rank peer;
     int pc_level;
-    Tractor_Request_Event() : request(0), rank(-1), peer(-1), pc_level(-1) {};
-    Tractor_Request_Event(Phase &phcn, PEAT_MPI_Request req, PEAT_Rank r, PEAT_Rank p) : Phase(phcn), request(req), rank(r), peer(p), pc_level(-1) {};
+    Tractor_Request_Event() : request(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM), pc_level(PEAT_INVALID_INDEX) {};
+    Tractor_Request_Event(Phase &phcn, PEAT_MPI_Request req, PEAT_Rank r, PEAT_Rank p) : Phase(phcn), request(req), rank(r), peer(p), pc_level(PEAT_INVALID_INDEX) {};
     PEAT_Num pack(char *ptr) const
     {
         PEAT_Num ssize = 0, ptr_it = 0;

@@ -35,11 +35,11 @@ void PET_Bind_Store::parse_rank_file(const std::string &file_name, PEAT_Rank ran
         switch (type) {
         // every record named in a line is its ids followed by its init ids (peat_bind_ids_string)
         case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:initA:func_B:rank_B:idsB:initB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
-            PEAT_Rank rank_a = -1;
+            PEAT_Rank rank_a = PEAT_ERROR_INVALID_PARAM;
             extract(rank_a, line.at(2));
             PEAT_Event_IDs ids_a, init_a;
             int pos = peat_bind_ids_parse(line, 3, id_columns, ids_a, init_a);
-            PEAT_Rank rank_b = -1;
+            PEAT_Rank rank_b = PEAT_ERROR_INVALID_PARAM;
             extract(rank_b, line.at(pos + 1));
             PEAT_Event_IDs ids_b, init_b;
             int pos_b = peat_bind_ids_parse(line, pos + 2, id_columns, ids_b, init_b);
@@ -47,7 +47,7 @@ void PET_Bind_Store::parse_rank_file(const std::string &file_name, PEAT_Rank ran
             // the line is always sender-half:receiver-half (see P2PAL::print_bind); never symmetric
             send_peer_map[key_a] = key_b;
             recv_peer_map[key_b] = key_a;
-            PEAT_LNum size = -1;
+            PEAT_LNum size = PEAT_INVALID_SIZE;
             if (pos_b < (int)line.size()) // pos_b: the field after init_b
                 extract(size, line.at(pos_b));
             recv_send_info[key_b] = std::make_pair(global_func_id.idx_by_name(line.at(1)), size);
@@ -79,7 +79,7 @@ void PET_Bind_Store::parse_rank_file(const std::string &file_name, PEAT_Rank ran
         case PEAT_RT_Bind_Collective: { // func:(rank:ids:init)*
             std::vector<PET_Bind_Key> members;
             for (int i = 2; i + 2 * id_columns < (int)line.size();) {
-                PEAT_Rank member_rank = -1;
+                PEAT_Rank member_rank = PEAT_ERROR_INVALID_PARAM;
                 extract(member_rank, line.at(i));
                 PEAT_Event_IDs member_ids, member_init;
                 i = peat_bind_ids_parse(line, i + 1, id_columns, member_ids, member_init);

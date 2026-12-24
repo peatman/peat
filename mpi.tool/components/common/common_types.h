@@ -115,8 +115,8 @@ struct PEAT_Func_ID_Pair {
 struct PEAT_Rank_Pair {
     PEAT_Rank from, to, max_rank;
     PEAT_Rank_Pair(PEAT_Rank _from, PEAT_Rank _to, PEAT_Rank _max_rank) : from(_from), to(_to), max_rank(_max_rank) {};
-    PEAT_Rank_Pair(PEAT_Rank _max_rank) : from(-1), to(-1), max_rank(_max_rank) {};
-    PEAT_Rank_Pair() : from(-1), to(-1), max_rank(-1) {};
+    PEAT_Rank_Pair(PEAT_Rank _max_rank) : from(PEAT_ERROR_INVALID_PARAM), to(PEAT_ERROR_INVALID_PARAM), max_rank(_max_rank) {};
+    PEAT_Rank_Pair() : from(PEAT_ERROR_INVALID_PARAM), to(PEAT_ERROR_INVALID_PARAM), max_rank(PEAT_ERROR_INVALID_PARAM) {};
     PEAT_Bool operator<(const PEAT_Rank_Pair &r) const
     {
         if (from < r.from)
@@ -149,7 +149,7 @@ inline PEAT_Transports t_inc(PEAT_Transports s)
 struct PEAT_Time_Event {
     PEAT_Clock in;
     PEAT_Clock out;
-    PEAT_Time_Event(PEAT_Clock init = -1) : in(init), out(init) {};
+    PEAT_Time_Event(PEAT_Clock init = PEAT_INVALID_CLOCK) : in(init), out(init) {};
     PEAT_Clock duration() const
     {
         /*if ( out < in ) {
@@ -317,7 +317,7 @@ struct PET_Time_Event {
 #if 1 // def _DEBUG
     PEAT_Time raw_time;
     PEAT_Clock time_predictor;
-    PET_Time_Event() : time_predictor(-1) {};
+    PET_Time_Event() : time_predictor(PEAT_INVALID_CLOCK) {};
 #endif
 };
 
@@ -339,14 +339,14 @@ struct PEAT_Collective_Bytes {
     PEAT_Message_Size getAny() const
     {
         if (bytes.empty()) {
-            return -1;
+            return PEAT_INVALID_SIZE;
         }
         return bytes.begin()->second;
     }
     PEAT_Message_Size get(const PEAT_Rank rank) const
     {
         if (bytes.empty()) {
-            return -1;
+            return PEAT_INVALID_SIZE;
         }
         if (!is_vector) { // MPI_BCAST send same bytes to all. No need to keep all ranks
             return bytes.at(0);
@@ -354,7 +354,7 @@ struct PEAT_Collective_Bytes {
         if (bytes.count(rank)) {
             return bytes.at(rank);
         } else {
-            return -1;
+            return PEAT_INVALID_SIZE;
         }
     }
     PEAT_Message_Size get_total() const
@@ -477,13 +477,13 @@ enum PEAT_Partitioned_Mode {
     PEAT_PARTITIONED_MAX
 };
 struct Global_Parameters {
-    Global_Parameters() : model_output(0), pcontrol_mode(0), pcontrol_mode_rank(-1),
+    Global_Parameters() : model_output(0), pcontrol_mode(0), pcontrol_mode_rank(PEAT_ERROR_INVALID_PARAM),
                           source_freq(0), target_freq(0), target_ppn(0), target_numa_pp(0), estimate_read(false), progress_engine(0), partitioned_mode(0), use_up(0), matching_only(0), no_estimation(0), check_trace(0), skip_processing(0), print_location(0),
                           nic_eager_threshold(GLOBAL_nic_EAGER_THRESHOLD), smp_eager_threshold(GLOBAL_SMP_EAGER_THRESHOLD),
                           HBM_enabled(false), MPI_CPI_ratio(1.0), user_regions_CPI_ratio(1.0),
                           ddr_bw_o(0.0), qpi_bw_o(0.0), nic_bw_o(0.0), ddr_bw_t(0.0), qpi_bw_t(0.0), nic_bw_t(0.0), ddr_pft(1.2), qpi_pft(1.5), nic_pft(1.5),
                           clk_per_shmem_call(CLK_PER_SHMEM_CALL), clk_per_netmod_call(CLK_PER_NETMOD_CALL),
-                          short_to_med(64), med_to_long(2048), read_ahead_ratio(0.0), gather_transport_stat(0), onetime_pass_per_rank(-1), garbage_limit_per_rank(1000), max_list_size(100), aggregate_funcs(true),
+                          short_to_med(64), med_to_long(2048), read_ahead_ratio(0.0), gather_transport_stat(0), onetime_pass_per_rank(PEAT_INVALID_SIZE), garbage_limit_per_rank(1000), max_list_size(100), aggregate_funcs(true),
 #ifdef PEAT_MPI
                           comm_compute(MPI_COMM_NULL), cycle_events(0),
 #endif
@@ -578,7 +578,7 @@ struct Global_Parameters {
 };
 
 struct User_Address_Info {
-    User_Address_Info() : addr_offset(0), addr(0), base_addr(0), load_addr(0), obj_id(-1), addr_id(-1), line(-1) {}
+    User_Address_Info() : addr_offset(0), addr(0), base_addr(0), load_addr(0), obj_id(PEAT_INVALID_INDEX), addr_id(PEAT_INVALID_INDEX), line(PEAT_INVALID_INDEX) {}
     PEAT_LNum addr_offset;
     PEAT_Addr addr;
     PEAT_Addr base_addr;
@@ -766,7 +766,7 @@ struct Object_File_Definition {
     PEAT_UID obj_id;
     std::string full_path;
     PEAT_Addr base_addr, load_addr, end_addr;
-    Object_File_Definition() : obj_id(-1), base_addr(0), load_addr(0), end_addr(0) {}
+    Object_File_Definition() : obj_id(PEAT_INVALID_INDEX), base_addr(0), load_addr(0), end_addr(0) {}
 };
 
 struct Model_ID;
@@ -795,7 +795,7 @@ struct PEAT_Record_Header {
     int level;                    // nesting depth, 0 for a top-level record
     int payload;                  // index of the first field of the function-specific line (function name); its parameters follow
     int trace_payload;            // index of the first payload field of the trace-specific line (first tsc), after the header
-    PEAT_Record_Header() : thread_id(0), num_children(-1), level(0), payload(0), trace_payload(3) {}
+    PEAT_Record_Header() : thread_id(0), num_children(PEAT_INVALID_SIZE), level(0), payload(0), trace_payload(3) {}
     void parse(const String_Split &trace_line, int id_columns); // from the trace-specific line
     PEAT_Bool same_ids(const PEAT_Record_Header &other) const { return ids == other.ids && thread_id == other.thread_id; }
     std::string to_string() const; // the header as written: "id_0:...:tid:num_children"
@@ -912,7 +912,7 @@ struct PEAT_Ext_Time_Parts {
 struct PEAT_Numa_Node {
     PEAT_Node node;
     PEAT_Node numa_node;
-    PEAT_Numa_Node() : node(-1), numa_node(-1) {};
+    PEAT_Numa_Node() : node(PEAT_INVALID_INDEX), numa_node(PEAT_INVALID_INDEX) {};
     PEAT_Numa_Node(PEAT_Node n, PEAT_Node n_n) : node(n), numa_node(n_n) {};
     PEAT_Bool operator<(const PEAT_Numa_Node &r) const
     {

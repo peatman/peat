@@ -37,10 +37,10 @@
 
 PET_Event::PET_Event(PET_Core *p) : PET_Time_Event(), pet_core(p), pet_node(NULL), pet_rank(NULL), pet_thread(NULL),
                                     func_id(TMPI_FUNC_ID_NONE), parent_func_id(TMPI_FUNC_ID_NONE), start_func_id(TMPI_FUNC_ID_NONE),
-                                    ids(1, -1), rank(-1), node(-1), thread_id(-1),
+                                    ids(1, PEAT_INVALID_INDEX), rank(PEAT_ERROR_INVALID_PARAM), node(PEAT_INVALID_INDEX), thread_id(PEAT_INVALID_INDEX),
                                     is_user_code_applied(false), estimation_started(false), is_written(false), is_initiated(false),
                                     pending_reason(pr_event_not_estimated), addrs(p->model_id.num_addrs),
-                                    driver_event(NULL), host_event(NULL), container_event(NULL), starter_event(NULL), nested_index_being_estimated(-1),
+                                    driver_event(NULL), host_event(NULL), container_event(NULL), starter_event(NULL), nested_index_being_estimated(PEAT_INVALID_INDEX),
 #ifndef PET_HOST_OWNS_PROGRESS
                                     progress_owner(NULL),
 #endif
@@ -176,11 +176,11 @@ PEAT_Clock PET_Event::get_nested_finish() const
 {
     PEAT_Num size = nested_events.size();
     if (size == 0)
-        return -1;
-    PEAT_Clock finish = -1;
+        return PEAT_INVALID_CLOCK;
+    PEAT_Clock finish = PEAT_INVALID_CLOCK;
     for (PEAT_Num i = 0; i < size; i++) {
         if (!pet_nested_done(nested_events[i]))
-            return -1;
+            return PEAT_INVALID_CLOCK;
         finish = __max__(finish, nested_events[i]->e_time.func.out);
     }
     return finish;
@@ -223,7 +223,7 @@ PEAT_Bool PET_Event::handle_nested_completed(Estimation_Event *event)
 {
     PET_Event *child = event->submiter;
     PEAT_Signed_Num size = (PEAT_Signed_Num)nested_events.size();
-    PEAT_Signed_Num index = -1;
+    PEAT_Signed_Num index = PEAT_INVALID_INDEX;
     for (PEAT_Signed_Num i = 0; i < size; i++) {
         if (nested_events[i] == child) {
             index = i;
@@ -502,7 +502,7 @@ void PET_Event::split_by_polls()
     get_core()->build_transport_events_list(this);
     drop_transport_of_nested();
     const PEAT_Clock ut_length = ut_time.mpi.duration();
-    PEAT_Clock first = -1, last = -1;
+    PEAT_Clock first = PEAT_INVALID_CLOCK, last = PEAT_INVALID_CLOCK;
     for (const PET_Transport_Event &te : transport_events) {
         if (!te.is_any_tx() && !te.is_any_rx())
             continue;
@@ -977,14 +977,14 @@ PEAT_Clock PET_Event::get_transport() const
 PEAT_Rank PET_Event::get_rank_read_suggestion()
 {
     if (!is_compound())
-        return -1;
+        return PEAT_ERROR_INVALID_PARAM;
     const std::vector<PET_Event *> &kids = child_iteration_list();
     for (size_t i = 0; i < kids.size(); i++) {
         if (kids[i] && !kids[i]->is_bound())
             return kids[i]->get_rank_read_suggestion();
     }
     pet_warning(get_core(), this, "Unable to select rank to read.\n");
-    return -1;
+    return PEAT_ERROR_INVALID_PARAM;
 }
 PEAT_Clock PET_Event::get_centre_code(Event_Set_Stat::t_stat_type t)
 {

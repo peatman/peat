@@ -32,7 +32,7 @@
 #include <vector>
 
 struct GPU_Event { // tsc_u_time is for debugging purposes only!
-    GPU_Event() : ids(1, -1), request(0) {} // ids: unset top-level id
+    GPU_Event() : ids(1, PEAT_INVALID_INDEX), request(0) {} // ids: unset top-level id
     PEAT_Event_IDs ids;
     PEAT_Collective_Bytes send_bytes, recv_bytes;
     // std::vector<PEAT_Addr> addrs;
@@ -48,7 +48,7 @@ struct PEAT_GPU_Record {
     std::map<PEAT_Rank, std::string> comp_funcs; // map<source_rank, destination_properties>
     PEAT_Rank root, size;
     PEAT_MPI_Comm comm;
-    PEAT_GPU_Record() : root(-1), size(-1), comm(0)
+    PEAT_GPU_Record() : root(PEAT_INVALID_INDEX), size(PEAT_INVALID_SIZE), comm(0)
     {
         func_id = TMPI_FUNC_ID_NONE;
     };

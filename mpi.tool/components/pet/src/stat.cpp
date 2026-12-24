@@ -131,7 +131,7 @@ void Stat::add_mpi_stat(const PEAT_MPI_Func_ID func, const PEAT_Thread thread, c
     }
     // process MPI_INIT
     if (func == MPI_INIT_ID || func == MPI_INIT_THREAD_ID) {
-        if (rank_mpi_init_start != -1 || rank_mpi_init_end != -1) {
+        if (rank_mpi_init_start != PEAT_INVALID_CLOCK || rank_mpi_init_end != PEAT_INVALID_CLOCK) {
             peat_print(stderr, "Second MPI_INIT. func_id {}\n", (int)func);
         }
         rank_mpi_init_start = in;
@@ -139,7 +139,7 @@ void Stat::add_mpi_stat(const PEAT_MPI_Func_ID func, const PEAT_Thread thread, c
     }
     // process MPI_FINALIZE
     if (func == MPI_FINALIZE_ID) {
-        if (rank_mpi_finalize_start != -1 || rank_mpi_finalize_end != -1) {
+        if (rank_mpi_finalize_start != PEAT_INVALID_CLOCK || rank_mpi_finalize_end != PEAT_INVALID_CLOCK) {
             peat_print(stderr, "Second MPI_Finalize. func_id {}\n", (int)func);
         }
         rank_mpi_finalize_start = in;
@@ -278,7 +278,7 @@ PEAT_Clock Event_Set_Stat::get_latency(const PEAT_Transports t) const
         }
     }
     if (latencies.size() < enough)
-        return -1;
+        return PEAT_INVALID_CLOCK;
     std::nth_element(latencies.begin(), latencies.begin() + latencies.size() / 2, latencies.end());
     return latencies[latencies.size() / 2];
 }
@@ -308,7 +308,7 @@ void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports c
     PEAT_Func_ID_Pair fid_pair(func, parent_func);
     // one row per record: a record with both sizes (sendrecv, collectives) under the larger one; -1: a call that transfers
     // nothing by design (MPI_Comm_create, MPI_Comm_rank, ...), a row of its own, not the one of transfers of 0 bytes
-    const PEAT_Message_Size size = __max__(__max__(send_size, recv_size), (PEAT_Message_Size)-1);
+    const PEAT_Message_Size size = __max__(__max__(send_size, recv_size), (PEAT_Message_Size)PEAT_INVALID_SIZE);
     MPI_Event_Stat &event_stat = stat_per_func[t][rank][level][fid_pair][size];
     ++event_stat.num_events;
     event_stat.prolog += prolog;

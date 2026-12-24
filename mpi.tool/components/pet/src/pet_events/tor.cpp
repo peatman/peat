@@ -120,7 +120,7 @@ PEAT_Bool PET_ToR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
         if (send_key)
             peer_rank = send_key->rank;
         if (is_non_block())
-            tag = -1; // its completion tells
+            tag = PEAT_ERROR_INVALID_PARAM; // its completion tells
     }
     if (moves_nothing())
         set_treat_as_local(); // before the copy: what the persistent request starts is local too
@@ -191,7 +191,7 @@ PEAT_Bool PET_ToR_Event::place_rts(PEAT_Clock clk_start)
         rts_evt.src = rank;
         rts_evt.type = TE_Event_RTS;
         rts_evt.owner = this;
-        rts_evt.size = -1; // special transport for rts
+        rts_evt.size = PEAT_CONTROL_SIZE; // special transport for rts
         get_core()->assign_transport(rts_evt, func_id, parent_func_id);
         rts_evt.size = 0;
         rts_evt.start = clk_start + rts_evt.tr_env.pre_delay;
@@ -216,7 +216,7 @@ PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
         cts_evt.dst = get_rx_peer_rank();
         cts_evt.src = rank;
         cts_evt.owner = this;
-        cts_evt.size = -1; // special transport for cts
+        cts_evt.size = PEAT_CONTROL_SIZE; // special transport for cts
         cts_evt.type = TE_Event_CTS;
         get_core()->assign_transport(cts_evt, func_id, parent_func_id);
         cts_evt.size = 0;
@@ -303,7 +303,7 @@ PEAT_Bool PET_ToR_Event::place_ack(PEAT_Clock clk_start)
         TE_Event ack_evt;
         ack_evt.dst = get_rx_peer_rank();
         ack_evt.src = rank;
-        ack_evt.size = -1;
+        ack_evt.size = PEAT_CONTROL_SIZE;
         ack_evt.owner = this;
         ack_evt.type = TE_Event_ACK;
         get_core()->assign_transport(ack_evt, func_id, parent_func_id);
@@ -588,7 +588,7 @@ PEAT_Clock PET_ToR_Event::get_message_finish(PEAT_DIRECTION direction) const
             return rx_message.finish + post_delay;
         }
     }
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PEAT_Clock PET_ToR_Event::get_ack_finish(PEAT_DIRECTION direction) const
@@ -614,7 +614,7 @@ PEAT_Clock PET_ToR_Event::get_ack_finish(PEAT_DIRECTION direction) const
             return get_message_finish(direction);
         }
     }
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PEAT_Clock PET_ToR_Event::get_rts_finish(PEAT_DIRECTION direction) const
@@ -629,7 +629,7 @@ PEAT_Clock PET_ToR_Event::get_rts_finish(PEAT_DIRECTION direction) const
             return p_rts.finish + p_rts.tr_env.post_delay;
         }
     }
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PEAT_Clock PET_ToR_Event::get_cts_finish(PEAT_DIRECTION direction) const
@@ -644,7 +644,7 @@ PEAT_Clock PET_ToR_Event::get_cts_finish(PEAT_DIRECTION direction) const
             return p_cts.finish + p_cts.tr_env.post_delay;
         }
     }
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PEAT_Clock PET_ToR_Event::get_message_start(PEAT_DIRECTION direction) const
@@ -653,28 +653,28 @@ PEAT_Clock PET_ToR_Event::get_message_start(PEAT_DIRECTION direction) const
         return tx_message.start;
     if ((check_rx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_RX)
         return rx_message.start;
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PEAT_Clock PET_ToR_Event::get_rts_start() const
 {
     if (check_tx())
         return rts.start;
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PEAT_Clock PET_ToR_Event::get_cts_start() const
 {
     if (check_rx())
         return cts.start;
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PEAT_Clock PET_ToR_Event::get_ack_start() const
 {
     if (check_rx())
         return ack.start;
-    return -1;
+    return PEAT_INVALID_CLOCK;
 }
 
 PET_Event *PET_ToR_Event::get_real_event(PET_Event *evt)
@@ -1366,7 +1366,7 @@ PEAT_Bool PET_Probe_Event::bind_own()
     // send itself may be estimated and gone by now
     const PET_Bind_Key *send_key = bind_store.find_recv_peer(*recv_key);
     PEAT_MPI_Func_ID send_func_id = TMPI_FUNC_ID_NONE;
-    PEAT_LNum size = -1;
+    PEAT_LNum size = PEAT_INVALID_SIZE;
     if (send_key == NULL || !bind_store.find_send_info(*recv_key, send_func_id, size) || send_func_id == TMPI_FUNC_ID_NONE) {
         set_treat_as_local();
         return true;

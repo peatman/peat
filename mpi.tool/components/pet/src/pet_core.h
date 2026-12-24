@@ -131,7 +131,7 @@ class PET_Core
     PET_Node *get_pet_node(PET_Event *evt)
     {
         PEAT_Node node = evt->node;
-        if (node == -1)
+        if (node == PEAT_INVALID_INDEX)
             node = ptp->get_tgt_node(evt->rank);
         return &nodes[node];
     }

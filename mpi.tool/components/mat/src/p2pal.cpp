@@ -317,7 +317,7 @@ PEAT_Bool P2PAL::update_request(const PEAT_Rank rank, const Request_Store_Record
         }
         const PEAT_Bool was_wildcard = unresolved_wildcard(*record);
         { // a record in the matching queues can be paired by its peer's thread meanwhile; a held wildcard receive can't
-        Rank_Guard guard(*this, was_wildcard ? -1 : rank, was_wildcard ? -1 : record->peer_rank);
+        Rank_Guard guard(*this, was_wildcard ? PEAT_ERROR_INVALID_PARAM : rank, was_wildcard ? PEAT_ERROR_INVALID_PARAM : record->peer_rank);
         if (!record->is_send) {
             if (record->tag == comm_store->get_MPI_ANY_TAG()) { // any tag
                 record->tag = tag;
@@ -676,8 +676,8 @@ void P2PAL::parse_Local(PEAT_Rank rank, const Tractor_Event &event)
     record.comm = comm;
     record.rank = rank;
     record.size = 0;
-    record.peer_rank = -1;
-    record.tag = -1;
+    record.peer_rank = PEAT_ERROR_INVALID_PARAM;
+    record.tag = PEAT_ERROR_INVALID_PARAM;
     Phase lPh;
     lPh.func_id = event.func_id;
     lPh.tid= event.tid;

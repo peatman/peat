@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 struct Phase {
-    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, -1), thread_id(-1) {} // ids: unset top-level id
+    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, PEAT_INVALID_INDEX), thread_id(PEAT_INVALID_INDEX) {} // ids: unset top-level id
     ~Phase()
     {
         addrs.clear();
@@ -91,7 +91,7 @@ struct PEAT_P2P_Record {
     PEAT_MPI_Func_ID func_id[3];
     PEAT_LNum bytes;
     PEAT_Rank rank, peer;
-    PEAT_P2P_Record() : bytes(0), rank(-1), peer(-1)
+    PEAT_P2P_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
@@ -130,7 +130,7 @@ struct PEAT_GPUT_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_LNum bytes;
     PEAT_Rank rank;
-    PEAT_GPUT_Record() : bytes(0), rank(-1)
+    PEAT_GPUT_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
@@ -161,7 +161,7 @@ struct PEAT_GPUE_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_Rank rank;
     PEAT_Handle handle;
-    PEAT_GPUE_Record() : rank(-1), handle(0)
+    PEAT_GPUE_Record() : rank(PEAT_ERROR_INVALID_PARAM), handle(0)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;

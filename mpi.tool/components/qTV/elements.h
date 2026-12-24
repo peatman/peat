@@ -417,7 +417,7 @@ class Elements
     TV_TraceParts *shown;
     bool add_event(TV_Event* event, TV_TraceParts& tp);
     bool add_transport_event(TV_Transport_Event* event, TV_TraceParts& tp);
-    void add_message(TV_Event *from, TV_Event *to, TV_Pen_Message_Type type, TV_TraceParts &tp, PEAT_Rank rank = -1, PEAT_UID index = -1);
+    void add_message(TV_Event *from, TV_Event *to, TV_Pen_Message_Type type, TV_TraceParts &tp, PEAT_Rank rank = PEAT_ERROR_INVALID_PARAM, PEAT_UID index = PEAT_INVALID_INDEX);
     void cut_events(PEAT_Rank rank, PEAT_UID max_uid)
     {
         eventsV[rank].resize(max_uid);

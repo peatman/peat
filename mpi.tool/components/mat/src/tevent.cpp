@@ -117,8 +117,8 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     }
 
     func_class = PEAT_PROP_CLASS_LOCAL; /* (default decision) */
-    landbuf.buf_size = -1;
-    landbuf.buf_count = -1;
+    landbuf.buf_size = PEAT_INVALID_SIZE;
+    landbuf.buf_count = PEAT_INVALID_SIZE;
     // class dependent part
     if (func_id >= MPI_START_FILE_GROUP && func_id < MPI_END_FILE_GROUP) {
         func_class = PEAT_PROP_CLASS_FIO;
@@ -260,11 +260,11 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     if (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) {
         func_class = PEAT_PROP_CLASS_OMPT;
         // tractor writes kind:endpoint:task_data:parallel_data:addr_id after the function id (tractor.cpp, OMPT group)
-        OMPT.kind = -1;
-        OMPT.endpoint = -1;
-        OMPT.task_data = -1;
-        OMPT.parallel_data = -1;
-        OMPT.addr_id = -1;
+        OMPT.kind = PEAT_INVALID_INDEX;
+        OMPT.endpoint = PEAT_INVALID_INDEX;
+        OMPT.task_data = PEAT_INVALID_INDEX;
+        OMPT.parallel_data = PEAT_INVALID_INDEX;
+        OMPT.addr_id = PEAT_INVALID_INDEX;
         extract(OMPT.kind, line_mpi.at(b + 1));
         extract(OMPT.endpoint, line_mpi.at(b + 2));
         extract(OMPT.task_data, line_mpi.at(b + 3));

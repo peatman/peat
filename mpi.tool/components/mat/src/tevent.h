@@ -99,7 +99,7 @@ struct Tractor_Event : public Phase {
     std::vector<PEAT_UID> addrs;
     std::vector<PEAT_MPI_Memory_Buffer> buffers;
 
-    Tractor_Event() : func_class(PEAT_PROPERTY_NONE), rank(-1), num_children(0), level(0) {}
+    Tractor_Event() : func_class(PEAT_PROPERTY_NONE), rank(PEAT_ERROR_INVALID_PARAM), num_children(0), level(0) {}
     Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, const String_Split &line_trace, const PEAT_Bool read_times, const PEAT_Num num_hwcs, const PEAT_Num num_addrs, Address_File_Storage *user_region_file, const Communicators *comm_store, const Model_ID &model_id);
     void get_extra_txrx(const String_Split &line, const Communicators *comm_store);
     std::string to_string() const;
@@ -112,7 +112,7 @@ struct Tractor_Event : public Phase {
         statuses.clear();
         addrs.clear();
         buffers.clear();
-        num_children = -1;
+        num_children = PEAT_INVALID_SIZE;
     }
     union {
         // class specific values
@@ -128,7 +128,7 @@ struct Tractor_Event : public Phase {
 
         struct {
             PEAT_MPI_Comm comm = 0;
-            PEAT_Signed_Num buf_size = -1, buf_count = -1;
+            PEAT_Signed_Num buf_size = PEAT_INVALID_SIZE, buf_count = PEAT_INVALID_SIZE;
         } landbuf;
 
         struct {
@@ -174,11 +174,11 @@ struct Tractor_Event : public Phase {
         } MPIFIO;
         /*          OMPT: the fields tractor writes after the function id, passed through to pet (PET_OMPT_Event::read_event) */
         struct {
-            int kind = -1;
-            int endpoint = -1;
-            long long task_data = -1;
-            long long parallel_data = -1;
-            long long addr_id = -1; // code address id (map file)
+            int kind = PEAT_INVALID_INDEX;
+            int endpoint = PEAT_INVALID_INDEX;
+            long long task_data = PEAT_INVALID_INDEX;
+            long long parallel_data = PEAT_INVALID_INDEX;
+            long long addr_id = PEAT_INVALID_INDEX; // code address id (map file)
         } OMPT;
     };
     struct {
@@ -413,8 +413,8 @@ struct Tractor_Request_Event : public Phase {
     PEAT_Rank rank;
     PEAT_Rank peer;
     int pc_level;
-    Tractor_Request_Event() : request(0), rank(-1), peer(-1), pc_level(-1) {};
-    Tractor_Request_Event(Phase &phcn, PEAT_MPI_Request req, PEAT_Rank r, PEAT_Rank p) : Phase(phcn), request(req), rank(r), peer(p), pc_level(-1) {};
+    Tractor_Request_Event() : request(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM), pc_level(PEAT_INVALID_INDEX) {};
+    Tractor_Request_Event(Phase &phcn, PEAT_MPI_Request req, PEAT_Rank r, PEAT_Rank p) : Phase(phcn), request(req), rank(r), peer(p), pc_level(PEAT_INVALID_INDEX) {};
     PEAT_Num pack(char *ptr) const
     {
         PEAT_Num ssize = 0, ptr_it = 0;

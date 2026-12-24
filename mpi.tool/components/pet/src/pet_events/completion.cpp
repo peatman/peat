@@ -685,14 +685,14 @@ PEAT_Clock PET_Completion_Event::get_event_start() const
 {
     const size_t size = nested_events.size();
     if (size)
-        return nested_events[0]->is_estimated() ? nested_events[0]->e_time.func.in : -1;
+        return nested_events[0]->is_estimated() ? nested_events[0]->e_time.func.in : PEAT_INVALID_CLOCK;
     return e_time.func.in;
 }
 PEAT_Clock PET_Completion_Event::get_event_finish() const
 {
     const size_t size = nested_events.size();
     if (size)
-        return nested_events[size - 1]->is_estimated() ? nested_events[size - 1]->e_time.func.out : -1;
+        return nested_events[size - 1]->is_estimated() ? nested_events[size - 1]->e_time.func.out : PEAT_INVALID_CLOCK;
     return e_time.func.in;
 }
 PEAT_Bool PET_Completion_Event::split_event()
@@ -731,14 +731,14 @@ PEAT_Bool PET_Completion_Event::initiate()
         return true;
     }
     if (is_request_release()) { // OpenMPI's request-release equivalent
-        PEAT_Clock max_finish = -1;
+        PEAT_Clock max_finish = PEAT_INVALID_CLOCK;
         for (std::vector<PET_Request>::iterator req_it = started.begin(); req_it != started.end(); ++req_it) {
             PET_ToR_Event *event = static_cast<PET_ToR_Event *>(req_it->event);
             PEAT_Clock finish = event->get_ack_finish(PEAT_DIRECTION_AUTO_SELECT);
             if (finish > 0) {
                 max_finish = __max__(max_finish, finish);
             } else {
-                max_finish = -1;
+                max_finish = PEAT_INVALID_CLOCK;
                 break;
             }
         }

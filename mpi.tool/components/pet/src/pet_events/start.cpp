@@ -88,7 +88,7 @@ PEAT_Num PET_Start_Event::adopted_from(PEAT_Num i, int step) const
         if (started[k].adopted)
             return (PEAT_Num)k;
     }
-    return (PEAT_Num)-1;
+    return (PEAT_Num)PEAT_INVALID_INDEX;
 }
 
 PEAT_Bool PET_Start_Event::any_driven() const
@@ -348,7 +348,7 @@ PET_Event *PET_Start_Event::get_first_child_event()
 };
 PET_Event *PET_Start_Event::get_last_child_event()
 {
-    int_event_index = started.empty() ? (PEAT_Num)-1 : adopted_from(started.size() - 1, -1);
+    int_event_index = started.empty() ? (PEAT_Num)PEAT_INVALID_INDEX : adopted_from(started.size() - 1, -1);
     if (int_event_index >= started.size() || started.at(int_event_index).event == NULL)
         return this;
     return started.at(int_event_index).event;
@@ -364,7 +364,7 @@ PET_Event *PET_Start_Event::get_next_child_event()
 };
 PET_Event *PET_Start_Event::get_prev_child_event()
 {
-    int_event_index = int_event_index == 0 || int_event_index >= started.size() ? (PEAT_Num)-1 : adopted_from(int_event_index - 1, -1);
+    int_event_index = int_event_index == 0 || int_event_index >= started.size() ? (PEAT_Num)PEAT_INVALID_INDEX : adopted_from(int_event_index - 1, -1);
     if (int_event_index >= started.size() || started.at(int_event_index).event == NULL)
         return this;
     return started.at(int_event_index).event;
@@ -514,10 +514,10 @@ PEAT_Bool PET_Start_Event::estimate(Estimation_Event *event)
 
 PEAT_Message_Size PET_Start_Event::get_tx_bytes() const
 {
-    PEAT_Message_Size tx_bytes = -1;
+    PEAT_Message_Size tx_bytes = PEAT_INVALID_SIZE;
     for_each_started([this, &tx_bytes](PET_Event *evt) {
         if (evt->check_real_tx()) {
-            if (tx_bytes == -1)
+            if (tx_bytes == PEAT_INVALID_SIZE)
                 tx_bytes = 0;
             PEAT_Message_Size size = evt->get_tx_bytes();
             if (size < 0)
@@ -529,10 +529,10 @@ PEAT_Message_Size PET_Start_Event::get_tx_bytes() const
 }
 PEAT_Message_Size PET_Start_Event::get_rx_bytes() const
 {
-    PEAT_Message_Size rx_bytes = -1;
+    PEAT_Message_Size rx_bytes = PEAT_INVALID_SIZE;
     for_each_started([this, &rx_bytes](PET_Event *evt) {
         if (evt->check_real_rx()) {
-            if (rx_bytes == -1)
+            if (rx_bytes == PEAT_INVALID_SIZE)
                 rx_bytes = 0;
             PEAT_Message_Size size = evt->get_rx_bytes();
             if (size < 0)

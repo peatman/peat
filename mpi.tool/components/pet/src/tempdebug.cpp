@@ -162,7 +162,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 		pet_throw_error(NULL, NULL, NULL, peat_format("Can't open file (to write) {}\n", name).c_str());
 	}
 	gzFile prof_file_ptr = profile_file.get_file_ptr(0);
-	PEAT_BW ideal_bw_corrected = -1;
+	PEAT_BW ideal_bw_corrected = PEAT_INVALID_CLOCK;
 	start_over:
 	for ( PEAT_Transports t = PEAT_TRANSPORT_DDR; t < PEAT_TRANSPORT_MAX; t = t_inc( t ) ) {
 		if ( t == PEAT_TRANSPORT_COLLECTIVE ) continue;
@@ -708,8 +708,8 @@ static PEAT_MPI_Func_ID blocking_send_of(PEAT_MPI_Func_ID func_id)
     }
 }
 struct PET_Transport_Stat {
-    PEAT_Message_Size message_size = -1;
-    PEAT_Clock min_val = -1, avg_val = -1, median_val = -1, max_val = -1, transport_val = -1;
+    PEAT_Message_Size message_size = PEAT_INVALID_SIZE;
+    PEAT_Clock min_val = PEAT_INVALID_CLOCK, avg_val = PEAT_INVALID_CLOCK, median_val = PEAT_INVALID_CLOCK, max_val = PEAT_INVALID_CLOCK, transport_val = PEAT_INVALID_CLOCK;
     PEAT_Ratio u_st_dev_val = 0.0;
     PEAT_Bool is_rdv = false, is_acked = false;
     PEAT_BW real_bw = 0;
@@ -919,7 +919,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                     PEAT_LNum index = 0;
                     PEAT_LNum avg_val = 0;
                     PEAT_LNum min_val = LLONG_MAX;
-                    PEAT_LNum median_val = -1;
+                    PEAT_LNum median_val = PEAT_INVALID_CLOCK;
                     PEAT_LNum max_val = 0;
                     PEAT_LNum ustdev_val = 0;
                     PEAT_LNum effective_events = 0;
@@ -1037,7 +1037,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             most_bw_corrected[t][fid_pair] = separate_cpu_time(transport_stat_corrected[t][fid_pair], cpu_clock_divider, rdv_wait);
 #else
             PEAT_LAT least_transport = LLONG_MAX;
-            PEAT_Message_Size least_transport_size = -1;
+            PEAT_Message_Size least_transport_size = PEAT_INVALID_SIZE;
             for (std::map<PEAT_Message_Size, PET_Transport_Stat>::iterator message_size_it = funcid_it->second.begin(); message_size_it != funcid_it->second.end(); ++message_size_it) {
                 PEAT_Message_Size message_size = message_size_it->first;
                 if (most_bw[t][fid_pair] < message_size_it->second.real_bw) {
@@ -1213,7 +1213,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                     global_max_post_delay = max_post_delay;
             }
             PEAT_Ratio ratio_bw = most_bw_corrected[t].at(bw_pair) / most_bw_all, ratio_lat = 1.0;
-            PEAT_Clock rts_size = -1;
+            PEAT_Clock rts_size = PEAT_CONTROL_SIZE;
             corrections += peat_format(":{}:{:.6g}:{:.6g}", rts_size, ratio_bw, ratio_lat);
             corrections += peat_format(":{}:{}", (PEAT_LAT)global_min_pre_delay, (PEAT_LAT)global_min_post_delay);
             corrections += peat_format(":{}:{}", (PEAT_LAT)global_avg_pre_delay, (PEAT_LAT)global_avg_post_delay);

@@ -120,7 +120,7 @@ class Communicators
     PEAT_Rank frame_hw_field_size;
 
     struct Time_Stamps {
-        Time_Stamps() : after_init_time(0), after_finalize_time(0), after_init_tsc(0), after_finalize_tsc(0), after_init_time_shift(0), rank_freq(-1), first_tsc(0) {}
+        Time_Stamps() : after_init_time(0), after_finalize_time(0), after_init_tsc(0), after_finalize_tsc(0), after_init_time_shift(0), rank_freq(PEAT_INVALID_CLOCK), first_tsc(0) {}
         PEAT_Clock after_init_time;      // rank real time after MPI_Init time stamps in real nanoseconds
         PEAT_Clock after_finalize_time;  // rank real time after MPI_Finalize time stamps in real nanoseconds
         PEAT_Clock after_init_tsc;       // rank real time after MPI_Init time stamps in TSC

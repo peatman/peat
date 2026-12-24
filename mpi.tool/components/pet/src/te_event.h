@@ -76,15 +76,15 @@ struct TE_Event {
     TE_Timeline *src_timeline, *dst_timeline;
     PET_Event *owner;
     PEAT_Trasport_Environment tr_env;
-    PEAT_Clock o_sent = -1; // an eager message of a blocking send: when the transport part of the send ended in the trace (pet -g)
+    PEAT_Clock o_sent = PEAT_INVALID_CLOCK; // an eager message of a blocking send: when the transport part of the send ended in the trace (pet -g)
     TE_Event *driver_event;
-    TE_Event() : order_id(-1), global_order_id(-1), completed_id(-1), uniq_id(-1),
-                 start(-1), t_finish(LLONG_MAX), finish(-1), valid_till(-1),
-                 stage_finish(-1), ideal_finish(-1),
-                 type(TE_Event_None), size(-1), num_units(-1), remainder(-1),
-                 src(-2), dst(-2),
-                 n_src(-2), n_dst(-2),
-                 p_src(-2), p_dst(-2),
+    TE_Event() : order_id(PEAT_INVALID_INDEX), global_order_id(PEAT_INVALID_INDEX), completed_id(PEAT_INVALID_INDEX), uniq_id(PEAT_INVALID_INDEX),
+                 start(PEAT_INVALID_CLOCK), t_finish(LLONG_MAX), finish(PEAT_INVALID_CLOCK), valid_till(PEAT_INVALID_CLOCK),
+                 stage_finish(PEAT_INVALID_CLOCK), ideal_finish(PEAT_INVALID_CLOCK),
+                 type(TE_Event_None), size(PEAT_INVALID_SIZE), num_units(PEAT_INVALID_SIZE), remainder(PEAT_INVALID_SIZE),
+                 src(PEAT_ERROR_INVALID_PARAM), dst(PEAT_ERROR_INVALID_PARAM),
+                 n_src(PEAT_INVALID_INDEX), n_dst(PEAT_INVALID_INDEX),
+                 p_src(PEAT_INVALID_INDEX), p_dst(PEAT_INVALID_INDEX),
                  is_blocking(false), last_part(true),
                  src_timeline(NULL), dst_timeline(NULL),
                  owner(NULL),

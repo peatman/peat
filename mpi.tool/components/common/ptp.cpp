@@ -343,7 +343,7 @@ void PTP::initialize(const std::map<PEAT_Rank, std::string> &commonfile_names, c
         PEAT_Bool hasMoreLines = true;
         while (hasMoreLines) {
             hasMoreLines = app_files.read_lines(lines, 0, ':');
-            parse(lines, -1);
+            parse(lines, PEAT_ANY_RANK);
         }
         File_Storage_GZ com_ext(commonfile_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
         if (!com_ext.is_any_file_good()) {
@@ -478,7 +478,7 @@ PEAT_Proc PTP::get_src_package(PEAT_Rank rank)
         if (globals.verbose)
             peat_print(stderr, "PTP::get_src_package. No requested ranks available, rank {}({})\n", rank, rank_to_proc_src.count(rank));
     }
-    return -1;
+    return PEAT_INVALID_INDEX;
 }
 PEAT_Proc PTP::get_tgt_package(PEAT_Rank rank)
 {
@@ -494,7 +494,7 @@ PEAT_Proc PTP::get_tgt_package(PEAT_Rank rank)
         if (globals.verbose)
             peat_print(stderr, "PTP::get_tgt_package. No requested ranks available, rank {}({})\n", rank, rank_to_proc_tgt.count(rank));
     }
-    return -1;
+    return PEAT_INVALID_INDEX;
 }
 
 PEAT_Num PTP::get_numa_pp(PEAT_Node node, PEAT_Node numa_node)

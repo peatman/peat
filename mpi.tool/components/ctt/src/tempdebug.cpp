@@ -145,8 +145,8 @@ void  Request::process_remote_request(PEAT_Signed_Num size, PEAT_Rank src) {
                 urpu_record record;//Fill 'record' structure for further writing.
                 record.comm = 0;
                 record.rank = temp_req_event.rank;
-                record.peer_rank = -1;
-                record.tag = -1;
+                record.peer_rank = PEAT_ERROR_INVALID_PARAM;
+                record.tag = PEAT_ERROR_INVALID_PARAM;
                 record.size = 0;
                 record.ph[2] = temp_req_event;
                 record.pc_level = temp_req_event.pc_level;
@@ -154,13 +154,13 @@ void  Request::process_remote_request(PEAT_Signed_Num size, PEAT_Rank src) {
                 return;
             }
         }
-        PEAT_Bool found_one_p2_p = parse_p2_p_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, -2, -1, temp_req_event.pc_level, qt_send, qt_send);
+        PEAT_Bool found_one_p2_p = parse_p2_p_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, PEAT_ERROR_INVALID_PARAM, PEAT_ERROR_INVALID_PARAM, temp_req_event.pc_level, qt_send, qt_send);
         PEAT_Bool found_one_collective = false;
         if(!found_one_p2_p) {
             PEAT_Bool found_one_collective = parse_collective_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, temp_req_event.pc_level);
             if(!found_one_collective) {
                 peat_print(stderr, "Request {:x} is 'lost'. Rank: {}. uniq_id: {} Skipped.\n", (unsigned long long)temp_req_event.request, temp_req_event.rank, temp_req_event.uniq_id);
-                PEAT_Bool found_one_p2_pr = parse_p2_p_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, -2, -1, temp_req_event.pc_level, qt_send, qt_send);
+                PEAT_Bool found_one_p2_pr = parse_p2_p_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, PEAT_ERROR_INVALID_PARAM, PEAT_ERROR_INVALID_PARAM, temp_req_event.pc_level, qt_send, qt_send);
                 if(!found_one_p2_pr) {
                     PEAT_Bool found_one_collective = parse_collective_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, temp_req_event.pc_level);
                 }
@@ -248,8 +248,8 @@ void Request::parse_cn(const PEAT_Rank rank, Tractor_Event &event) {
     record.pc_level = event.PControl.ctl;
     record.comm = 0;
     record.rank = rank;
-    record.peer_rank = -1;
-    record.tag = -1;
+    record.peer_rank = PEAT_ERROR_INVALID_PARAM;
+    record.tag = PEAT_ERROR_INVALID_PARAM;
     record.size = 0;
 
     Phase ph_cn;

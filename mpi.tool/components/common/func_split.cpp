@@ -114,7 +114,7 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
         break;
     case PEAT_RT_Record_Cost: {
         PEAT_MPI_Func_ID ids[2] = {TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE}; // function, parent
-        Record_Cost cost = {0, -1, -1};
+        Record_Cost cost = {0, PEAT_INVALID_CLOCK, PEAT_INVALID_CLOCK};
         PEAT_Bool known = line.size() == 6;
         if (known) {
             extract(cost.frequency, line.at(1));
@@ -140,7 +140,7 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
             peat_print(stderr, "Function split profile: a line of {} fields is ignored, {} + {} per size are expected.\n", line_size, line_header, size_fields);
             return;
         }
-        int t = -1;
+        int t = PEAT_INVALID_INDEX;
         extract(t, line.at(1));
         const PEAT_MPI_Func_ID func_id = global_func_id.idx_by_name(line.at(3));
         const PEAT_MPI_Func_ID parent_func_id = global_func_id.idx_by_name(line.at(4));

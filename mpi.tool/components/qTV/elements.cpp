@@ -277,7 +277,7 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
                 PEAT_Rank rank_num = 0;
                 /*  Following 2 events will be holding conditionaly sender and receiver parts of bytes in case they are different */
                 for (int i = 2; i < line_size;) { // rank:ids pairs, ids are the trace's id columns
-                    PEAT_Rank rank = -1;
+                    PEAT_Rank rank = PEAT_ERROR_INVALID_PARAM;
                     extract(rank, trace_line_bind.at(i));
                     rank_num++;
                     PEAT_Event_IDs coll_ids;
@@ -310,7 +310,7 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
                         }
                     }
                 }
-                size_t index = -1;
+                size_t index = PEAT_INVALID_INDEX;
                 if (tmp.events.size() > 1) {
                     if (!find_collective(tmp)) {
                         coll[rank].push_back(tmp);
@@ -318,16 +318,16 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
                     }
                     // drawn in the resolve step after the bind files are read: whether this is a nonblocking/persistent
                     // collective (and so also has completions to draw) is only known from the completion lines
-                    if (index != (size_t)-1)
+                    if (index != (size_t)PEAT_INVALID_INDEX)
                         pending_colls[rank].push_back(index);
                 }
             } break;
             case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:initA:func_B:rank_B:idsB:initB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
-                PEAT_Rank from_rank = -1;
+                PEAT_Rank from_rank = PEAT_ERROR_INVALID_PARAM;
                 extract(from_rank, trace_line_bind.at(2));
                 PEAT_Event_IDs from_ids;
                 int pos = bind_ids(trace_line_bind, 3, from_rank, from_ids);
-                PEAT_Rank to_rank = -1;
+                PEAT_Rank to_rank = PEAT_ERROR_INVALID_PARAM;
                 extract(to_rank, trace_line_bind.at(pos + 1));
                 PEAT_Event_IDs to_ids;
                 pos = bind_ids(trace_line_bind, pos + 2, to_rank, to_ids);
@@ -553,7 +553,14 @@ bool Elements::load_model_data(QProgressBar *pb, QScrollBar *sr,
                 max_clock = LLONG_MAX;
             do {
                 TV_Event *event = NULL;
-                rc = get_event(ranks_to_load_v[r], &mpi_files, min_clock, max_clock, &event, ptp);
+                try { // an exception must not leave the parallel region
+                    rc = get_event(ranks_to_load_v[r], &mpi_files, min_clock, max_clock, &event, ptp);
+                } catch (const std::exception &e) {
+                    peat_warning(peat_format("Rank:{}: a record can't be read, the rest of the rank is skipped. {}\n", ranks_to_load_v[r], e.what()).c_str());
+                    delete event;
+                    event = NULL;
+                    rc = false;
+                }
 
 #ifdef _OPENMP
                 if (omp_get_thread_num() == 0)
@@ -606,7 +613,12 @@ bool Elements::load_model_data(QProgressBar *pb, QScrollBar *sr,
                 // for (std::map<PEAT_Rank, std::string>::const_iterator bindFileIt = bindFileNames.cbegin(); bindFileIt != bindFileNames.cend(); ++bindFileIt) {
                 PEAT_Bool rc = true;
                 do {
-                    rc = get_message(r, &bind_files, tp);
+                    try {
+                        rc = get_message(r, &bind_files, tp);
+                    } catch (const std::exception &e) {
+                        peat_warning(peat_format("Bind file {}: a record can't be read, the rest of the file is skipped. {}\n", r, e.what()).c_str());
+                        rc = false;
+                    }
 #ifdef _OPENMP
                     if (omp_get_thread_num() == 0)
 #endif
@@ -662,7 +674,12 @@ bool Elements::load_model_data(QProgressBar *pb, QScrollBar *sr,
                 PEAT_Bool rc = true;
                 do {
                     TV_Transport_Event *transport_event = NULL;
-                    rc = get_transport_event(rank, &transport_files, &transport_event);
+                    try {
+                        rc = get_transport_event(rank, &transport_files, &transport_event);
+                    } catch (const std::exception &e) {
+                        peat_warning(peat_format("Rank:{}: a transport record can't be read, the rest of the file is skipped. {}\n", rank, e.what()).c_str());
+                        rc = false;
+                    }
                     if (transport_event) {
                         if (transport_event->e_time.func.out < min_clock) { // saturation issue
                             delete transport_event;
@@ -811,9 +828,9 @@ bool Elements::parse_trace_info_file(
             events_transportV[i].resize(user_regions->last_transport_event_idx.at(i) + 1);
 #ifdef QTV_TR_VECTOR
             events_tr[i].resize(user_regions->last_event_idx.at(i) + 1);
-            std::fill(events_tr[i].begin(), events_tr[i].end(), -1);
+            std::fill(events_tr[i].begin(), events_tr[i].end(), PEAT_INVALID_INDEX);
             events_transport_tr[i].resize(user_regions->last_transport_event_idx.at(i) + 1);
-            std::fill(events_transport_tr[i].begin(), events_transport_tr[i].end(), -1);
+            std::fill(events_transport_tr[i].begin(), events_transport_tr[i].end(), PEAT_INVALID_INDEX);
 #endif
         }
     }
@@ -1338,6 +1355,8 @@ bool Elements::find_idx(PEAT_Rank rank, PEAT_UID idx)
 }
 TV_Event *Elements::find_event(PEAT_Rank rank, PEAT_UID top_id) const
 {
+    if (rank < 0 || static_cast<size_t>(rank) >= events_tr.size()) // a bind line may name a rank that the trace doesn't have
+        return NULL;
 #ifdef QTV_TR_VECTOR
     if (top_id < 0 || events_tr[rank].size() <= static_cast<size_t>(top_id))
         return NULL;
@@ -1461,6 +1480,8 @@ bool Elements::add_event(TV_Event *event, TV_TraceParts &tp)
         } while (true);
 #endif
         PEAT_Thread &max_tid = max_class_tid[event->rank][event->tv_class()];
+        if (event->ids[0] < 0 || static_cast<size_t>(event->ids[0]) >= eventsV[event->rank].size())
+            return false; // a misread id, the trace has no such record
         if (!event->is_nested()) {
             eventsV[event->rank][event->ids[0]] = event;
             if (event->thread + 1 > max_tid)
@@ -1482,6 +1503,8 @@ bool Elements::add_transport_event(TV_Transport_Event* event, TV_TraceParts& tp)
     if (!tp.transport_functions)
         return false;
 
+    if (event->ids[0] < 0 || static_cast<size_t>(event->ids[0]) >= events_transportV[event->rank].size())
+        return false; // a misread id, the trace has no such record
     try {
         PEAT_Thread &max_tid = max_class_tid[event->rank][TV_CLASS_TRANSPORT];
         if (event->thread + 1 > max_tid)
@@ -1615,7 +1638,7 @@ void Elements::get_functions_in_region(QTableWidget *mpi_tw, QTableWidget *omp_t
             return;
         QString tt;
         QString source_file;
-        int source_line = -1;
+        int source_line = PEAT_INVALID_INDEX;
         QVariantMap userData;
         for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
             const PEAT_UID addr = e->addrs->addr[addr_num];
@@ -1826,7 +1849,7 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                         QString tt;
                         QString ttf;
                         QString source_file;
-                        int source_line = -1;
+                        int source_line = PEAT_INVALID_INDEX;
                         QVariantMap userData;
 
                         for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
@@ -1943,7 +1966,7 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                 if (user_regions) {
                     QString tt;
                     QString source_file;
-                    int source_line = -1;
+                    int source_line = PEAT_INVALID_INDEX;
                     QVariantMap userData;
 
                     for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
@@ -2124,9 +2147,9 @@ void Elements::get_events(int x, int y, int width, std::vector<TV_Event *> &foun
 {
     // Implement the logic to generate the tooltip based on the x and y coordinates
     // simple linear search at the moment, can be optimized later
-    int rank = -1;
-    int thread = -1;
-    int timeline = -1;
+    int rank = PEAT_ERROR_INVALID_PARAM;
+    int thread = PEAT_INVALID_INDEX;
+    int timeline = PEAT_INVALID_INDEX;
     for (int r = 0; r < ranks_to_load_v.size() && paint.thread_height > 0; ++r) {
         if (row_hidden(r))
             continue; // not in the picture: its rows take no place

@@ -241,16 +241,16 @@ PEAT_Bool PET_TaR_Event::estimate(Estimation_Event *event)
    the two, -1 while either is still running; with both directions on MPI_PROC_NULL, the call's own end. */
 PEAT_Clock PET_TaR_Event::get_ack_finish(PEAT_DIRECTION direction) const
 {
-    PEAT_Clock tx = -1, rx = -1;
+    PEAT_Clock tx = PEAT_INVALID_CLOCK, rx = PEAT_INVALID_CLOCK;
     if (check_tx()) {
         if (get_up_status(PEAT_DIRECTION_TX))
-            tx = p_ack.finish > 0 ? p_ack.finish + p_ack.tr_env.post_delay : -1;
+            tx = p_ack.finish > 0 ? p_ack.finish + p_ack.tr_env.post_delay : PEAT_INVALID_CLOCK;
         else
             tx = get_message_finish(PEAT_DIRECTION_TX);
     }
     if (check_rx()) {
         if (get_up_status(PEAT_DIRECTION_RX))
-            rx = ack.finish > 0 ? ack.finish + ack.tr_env.post_delay : -1;
+            rx = ack.finish > 0 ? ack.finish + ack.tr_env.post_delay : PEAT_INVALID_CLOCK;
         else
             rx = get_message_finish(PEAT_DIRECTION_RX);
     }
@@ -259,7 +259,7 @@ PEAT_Clock PET_TaR_Event::get_ack_finish(PEAT_DIRECTION direction) const
     if (direction == PEAT_DIRECTION_RX)
         return rx;
     if ((check_tx() && tx < 0) || (check_rx() && rx < 0))
-        return -1;
+        return PEAT_INVALID_CLOCK;
     if (!check_tx() && !check_rx())
         return e_time.mpi.out;
     return __max__(tx, rx);

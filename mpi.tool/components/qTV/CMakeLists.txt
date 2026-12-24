@@ -26,8 +26,6 @@ set(CMAKE_AUTORCC ON)
 
 set(CMAKE_CONFIGURATION_TYPES "Debug;Release;RelWithDebInfo;MinSizeRel" CACHE STRING "Available build types" FORCE)
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set (CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Widgets Svg)
@@ -175,6 +173,7 @@ else()
     endif()
 endif()
 
+target_compile_features(qTV PRIVATE cxx_std_20)
 target_link_libraries(qTV PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Svg OpenMP::OpenMP_CXX ${TV_ZLIB})
 
 # Help: help/qTV.qhp (Qt Help project over help/*.html) is compiled into qTV.qch, placed next to the

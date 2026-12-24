@@ -50,7 +50,7 @@ MAT_Collectives_Record::~MAT_Collectives_Record()
 {
     delete coll_event;
 }
-Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc_time(s.tsc_time), tsc_u_time(s.tsc_u_time)
+Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc_time(s.tsc_time), tsc_u_time(s.tsc_u_time), root(PEAT_INVALID_INDEX)
 {
     switch(s.func_class) {
     case PEAT_PROP_CLASS_FIO:
@@ -60,6 +60,7 @@ Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc
     case PEAT_PROP_CLASS_COLLECTIVE:
         request = permanent_request = s.Collective.request;
         comm = s.Collective.comm;
+        root = s.Collective.root;
         break;
     case PEAT_PROP_CLASS_COMM:
         request = permanent_request = s.Comms.request;
@@ -195,7 +196,7 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
 #endif
         } else {
 #ifdef PEAT_MPI
-            root_rank = -1; // auto select
+            root_rank = PEAT_ANY_RANK; // auto select
 #endif
             output_bind->puts(root_rank, final);
             collectives_bound++;
@@ -219,9 +220,10 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
             // if (prop.permanent_request > 0) r_col.comp_funcs[rank] = global_func_id.name_by_idx(prop.completion.func_id);
             if (prop->permanent_request > 0)
                 r_col.comp_func = global_func_id.name_by_idx(prop->ph.func_id); // TODO remove
+            if (prop->root >= 0) // the root group of an intercommunicator passes MPI_ROOT and MPI_PROC_NULL, the other one the rank
+                r_col.root = prop->root;
             uids += peat_format(" {},{}", rank, peat_ids_string(prop->ph.ids));
         }
-        r_col.root = record.root;
         r_col.size = record.size;
         r_col.comm = record.comm;
         int pc_level = record.pc_level;

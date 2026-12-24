@@ -86,7 +86,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Time_Parts event_parts, o_event_parts;
     PEAT_Bool parts_measured = false; // the parts come from transport or nested records
     PEAT_Bool parts_from_profile = false; // the parts come from the function split file; neither: from --no-pe-split
-    PEAT_Clock cpu_prolog = -1, cpu_epilog = -1; // own cpu time before the first and after the last transfer, as traced; -1: not measured
+    PEAT_Clock cpu_prolog = PEAT_INVALID_CLOCK, cpu_epilog = PEAT_INVALID_CLOCK; // own cpu time before the first and after the last transfer, as traced; -1: not measured
     PEAT_Clock nested_in_prolog = 0, nested_in_epilog = 0; // time of nested records inside these parts: not cpu time of this call
     PEAT_Rank rank;
     PEAT_Node node;
@@ -165,11 +165,11 @@ struct PET_Event : public PET_Time_Event {
         bound = subtree_bound;
         return bound;
     }
-    PEAT_UID sub_index() const { return ids.size() > 1 ? ids[1] : -1; } // index inside the top-level call (depth one)
+    PEAT_UID sub_index() const { return ids.size() > 1 ? ids[1] : PEAT_INVALID_INDEX; } // index inside the top-level call (depth one)
     void set_sub_index(PEAT_UID index)                                    // synthetic records created by PET (persistent request starts)
     {
-        PEAT_UID top = ids.empty() ? -1 : ids[0];
-        ids.assign(ids.size() < 2 ? 2 : ids.size(), -1);
+        PEAT_UID top = ids.empty() ? PEAT_INVALID_INDEX : ids[0];
+        ids.assign(ids.size() < 2 ? 2 : ids.size(), PEAT_INVALID_INDEX);
         ids[0] = top;
         ids[1] = index;
     }
@@ -285,8 +285,8 @@ struct PET_Event : public PET_Time_Event {
     virtual PEAT_Clock get_overlap() const;   // a compound call: the sum over its children, else 0
     virtual PEAT_Clock get_transport() const; // a compound call: the sum over its children, else 0
     // a nonblocking operation, for the call completing it: when its transfer starts and when it is through, -1 until modelled
-    virtual PEAT_Clock get_transfer_start() const { return -1; }
-    virtual PEAT_Clock get_transfer_finish() const { return -1; }
+    virtual PEAT_Clock get_transfer_start() const { return PEAT_INVALID_CLOCK; }
+    virtual PEAT_Clock get_transfer_finish() const { return PEAT_INVALID_CLOCK; }
     virtual void set_block(PEAT_Bool /*b*/) {} // a completion waits for it: estimated as blocking from then on
     virtual PET_Event *get_estimated_event(); // a compound call: the record of it being estimated, else itself
     virtual void notify_before_destroy(PET_Event *event);
@@ -332,10 +332,10 @@ struct PET_Event : public PET_Time_Event {
     virtual PEAT_Bool safe_to_delete();
     virtual PEAT_Bool get_tx_paired() const { return true; };
     virtual PEAT_Bool get_rx_paired() const { return true; };
-    virtual PEAT_Message_Size get_tx_bytes() const { return -1; };
-    virtual PEAT_Message_Size get_rx_bytes() const { return -1; };
-    virtual PEAT_Message_Size get_real_tx_bytes() const { return -1; };
-    virtual PEAT_Message_Size get_real_rx_bytes() const { return -1; };
+    virtual PEAT_Message_Size get_tx_bytes() const { return PEAT_INVALID_SIZE; };
+    virtual PEAT_Message_Size get_rx_bytes() const { return PEAT_INVALID_SIZE; };
+    virtual PEAT_Message_Size get_real_tx_bytes() const { return PEAT_INVALID_SIZE; };
+    virtual PEAT_Message_Size get_real_rx_bytes() const { return PEAT_INVALID_SIZE; };
     virtual PET_Event *query_request(PEAT_MPI_Request req); // a compound call: the child the request is of, else NULL
     virtual PEAT_MPI_Request get_mpi_request() const { return 0; }
     virtual PEAT_MPI_Message get_mpi_message() const { return 0; }
@@ -488,7 +488,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool submit(PEAT_Clock clk_start, Estimation_Event_Type t, PET_Event *owner, PET_Event *submiter, TE_Event *info);
     PEAT_Bool submit(PEAT_Clock clk_start, Estimation_Event *event);
     PEAT_Bool post(PEAT_Clock clk_start, Estimation_Event_Type t, PET_Event *owner, PET_Event *submiter, TE_Event *info);
-    virtual PEAT_Rank get_rank_read_suggestion(); // a compound call: the rank a child still to bind needs, else -1
+    virtual PEAT_Rank get_rank_read_suggestion(); // a compound call: the rank a child still to bind needs, else PEAT_ERROR_INVALID_PARAM
     virtual PEAT_MPI_Func_ID missing_event() { return TMPI_FUNC_ID_NONE; }
     virtual PEAT_Transports get_msg_transport_id() const { return PEAT_TRANSPORT_MAX; }
     virtual PEAT_Rank get_ranks_num() const { return 1; }
@@ -526,10 +526,10 @@ struct PET_Partition_Event : public PET_Local_Event {
     PEAT_Addr addr;
     PEAT_MPI_Request request;
     PEAT_Num count;           // partitions the call names
-    PEAT_Signed_Num first;    // the first of them, -1 if none
+    PEAT_Signed_Num first;    // the first of them, PEAT_INVALID_INDEX if none
 
   public:
-    PET_Partition_Event(PET_Core *p) : PET_Local_Event(p), input_request_num(0), triggered_request_num(0), flag(0), addr(0), request(0), count(0), first(-1) {}
+    PET_Partition_Event(PET_Core *p) : PET_Local_Event(p), input_request_num(0), triggered_request_num(0), flag(0), addr(0), request(0), count(0), first(PEAT_INVALID_INDEX) {}
     virtual PEAT_Bool read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
     virtual PEAT_Bool estimate(Estimation_Event *event);
@@ -569,11 +569,11 @@ struct PET_OSC_Event : public PET_Local_Event {
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_OSC; }
     // a fence, a window being created: a barrier or another collective of the library, whose messages are the nested records
     virtual PEAT_Bool duration_from_records() const { return global_func_id.check_property(func_id, PEAT_PROP_RMA_COLLECTIVE) && has_nested(); }
-    PET_OSC_Event(PET_Core *p) : PET_Local_Event(p), comm(0), peer(-1), request(0), window(0), size(0), t_bytes(0) {}
+    PET_OSC_Event(PET_Core *p) : PET_Local_Event(p), comm(0), peer(PEAT_ERROR_INVALID_PARAM), request(0), window(0), size(0), t_bytes(0) {}
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
-    virtual PEAT_Message_Size get_tx_bytes() const { return check_tx() ? t_bytes : -1; }
-    virtual PEAT_Message_Size get_rx_bytes() const { return check_rx() ? t_bytes : -1; }
+    virtual PEAT_Message_Size get_tx_bytes() const { return check_tx() ? t_bytes : PEAT_INVALID_SIZE; }
+    virtual PEAT_Message_Size get_rx_bytes() const { return check_rx() ? t_bytes : PEAT_INVALID_SIZE; }
 };
 struct PET_Probe_Event;
 struct PET_ToR_Event : public PET_Local_Event {
@@ -605,10 +605,10 @@ struct PET_ToR_Event : public PET_Local_Event {
     std::vector<PET_Probe_Event *> waiting_probes; // rendezvous probes that saw this receive's message: woken by its RTS
 
   public:
-    PET_ToR_Event(PET_Core *p) : PET_Local_Event(p), comm(0), t_bytes(0), tag(-1), peer_rank(PEAT_ERROR_INVALID_PARAM), request(0), message(0),
+    PET_ToR_Event(PET_Core *p) : PET_Local_Event(p), comm(0), t_bytes(0), tag(PEAT_ERROR_INVALID_PARAM), peer_rank(PEAT_ERROR_INVALID_PARAM), request(0), message(0),
                                  peer_func_id(TMPI_FUNC_ID_NONE), peer_bind_func_id(TMPI_FUNC_ID_NONE),
                                  peer_event(NULL), comp_event(NULL), block_override(false), rs_created(false),
-                                 partitions(0), part_ready(0), part_sent(0), part_sent_bytes(0), part_cts(false), started_tx_index(-1)
+                                 partitions(0), part_ready(0), part_sent(0), part_sent_bytes(0), part_cts(false), started_tx_index(PEAT_INVALID_INDEX)
     {
     }
     PET_ToR_Event(const PET_ToR_Event &s) : PET_Local_Event(s.pet_core), comm(s.comm), t_bytes(s.t_bytes), tag(s.tag), peer_rank(s.peer_rank), request(s.request), message(s.message),
@@ -617,7 +617,7 @@ struct PET_ToR_Event : public PET_Local_Event {
                                             block_override(s.block_override), rs_created(s.rs_created),
                                             rts(s.rts), cts(s.cts), tx_message(s.tx_message), ack(s.ack),
                                             p_rts(s.p_rts), p_cts(s.p_cts), rx_message(s.rx_message), p_ack(s.p_ack),
-                                            partitions(s.partitions), part_ready(0), part_sent(0), part_sent_bytes(0), part_cts(false), started_tx_index(-1)
+                                            partitions(s.partitions), part_ready(0), part_sent(0), part_sent_bytes(0), part_cts(false), started_tx_index(PEAT_INVALID_INDEX)
     {
         treat_as_local = s.treat_as_local;
         func_id = s.func_id;
@@ -701,25 +701,25 @@ struct PET_ToR_Event : public PET_Local_Event {
     {
         if (check_tx())
             return t_bytes;
-        return -1;
+        return PEAT_INVALID_SIZE;
     };
     virtual PEAT_Message_Size get_rx_bytes() const
     {
         if (check_rx())
             return t_bytes;
-        return -1;
+        return PEAT_INVALID_SIZE;
     };
     virtual PEAT_Message_Size get_real_tx_bytes() const
     {
         if (check_real_tx())
             return t_bytes;
-        return -1;
+        return PEAT_INVALID_SIZE;
     };
     virtual PEAT_Message_Size get_real_rx_bytes() const
     {
         if (check_real_rx())
             return t_bytes;
-        return -1;
+        return PEAT_INVALID_SIZE;
     };
 
     virtual void handle_event(Estimation_Event *event);
@@ -938,7 +938,7 @@ struct PET_ToR_Event : public PET_Local_Event {
             return rank;
         if (get_peer() == NULL && !treat_as_local)
             return peer_rank;
-        return -1;
+        return PEAT_ERROR_INVALID_PARAM;
     }
     PEAT_MPI_Func_ID translate_func_id() const { return translate_func_id(func_id); }
     static PEAT_MPI_Func_ID translate_func_id(PEAT_MPI_Func_ID func_id);
@@ -981,7 +981,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     PET_Event *completion_event;
 
   public:
-    PET_TaR_Event(PET_Core *p) : PET_ToR_Event(p), process_second_line(false), t_bytes_2(-1), tag_2(-1), peer_rank_2(PEAT_ERROR_INVALID_PARAM),
+    PET_TaR_Event(PET_Core *p) : PET_ToR_Event(p), process_second_line(false), t_bytes_2(PEAT_INVALID_SIZE), tag_2(PEAT_ERROR_INVALID_PARAM), peer_rank_2(PEAT_ERROR_INVALID_PARAM),
                                  peer_func_id_2(TMPI_FUNC_ID_NONE),
                                  request_tx(0), completion_event(NULL)
     {
@@ -993,7 +993,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     {
     }
     PET_TaR_Event(const PET_ToR_Event &s) : PET_ToR_Event(s.pet_core), process_second_line(false),
-                                            t_bytes_2(-1), tag_2(-1), peer_rank_2(PEAT_ERROR_INVALID_PARAM),
+                                            t_bytes_2(PEAT_INVALID_SIZE), tag_2(PEAT_ERROR_INVALID_PARAM), peer_rank_2(PEAT_ERROR_INVALID_PARAM),
                                             peer_func_id_2(TMPI_FUNC_ID_NONE),
                                             request_tx(0), completion_event(NULL)
     {
@@ -1017,7 +1017,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     virtual PEAT_Bool get_rx_paired() const { return comp_event != NULL; };
     virtual PEAT_Message_Size get_tx_bytes() const { return t_bytes; };
     virtual PEAT_Message_Size get_rx_bytes() const { return t_bytes_2; };
-    virtual PEAT_Message_Size get_real_rx_bytes() const { return check_real_rx() ? t_bytes_2 : -1; };
+    virtual PEAT_Message_Size get_real_rx_bytes() const { return check_real_rx() ? t_bytes_2 : PEAT_INVALID_SIZE; };
     /* a direction whose peer is MPI_PROC_NULL moves no data: it is never bound, transported or waited for */
     virtual PEAT_Bool moves_nothing() const { return is_null_peer(peer_rank) && is_null_peer(peer_rank_2); }
     virtual PEAT_Bool check_tx() const { return PET_ToR_Event::check_tx() && !is_null_peer(peer_rank); }
@@ -1123,7 +1123,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
             return get_dest();
         if (check_rx() && get_peer_for_recv() == NULL)
             return get_src();
-        return -1;
+        return PEAT_ERROR_INVALID_PARAM;
     }
     virtual PEAT_Rank get_ranks_num() const { return 3; }
 };
@@ -1141,7 +1141,7 @@ struct PET_Probe_Event : public PET_ToR_Event {
     PEAT_Rank wait_rank;          // rank to read until the receive and its send are there
 
   public:
-    PET_Probe_Event(PET_Core *p) : PET_ToR_Event(p), probe_recv(NULL), recv_func_id(TMPI_FUNC_ID_NONE), wait_rank(-1) {}
+    PET_Probe_Event(PET_Core *p) : PET_ToR_Event(p), probe_recv(NULL), recv_func_id(TMPI_FUNC_ID_NONE), wait_rank(PEAT_ERROR_INVALID_PARAM) {}
     virtual ~PET_Probe_Event() { detach(); }
     void detach(); // leave the receive's waiting list
     void recv_destroyed() { probe_recv = NULL; }
@@ -1150,7 +1150,7 @@ struct PET_Probe_Event : public PET_ToR_Event {
     virtual PEAT_Bool completion_received() const { return true; } // never completed by a request
     virtual PEAT_Transports get_msg_transport_id() const { return PEAT_TRANSPORT_MAX; } // it looks, the receive transfers
     virtual PET_Event *query_request(PEAT_MPI_Request req) { return NULL; }
-    virtual PEAT_Rank get_rank_read_suggestion() { return is_bound() ? -1 : wait_rank; }
+    virtual PEAT_Rank get_rank_read_suggestion() { return is_bound() ? PEAT_ERROR_INVALID_PARAM : wait_rank; }
     virtual PEAT_Bool estimate(Estimation_Event *event);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
 };
@@ -1172,7 +1172,7 @@ struct PET_Collective_Event : public PET_Local_Event { // a collective operation
 #endif
 
   public:
-    PET_Collective_Event(PET_Core *p) : PET_Local_Event(p), comm(0), in_coll_store(false), root(-1), request(0), message(0), completion_event(NULL), block_override(false) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
+    PET_Collective_Event(PET_Core *p) : PET_Local_Event(p), comm(0), in_coll_store(false), root(PEAT_INVALID_INDEX), request(0), message(0), completion_event(NULL), block_override(false) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
     PET_Collective_Event(const PET_Collective_Event &s) : PET_Local_Event(s.pet_core), comm(s.comm), in_coll_store(false), root(s.root), request(s.request), message(s.message),
                                                           tx_bytes(s.tx_bytes), rx_bytes(s.rx_bytes), completion_event(s.completion_event),
                                                           ranks(s.ranks), block_override(s.block_override)
@@ -1265,7 +1265,7 @@ struct PET_Request {
     PET_Event *event;
     PEAT_Bool adopted; // PET_Start_Event::started: the call took the operation over (a start: from its read, a completion: override_children)
     PEAT_Bool driven;  // and still runs it (not handed to a later completion, not replaced by a reused handle)
-    PET_Request() : src(-2), tag(-1), t_bytes(0), index(-1), request(0), event(NULL), adopted(false), driven(false) {}
+    PET_Request() : src(PEAT_ERROR_INVALID_PARAM), tag(PEAT_ERROR_INVALID_PARAM), t_bytes(0), index(PEAT_INVALID_INDEX), request(0), event(NULL), adopted(false), driven(false) {}
 };
 
 struct PET_Start_Event : public PET_Local_Event {
@@ -1287,7 +1287,7 @@ struct PET_Start_Event : public PET_Local_Event {
     PET_Event *driven_by_request(PEAT_MPI_Request req, PEAT_Bool p2p, PEAT_Bool open_only = false) const;
 
   public:
-    PET_Start_Event(PET_Core *p) : PET_Local_Event(p), input_request_num(0), triggered_request_num(0), flag(-1), is_all_bound(false), shutdown_initiated(false), addr(NULL) {}
+    PET_Start_Event(PET_Core *p) : PET_Local_Event(p), input_request_num(0), triggered_request_num(0), flag(PEAT_ERROR_INVALID_PARAM), is_all_bound(false), shutdown_initiated(false), addr(NULL) {}
     virtual ~PET_Start_Event();
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_START; }
     virtual PET_Event *find_started_event(const PEAT_Event_IDs &init);
@@ -1612,7 +1612,7 @@ struct PET_OMPT_Event : public PET_Local_Event {
         if (is_held_for_child())
             return rank; // read on until the next record of this thread after the end of the region (or the end of the trace)
 #endif
-        return -1;
+        return PEAT_ERROR_INVALID_PARAM;
     }
     virtual PEAT_MPI_Func_ID missing_event()
     {

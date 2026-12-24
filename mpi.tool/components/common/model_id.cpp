@@ -22,12 +22,8 @@
 #include <cassert>
 #include <set>
 
-Model_ID::Model_ID()
+Model_ID::Model_ID(): frame_marker (PEAT_INVALID_INDEX), num_tscs(PEAT_INVALID_SIZE), num_addrs(PEAT_INVALID_SIZE), num_hwcs(PEAT_INVALID_SIZE) 
 {
-    frame_marker = -1;
-    num_tscs = -1;
-    num_addrs = -1;
-    num_hwcs = -1;
 }
 
 void Model_ID::initialize(const Global_Parameters &glob)
@@ -54,7 +50,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             peat_print(stderr, "Main model ID file {} shouldn't contain lines with non-numeric prefix(\"{}\"). Error: {}\n", file_name, line.at(0), ex.what());
             continue;
         }
-        assert(-1 != fr_type);
+        assert(PEAT_RT_Non_Existent != fr_type);
         if (PEAT_RT_Definitions == fr_type && !definitionsEnd) {
             const char *modelMainIdName = line.at(2);
             PEAT_Record_Type fr_type_TagId = PEAT_RT_Non_Existent;
@@ -111,7 +107,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
                 extract(node.freq, line.at(2));
                 std::string ranksLine = line.at(5);
                 if (!ranksLine.empty()) {
-                    node.ranks.resize(nodePPN, -1);
+                    node.ranks.resize(nodePPN, PEAT_ERROR_INVALID_PARAM);
                     std::size_t linePos = 0;
                     for (int i = 0; i < nodePPN; ++i) {
                         PEAT_Rank smpRank = 0;

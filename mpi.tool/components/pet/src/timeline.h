@@ -53,7 +53,7 @@ struct Estimation_Event {
     PEAT_Clock start;
     PEAT_UID order_id;
     TE_Event info;
-    Estimation_Event() : type(EET_NONE), owner(NULL), submiter(NULL), start(-1), order_id(-1) {};
+    Estimation_Event() : type(EET_NONE), owner(NULL), submiter(NULL), start(PEAT_INVALID_CLOCK), order_id(PEAT_INVALID_INDEX) {};
     PEAT_Bool handle();
 #if 0
 	friend PEAT_Bool operator==(Estimation_Event& l, Estimation_Event& r) {

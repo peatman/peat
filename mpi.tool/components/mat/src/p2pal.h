@@ -159,15 +159,15 @@ class P2PAL : public Outputs
 #ifdef PEAT_OMP
         P2PAL &p2p;
         PEAT_Rank first, second;
-        PEAT_Rank valid(PEAT_Rank r) const { return r >= 0 && r < p2p.n_rank_locks ? r : -1; }
+        PEAT_Rank valid(PEAT_Rank r) const { return r >= 0 && r < p2p.n_rank_locks ? r : PEAT_ERROR_INVALID_PARAM; }
 
       public:
-        Rank_Guard(P2PAL &p, PEAT_Rank a, PEAT_Rank b = -1) : p2p(p)
+        Rank_Guard(P2PAL &p, PEAT_Rank a, PEAT_Rank b = PEAT_ERROR_INVALID_PARAM) : p2p(p)
         {
             a = valid(a);
             b = valid(b);
             if (a == b)
-                b = -1;
+                b = PEAT_ERROR_INVALID_PARAM;
             first = (a >= 0 && (b < 0 || a < b)) ? a : b;
             second = first == a ? b : a;
             if (first >= 0)
@@ -184,7 +184,7 @@ class P2PAL : public Outputs
         }
 #else
       public:
-        Rank_Guard(P2PAL &, PEAT_Rank, PEAT_Rank = -1) {}
+        Rank_Guard(P2PAL &, PEAT_Rank, PEAT_Rank = PEAT_ERROR_INVALID_PARAM) {}
 #endif
         Rank_Guard(const Rank_Guard &) = delete;
         Rank_Guard &operator=(const Rank_Guard &) = delete;

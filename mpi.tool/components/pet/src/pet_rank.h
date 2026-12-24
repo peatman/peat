@@ -37,7 +37,7 @@ struct Extended_Request {
     PEAT_Bool inactive; // no live request ever held in this slot (MPI_REQUEST_NULL, or 0: already completed when posted, e.g. MPICH's MPI_Ibsend)
     PET_Completion_Event *taken_by; // completed by a call of the chain that is not merged (it ran records of its own): it models it
     std::list<PET_Completion_Event *> events;
-    Extended_Request() : request(-1), completed(false), inactive(false), taken_by(NULL) {};
+    Extended_Request() : request(PEAT_ERROR_INVALID_PARAM), completed(false), inactive(false), taken_by(NULL) {};
 };
 
 struct Completion_Chain {
@@ -300,7 +300,7 @@ class PET_Rank
         if (chain.is_locked() || index >= chain.entry.size())
             return false;
         Extended_Request &e_req = chain.entry[index];
-        if (e_req.request != -1 && !e_req.inactive)
+        if (e_req.request != PEAT_ERROR_INVALID_PARAM && !e_req.inactive)
             return false; // held a live request earlier in the loop: its own completion counts
         e_req.request = req;
         e_req.inactive = true;

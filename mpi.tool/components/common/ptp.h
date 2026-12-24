@@ -45,7 +45,7 @@ struct Times_Sync {
 struct PU_Info {
     PEAT_Proc core_id;
     PEAT_Proc package_id;
-    PU_Info(PEAT_Proc c = -1, PEAT_Proc p = -1) : core_id(c), package_id(p) {};
+    PU_Info(PEAT_Proc c = PEAT_INVALID_INDEX, PEAT_Proc p = PEAT_INVALID_INDEX) : core_id(c), package_id(p) {};
 };
 
 struct Node_Info {

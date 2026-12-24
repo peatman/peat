@@ -382,7 +382,7 @@ PEAT_Num Mat::process_outgoing_messages()
 */
 void Mat::wait_for_global_quiescence()
 {
-    PEAT_LNum previous[2] = {-1, -1};
+    PEAT_LNum previous[2] = {PEAT_INVALID_SIZE, PEAT_INVALID_SIZE};
     for (;;) {
         handle_incoming_messages();
         process_outgoing_messages();
@@ -515,7 +515,7 @@ Mat_Worker &Mat::worker()
 PEAT_Rank Mat::get_soonest_event(Mat_Worker &w, PEAT_Clock &tsc)
 {
     if (w.timeline.empty())
-        return -1;
+        return PEAT_ERROR_INVALID_PARAM;
     std::map<PEAT_Clock, PEAT_Rank>::iterator it_rank = w.timeline.begin();
     PEAT_Rank rank = it_rank->second;
     tsc = it_rank->first;
@@ -562,7 +562,7 @@ void Mat::process_omp_ranks()
         for (;;) {
             PEAT_Clock tsc;
             const PEAT_Rank s_rank = get_soonest_event(w, tsc);
-            if (s_rank == -1)
+            if (s_rank == PEAT_ERROR_INVALID_PARAM)
                 break;
             parse_single_event(s_rank);
             for (File_Storage_GZ *out : outputs)
@@ -634,7 +634,7 @@ void Mat::process()
             PEAT_Rank s_rank;
             PEAT_Clock tsc;
             s_rank = get_soonest_event(serial_worker, tsc);
-            if (s_rank == -1)
+            if (s_rank == PEAT_ERROR_INVALID_PARAM)
                 break;
             parse_single_event(s_rank);
 #ifdef PEAT_MPI

@@ -46,7 +46,7 @@ PEAT_Bool PET_Collective_Event::read_event(PEAT_Rank r_rank, const String_Split 
     extract(srb[1], mpi_string.at(hdr.payload + 5));
 
     ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm, rank);
-    PEAT_Message_Size size_msg_collective = -1;
+    PEAT_Message_Size size_msg_collective = PEAT_INVALID_SIZE;
     if (srb[0] > 0) {
         if (srb[0] == 1) {
             extract(size_msg_collective, mpi_string.at(hdr.payload + 6 ));
@@ -188,7 +188,7 @@ PEAT_Clock PET_Collective_Event::get_records_finish() const
     // note: the completion (MPI_Wait) clears the estimated flag of this collective while it re-evaluates it,
     // so only the progress records are required to be done here
     if (!progress_events_estimated())
-        return -1;
+        return PEAT_INVALID_CLOCK;
     PEAT_Clock finish = e_time.mpi.out + event_parts.epilog;
     const std::vector<PET_Event *> &kids = child_iteration_list();
     for (PEAT_Num i = 0; i < kids.size(); i++) {

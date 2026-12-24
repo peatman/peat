@@ -29,11 +29,11 @@ enum PEAT_Copied_By {
     PEAT_COPIED_BY_MAX
 };
 struct PEAT_Trasport_Environment {
-    PEAT_FREQ frequency = -1; //(in Hz) of the ticks
+    PEAT_FREQ frequency = PEAT_INVALID_CLOCK; //(in Hz) of the ticks
                               // all times below are in ticks
     PEAT_BW general_bw = 0.0;
     PEAT_LAT general_lat = 0;
-    PEAT_Float cross_packet_delay = -1;
+    PEAT_Float cross_packet_delay = PEAT_INVALID_CLOCK;
     PEAT_LAT pre_delay = 0;
     PEAT_LAT post_delay = 0;
     PEAT_Transports t_id = PEAT_TRANSPORT_MAX;

@@ -20,7 +20,7 @@
 
 Func_ID global_func_id;
 
-TV_Event::TV_Event() : func_id(TMPI_FUNC_ID_NONE), ids(1, -1), addrs(NULL) // ids: unset top-level id; read_event() sets the trace's id path (1+ columns)
+TV_Event::TV_Event() : func_id(TMPI_FUNC_ID_NONE), ids(1, PEAT_INVALID_INDEX), addrs(NULL) // ids: unset top-level id; read_event() sets the trace's id path (1+ columns)
 {
 }
 
@@ -119,7 +119,7 @@ PEAT_Bool TV_Collective_Event::read_event(PEAT_Rank r_rank, const String_Split &
     extract(srb[0], mpi_string.at(hdr.payload + 4));
     extract(srb[1], mpi_string.at(hdr.payload + 5));
 
-    PEAT_Message_Size sizeMsgCollective = -1;
+    PEAT_Message_Size sizeMsgCollective = PEAT_INVALID_SIZE;
     if (srb[0] > 0) {
         if (srb[0] == 1) {
             extract(sizeMsgCollective, mpi_string.at(hdr.payload + 6));

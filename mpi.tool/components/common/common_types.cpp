@@ -174,7 +174,7 @@ void User_Region::process(PEAT_Ratio window)
 // Address_File_Storage::Address_File_Storage(const std::string &path, const std::string &user_region_file_name, const std::string &file_name, const std::string &com_file_ext, const std::string &app_file_ext, const std::set <PEAT_Rank>& rank_set, int flags, const Model_ID* id)
 //	:  num_addrs(-1), m_id(id)
 Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int flags, const Model_ID *id)
-    : num_addrs(-1), m_id(id)
+    : num_addrs(PEAT_INVALID_SIZE), m_id(id)
 {
     //	user_region_store = new Address_File_Storage(globals.input_path, globals.user_region_file, globals.trace_files, globals.com_ext, globals.app_ext, globals.rank_set, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, &modelIdStorage);
 
@@ -213,8 +213,8 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
         } else {
             PEAT_Bool hasMoreLines = true;
             while (hasMoreLines) {
-                hasMoreLines = app_File.read_lines(lines, -1, ':');
-                parse(lines, -1);
+                hasMoreLines = app_File.read_lines(lines, PEAT_ANY_RANK, ':');
+                parse(lines, PEAT_ANY_RANK);
             }
         }
     }
@@ -229,8 +229,8 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
                 } else {
                     PEAT_Bool hasMoreLines = true;
                     while (hasMoreLines) {
-                        hasMoreLines = UR_File->read_lines(lines, -1, ':');
-                        parse(lines, -1);
+                        hasMoreLines = UR_File->read_lines(lines, PEAT_ANY_RANK, ':');
+                        parse(lines, PEAT_ANY_RANK);
                     }
                 }
             } else {
@@ -564,7 +564,7 @@ void Address_File_Storage::put_value(const PEAT_Rank /*rank*/, const User_Addres
 void Address_File_Storage::process_user_region_table(const String_Split &line)
 {
     // format PEAT_RT_User_Regions:rank:
-    PEAT_Rank rank = -1;
+    PEAT_Rank rank = PEAT_ERROR_INVALID_PARAM;
     PEAT_Ratio ratio = 1.0;
     std::vector<PEAT_UID> addrs;
     std::vector<PEAT_UID> obj_ids;
@@ -652,7 +652,7 @@ PEAT_UID Address_File_Storage::convert_obj_id_beetween_ranks(const PEAT_UID objI
             }
         }
     }
-    return -1;
+    return PEAT_INVALID_INDEX;
 }
 User_Address_Info *Address_File_Storage::get_addr_by_id(const PEAT_Rank rank, const PEAT_UID addr_id)
 {
@@ -671,7 +671,7 @@ User_Address_Info *Address_File_Storage::get_addr_by_id(const PEAT_Rank rank, co
 
 PEAT_UID Address_File_Storage::get_obj_id_by_name(const std::string &str, const PEAT_Rank rank)
 {
-    PEAT_UID obj_id = -1;
+    PEAT_UID obj_id = PEAT_INVALID_INDEX;
     const std::map<PEAT_UID, User_Address_Info> &rankAddr = appAddresses.at(rank);
     for (std::map<PEAT_UID, User_Address_Info>::const_iterator it = rankAddr.begin(); it != rankAddr.end(); ++it) {
         if (it->second.full_path == str) {
@@ -679,7 +679,7 @@ PEAT_UID Address_File_Storage::get_obj_id_by_name(const std::string &str, const 
             break;
         }
     }
-    if (static_cast<PEAT_UID>(-1) == obj_id) {
+    if (PEAT_INVALID_INDEX == obj_id) {
         peat_print(stderr, "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded binary {}\n", str);
     }
     return obj_id;

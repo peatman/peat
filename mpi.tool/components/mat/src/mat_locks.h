@@ -50,7 +50,7 @@ class Mat_Spin_Lock
 /* recursive: a collective store call can lead to another one under the same lock */
 class Mat_Recursive_Spin_Lock
 {
-    std::atomic<int> owner{-1};
+    std::atomic<int> owner{PEAT_INVALID_INDEX};
     int depth = 0;
 
   public:
@@ -62,8 +62,8 @@ class Mat_Recursive_Spin_Lock
             return;
         }
         for (unsigned spins = 0;; spins++) {
-            int free_lock = -1;
-            if (owner.load(std::memory_order_relaxed) == -1 && owner.compare_exchange_weak(free_lock, me, std::memory_order_acquire))
+            int free_lock = PEAT_INVALID_INDEX;
+            if (owner.load(std::memory_order_relaxed) == PEAT_INVALID_INDEX && owner.compare_exchange_weak(free_lock, me, std::memory_order_acquire))
                 break;
             if (spins > 1000)
                 std::this_thread::yield();
@@ -73,7 +73,7 @@ class Mat_Recursive_Spin_Lock
     void unlock()
     {
         if (--depth == 0)
-            owner.store(-1, std::memory_order_release);
+            owner.store(PEAT_INVALID_INDEX, std::memory_order_release);
     }
 };
 

@@ -26,7 +26,7 @@
 #include <vector>
 struct Tractor_Event;
 struct Phase {
-    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, -1), thread_id(-1) {} // ids: unset top-level id
+    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, PEAT_INVALID_INDEX), thread_id(PEAT_INVALID_INDEX) {} // ids: unset top-level id
     ~Phase()
     {
         addrs.clear();
@@ -130,7 +130,7 @@ struct MAT_OSC_Record : public MAT_Record {
 
 struct MAT_P2P_Record : public MAT_Record {
     std::string to_string() const;
-    MAT_P2P_Record() : MAT_Record(), comm(0), size(0), tag(0), message(0), peer_rank(-1), request(0), peer_assigned(false), is_send(false), completed(false) {}
+    MAT_P2P_Record() : MAT_Record(), comm(0), size(0), tag(0), message(0), peer_rank(PEAT_ERROR_INVALID_PARAM), request(0), peer_assigned(false), is_send(false), completed(false) {}
     MAT_P2P_Record(const Tractor_Event& s);
     PEAT_MPI_Comm comm;
     PEAT_Message_Size size;
@@ -157,7 +157,7 @@ struct MAT_Collectives_Record : public MAT_Record {
 };
 
 struct MAT_Request_Record {
-    MAT_Request_Record() : request(0), peer(-1), ids(1, -1), pc_level(0) {} // ids: unset top-level id
+    MAT_Request_Record() : request(0), peer(PEAT_ERROR_INVALID_PARAM), ids(1, PEAT_INVALID_INDEX), pc_level(0) {} // ids: unset top-level id
     PEAT_MPI_Request request;
     PEAT_Rank peer;
     PEAT_Event_IDs ids;
@@ -167,7 +167,7 @@ struct PEAT_P2P_Record {
     PEAT_MPI_Func_ID func_id;
     PEAT_LNum bytes;
     PEAT_Rank rank, peer;
-    PEAT_P2P_Record() : bytes(0), rank(-1), peer(-1)
+    PEAT_P2P_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM)
     {
         func_id = TMPI_FUNC_ID_NONE;
     };
@@ -196,7 +196,7 @@ struct PEAT_GPUT_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_LNum bytes;
     PEAT_Rank rank;
-    PEAT_GPUT_Record() : bytes(0), rank(-1)
+    PEAT_GPUT_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
@@ -227,7 +227,7 @@ struct PEAT_GPUE_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_Rank rank;
     PEAT_Handle handle;
-    PEAT_GPUE_Record() : rank(-1), handle(0)
+    PEAT_GPUE_Record() : rank(PEAT_ERROR_INVALID_PARAM), handle(0)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;

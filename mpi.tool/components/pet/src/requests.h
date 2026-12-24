@@ -23,8 +23,8 @@
 #include "func_id.h"
 
 struct Request {
-    Request() : request(-1), rank(-1), peer_rank(-1), tag(0), acknowledgement_sent(false),
-                comm(0), size(0), start_time(-1), start_time_orig(-1), uniq_id(-1), func_id(TMPI_FUNC_ID_NONE), kind(PEAT_PROPERTY_NONE), completed(false), canceled(false), persistent(false) {}
+    Request() : request(PEAT_ERROR_INVALID_PARAM), rank(PEAT_ERROR_INVALID_PARAM), peer_rank(PEAT_ERROR_INVALID_PARAM), tag(0), acknowledgement_sent(false),
+                comm(0), size(0), start_time(PEAT_INVALID_CLOCK), start_time_orig(PEAT_INVALID_CLOCK), uniq_id(PEAT_INVALID_INDEX), func_id(TMPI_FUNC_ID_NONE), kind(PEAT_PROPERTY_NONE), completed(false), canceled(false), persistent(false) {}
 
     PEAT_MPI_Request request; // ID of the request
     PEAT_Rank rank;           // TODO. delete as ambiguous

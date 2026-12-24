@@ -479,7 +479,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
             PET_OMPT_Event *wait = dynamic_cast<PET_OMPT_Event *>(event);
             if (barrier && wait && barrier->can_nest_wait(wait)) {
                 event_rank->unregister_event_by_ids(event);
-                PEAT_Event_IDs nested_ids(barrier->ids.size(), -1); // id path of a nested record: id of the container, index in it
+                PEAT_Event_IDs nested_ids(barrier->ids.size(), PEAT_INVALID_INDEX); // id path of a nested record: id of the container, index in it
                 nested_ids[0] = barrier->ids[0];
                 nested_ids[1] = static_cast<PEAT_UID>(barrier->nested_events.size());
                 event->ids = nested_ids;

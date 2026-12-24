@@ -90,9 +90,9 @@ class File_Storage_GZ
     }
     virtual ~File_Storage_GZ();
 
-    void rewind(const PEAT_Rank rank = -1)
+    void rewind(const PEAT_Rank rank = PEAT_ANY_RANK)
     {
-        if (rank == -1) {
+        if (rank == PEAT_ANY_RANK) {
             for (std::map<PEAT_Rank, File_Name_And_Ptr_GZ>::iterator it = fptr.begin(); it != fptr.end(); ++it) {
                 it->second.was_closed = false;
                 check_open(it->first);
@@ -156,7 +156,7 @@ class File_Storage_GZ
         }
         if (fptr.empty())
             return;
-        if (rank == -1)
+        if (rank == PEAT_ANY_RANK)
             rank = fptr.begin()->first;
         if (fptr.count(rank) < 1) {
             fprintf(stderr, "write_line: No file is opened for %d rank. Returning NULL. Program may crash.\n", rank);
@@ -186,7 +186,7 @@ class File_Storage_GZ
         }
         if (fptr.empty())
             return;
-        if (rank == -1)
+        if (rank == PEAT_ANY_RANK)
             rank = fptr.begin()->first;
 
         if (fptr.count(rank) < 1) {
@@ -220,7 +220,7 @@ class File_Storage_GZ
         }
         if (fptr.empty())
             return;
-        if (rank == -1)
+        if (rank == PEAT_ANY_RANK)
             rank = fptr.begin()->first;
 
         if (fptr.count(rank) < 1) {

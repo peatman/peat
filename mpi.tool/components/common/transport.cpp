@@ -88,7 +88,7 @@ PEAT_Ratio PEAT_Transport::get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environmen
 void PEAT_Transport::check_sizes(int which, const PEAT_Func_ID_Pair &func, const std::vector<PEAT_Ext_Trasport_Environment> &sizes) const
 {
     std::string reason;
-    if (sizes.back().message_size != -1)
+    if (sizes.back().message_size != PEAT_CONTROL_SIZE)
         reason = peat_format("the last size is {}, not -1", sizes.back().message_size);
     for (size_t i = 0; i + 1 < sizes.size() && reason.empty(); i++) {
         if (sizes[i].message_size < 0 || (i > 0 && sizes[i].message_size <= sizes[i - 1].message_size))
@@ -290,7 +290,7 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
     case PEAT_RT_TRANSPORT_Vars:
         // PEAT_RT_TRANSPORT_Vars:id:freq:bw(bytes/clock):latency:pre-delay:cross-packet-delay:post-delay
         {
-            int id = -1;
+            int id = PEAT_INVALID_INDEX;
             extract(id, line.at(1));
             PEAT_Ext_Trasport_Environment tmp;
             PEAT_FREQ bwlat_frequency;
@@ -341,7 +341,7 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
     case PEAT_RT_TRANSPORT_Correction_Vars:
         // PEAT_RT_TRANSPORT_Vars:id:freq:bw(bytes/clock):latency:pre-delay:cross-packet-delay:post-delay
         {
-            int id = -1;
+            int id = PEAT_INVALID_INDEX;
             extract(id, line.at(1));
             PEAT_Signed_Num line_size = line.size();
             PEAT_Ext_Trasport_Environment tmp;

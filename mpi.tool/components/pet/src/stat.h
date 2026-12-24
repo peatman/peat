@@ -86,7 +86,7 @@ struct MPI_PControl_Stat {
 };
 
 struct Stat {
-    Stat() : rank_start(LLONG_MAX), rank_end(0), rank_mpi_init_start(-1), rank_mpi_init_end(-1), rank_mpi_finalize_start(-1), rank_mpi_finalize_end(-1),
+    Stat() : rank_start(LLONG_MAX), rank_end(0), rank_mpi_init_start(PEAT_INVALID_CLOCK), rank_mpi_init_end(PEAT_INVALID_CLOCK), rank_mpi_finalize_start(PEAT_INVALID_CLOCK), rank_mpi_finalize_end(PEAT_INVALID_CLOCK),
              num_events(0), cpu_len(0), transport_len(0), changed_UR_num(0), covered_UR_length(0), uncovered_UR_length(0), pcontrol_removed_user_code_length(0) {}
     PEAT_Clock rank_start;
     PEAT_Clock rank_end;

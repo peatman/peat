@@ -476,7 +476,7 @@ PEAT_Bool PET_Core::process_events()
                                 continue;
                             (*thread_it)->start_event_it = (*thread_it)->cached_event_it = event_it;
                             // (*thread_it)->event_being_estimated = evt;
-                            PEAT_Rank rebind_tried_for_rank = -1; // bind() was tried once more after another thread read this rank to its end
+                            PEAT_Rank rebind_tried_for_rank = PEAT_ERROR_INVALID_PARAM; // bind() was tried once more after another thread read this rank to its end
                         handle_again:
                             handle_err = handle_event(evt);
                             if (handle_err == EVENT_NOT_READY) {
@@ -535,7 +535,7 @@ PEAT_Bool PET_Core::process_events()
                                             // a thread of another node may have read r to its end meanwhile: the records this event needs
                                             // may be there now, but nothing has bound them yet - bind() once more (handle_event)
                                             {
-                                                const PEAT_Rank r_now = evt->is_bound() ? -1 : evt->read_suggestion();
+                                                const PEAT_Rank r_now = evt->is_bound() ? PEAT_ERROR_INVALID_PARAM : evt->read_suggestion();
                                                 if (r_now < 0 || (r_now != r && !is_rank_read(r_now)) || rebind_tried_for_rank != r) {
                                                     rebind_tried_for_rank = r;
 #ifdef PEAT_OMP
@@ -1187,10 +1187,10 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
         }
 #if 0
 		//overall stat
-		stat.add_event_stat( Event_Set_Stat::tst_orig, -1, event->func_id, event->get_tx_bytes(), event->get_rx_bytes(),
+		stat.add_event_stat( Event_Set_Stat::tst_orig, PEAT_ERROR_INVALID_PARAM, event->func_id, event->get_tx_bytes(), event->get_rx_bytes(),
 			event->o_event_parts.prolog + event->o_event_parts.epilog,
 			event->o_event_parts.stat.transport, event->o_event_parts.stat.wait, event->o_event_parts.stat.overlap );
-		stat.add_event_stat( Event_Set_Stat::tst_post, -1, event->func_id, event->get_tx_bytes(), event->get_rx_bytes(),
+		stat.add_event_stat( Event_Set_Stat::tst_post, PEAT_ERROR_INVALID_PARAM, event->func_id, event->get_tx_bytes(), event->get_rx_bytes(),
 			event->event_parts.prolog + event->event_parts.epilog,
 			event->event_parts.stat.transport, event->event_parts.stat.wait, event->o_event_parts.stat.overlap );
 #endif
@@ -1219,7 +1219,7 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type, const 
     PEAT_Clock total_start = LLONG_MAX, total_init_start = LLONG_MAX, total_fin_start = LLONG_MAX;
     PEAT_Clock total_stop = LLONG_MIN, total_init_stop = LLONG_MIN, total_fin_stop = LLONG_MIN;
     PEAT_Clock all_ranks_mpi_len = 0, all_ranks_user_len = 0, all_ranks_user_len_covered = 0, all_ranks_init_len = 0, all_ranks_fin_len = 0;
-    PEAT_Rank worst_covered_rank = -1, min_transport_len_rank = -1;
+    PEAT_Rank worst_covered_rank = PEAT_ERROR_INVALID_PARAM, min_transport_len_rank = PEAT_ERROR_INVALID_PARAM;
     PEAT_Clock worst_covered_rank_covered = 0, worst_covered_rank_non_covered = 0, non_covered_max = 0,
                min_transport_len = LLONG_MAX, min_transport_rank_len = 0;
     PEAT_FREQ local_freq = 0; // get_trace_freq();//TODO add option to set it in 1 to show TSC instead second
@@ -1427,7 +1427,7 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
             }
         }
     } else if (Event_Set_Stat::tst_post == type && !globals.target_map_file.empty()) {
-        PEAT_Num previous = -1;
+        PEAT_Num previous = PEAT_INVALID_SIZE;
         std::string delimeter_str;
         for (const PEAT_Num ppn : ptp->get_tgt_nodes_PPN()) {
             if (ppn != previous) {
@@ -1437,7 +1437,7 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
             previous = ppn;
         }
     } else {
-        PEAT_Rank previous = -1;
+        PEAT_Rank previous = PEAT_INVALID_SIZE;
         std::string delimeter_str;
         for (std::map<PEAT_Rank, PEAT_Num>::const_iterator it = ptp->nodes_PPN.begin(); it != ptp->nodes_PPN.end(); ++it) {
             if (it->second != previous) {

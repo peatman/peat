@@ -34,7 +34,7 @@
 #include <mpi.h>
 #endif
 
-PET_OMPT_Event::PET_OMPT_Event(PET_Core *p) : PET_Local_Event(p), pair_event(NULL), t0(NULL), is_all_estimated(false), kind(-1), endpoint(-1), parallel_data(-1), task_data(-1), addr_id(-1), hold_for_child(false)
+PET_OMPT_Event::PET_OMPT_Event(PET_Core *p) : PET_Local_Event(p), pair_event(NULL), t0(NULL), is_all_estimated(false), kind(PEAT_INVALID_INDEX), endpoint(PEAT_INVALID_INDEX), parallel_data(PEAT_INVALID_INDEX), task_data(PEAT_INVALID_INDEX), addr_id(PEAT_INVALID_INDEX), hold_for_child(false)
 {
 }
 

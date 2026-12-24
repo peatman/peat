@@ -31,7 +31,7 @@ struct PET_Bind_Key {
     PEAT_Rank rank;
     PEAT_Event_IDs ids;
     PEAT_Event_IDs init_ids;
-    PET_Bind_Key() : rank(-1) {}
+    PET_Bind_Key() : rank(PEAT_ERROR_INVALID_PARAM) {}
     PET_Bind_Key(PEAT_Rank r, const PEAT_Event_IDs &i, const PEAT_Event_IDs &init) : rank(r), ids(i), init_ids(init) {}
     PEAT_Bool operator<(const PET_Bind_Key &rhs) const
     {

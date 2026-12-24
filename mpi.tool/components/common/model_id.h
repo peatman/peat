@@ -23,7 +23,7 @@
 #include <vector>
 
 struct node_info {
-    node_info() : freq(-1) {}
+    node_info() : freq(PEAT_INVALID_CLOCK) {}
     PEAT_Clock freq;
     std::vector<PEAT_Rank> ranks;
     std::string name;

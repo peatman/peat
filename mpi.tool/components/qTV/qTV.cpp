@@ -1523,7 +1523,7 @@ void TV::look_for_info()
                 QString tt;
                 QStringList source_locations;
                 QString source_file;
-                int source_line = -1;
+                int source_line = PEAT_INVALID_INDEX;
                 QVariantMap userData;
                 for (int addr_num = 0; addr_num < elements->get_trace_info().num_addrs; addr_num++) {
                     const PEAT_UID addr = e->addrs->addr[addr_num];
