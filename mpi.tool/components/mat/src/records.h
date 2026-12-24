@@ -141,6 +141,7 @@ struct MAT_P2P_Record : public MAT_Record {
     PEAT_Bool peer_assigned;
     PEAT_Bool is_send;
     PEAT_Bool completed; // its request's completion (Wait/Test...) has been parsed: a receive's size is the received one
+    PEAT_Event_IDs cancel_ids; // its MPI_Cancel, empty without one
     Phase ph;
     virtual int record_type() {return 1;}
     virtual Phase& get_ph() { return ph; }

@@ -65,6 +65,7 @@ public:
        come in the order the calls started, but a handle exists from the end of its call (another thread may free and get
        it again meanwhile); a completion takes the first one. A request with no time keeps the order of the records. */
     PEAT_Bool add_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const MAT_Request_Store_Record* rec);
+    PEAT_Bool is_reused(const PEAT_Rank rank, const PEAT_MPI_Request request) const; // more than one operation not completed yet under this request
     PEAT_Bool remove_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Request_Store_Record_Type type, MAT_Request_Store_Record* rec);
     /* --check-trace, after the whole trace: the nonblocking user requests still in the store were never completed (no
        MPI_Test/Wait* of them, no MPI_Request_free or MPI_Cancel in the trace); one warning per rank and creating function */

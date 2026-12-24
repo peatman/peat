@@ -56,7 +56,7 @@ void Requests::initialize(PTP *p, Communicators *c, Request_Store *r, P2PAL *pp,
 	Outputs::initialize(MPI, bind);
 }
 
-PEAT_Bool Requests::discard_P2P_event(const PEAT_Rank rank, const PEAT_MPI_Request request, PEAT_Bool /*is_remote*/)
+PEAT_Bool Requests::discard_P2P_event(const PEAT_Rank rank, const PEAT_MPI_Request request, PEAT_Bool is_remote)
 {
     // cerr << "DBG1 " << event << "\n";
     // pull requests from all available queues: message_queues[SENDQ],message_queues[RECVQ]
@@ -67,8 +67,11 @@ PEAT_Bool Requests::discard_P2P_event(const PEAT_Rank rank, const PEAT_MPI_Reque
     MAT_Request_Store_Record dummy;
     dummy.record = NULL;
     const PEAT_Bool removed = req_store->remove_request(rank, request, REQUEST_TYPE_USER_P2P, &dummy);
-    if (removed && dummy.record && dummy.record->record_type() == 1) // a wildcard receive that will never resolve
-        p2p_func_store->drop_wildcard_barrier(rank, static_cast<MAT_P2P_Record *>(dummy.record));
+    if (removed && dummy.record && dummy.record->record_type() == 1) {
+        MAT_P2P_Record *record = static_cast<MAT_P2P_Record *>(dummy.record);
+        if (!p2p_func_store->withdraw_receive(rank, record, is_remote)) // cancelled and freed: taken as cancelled successfully
+            p2p_func_store->drop_wildcard_barrier(rank, record); // a wildcard receive that will never resolve
+    }
     return removed;
 }
 
@@ -254,7 +257,8 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
                         if(!it->second.empty()) {
                             MAT_Request_Record req = it->second.front();
                             send_cn(event, req.peer);
-                            it->second.pop_front();
+                            if (event.func_id != MPI_CANCEL_ID) // the completion of a cancelled request has to follow it
+                                it->second.pop_front();
                             return;
                         }
                     }
@@ -277,10 +281,8 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
                 discard_P2P_event(rank, event.requests.at(0), is_remote);
                 discard_collective_event(rank, event.requests.at(0), is_remote);
             }
-        } else {
-            // only 1 of following 2 should hit
-            discard_P2P_event(rank, event.requests.at(0), is_remote);
-            discard_collective_event(rank, event.requests.at(0), is_remote);
+        } else { // the request is still to be completed or freed
+            p2p_func_store->cancel_request(rank, event.requests.at(0), ph_cn);
         }
         return;
     }
@@ -423,6 +425,7 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
         }
 #endif
         if (request != comm_store->get_MPI_REQUEST_NULL() && request != 0) { //ignore MPI_REQUEST_NULL and lightweight requests 
+            p2p_func_store->withdraw_reused(rank, request);
             switch (select_event(rank, request, is_internal, is_remote)) {
             case REQUEST_TYPE_USER_P2P:
                 parse_P2P_completion_phase(rank, REQUEST_TYPE_USER_P2P, request, tag, source, size, ph_cn, event.PControl.ctl, is_remote);

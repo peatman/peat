@@ -75,6 +75,16 @@ PEAT_Bool Request_Store::add_request(const PEAT_Rank rank, const PEAT_MPI_Reques
     list.insert(pos, *rec);
     return true;
 }
+PEAT_Bool Request_Store::is_reused(const PEAT_Rank rank, const PEAT_MPI_Request request) const
+{
+    std::map<PEAT_MPI_Request, std::list<MAT_Request_Store_Record>>::const_iterator req_it = queues[rank].find(request);
+    if (req_it == queues[rank].end())
+        return false;
+    int operations = 0;
+    for (std::list<MAT_Request_Store_Record>::const_iterator it = req_it->second.begin(); it != req_it->second.end(); ++it)
+        operations += it->request_type != REQUEST_TYPE_PERSISTENT;
+    return operations > 1;
+}
 PEAT_Bool Request_Store::remove_request(const PEAT_Rank rank, const PEAT_MPI_Request request, Request_Store_Record_Type type, MAT_Request_Store_Record* req_it)
 {
 	return find_request(rank, request, type, req_it, true);

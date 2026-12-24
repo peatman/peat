@@ -134,6 +134,8 @@ class Communicators
     std::map<PEAT_Rank, PEAT_MPI_Time> mpi_time;
     PEAT_Clock get_real_time(const PEAT_Clock raw_tsc, const PEAT_Rank rank);
 
+    std::set<PEAT_Rank> cancelling_ranks; // ranks that called MPI_Cancel, by the table of functions in .com
+
   private:
     void parse(const String_Split &lines, const int rank, PEAT_Bool is_app);
     void process_def_comm(const String_Split &line);

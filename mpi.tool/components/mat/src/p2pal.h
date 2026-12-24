@@ -117,6 +117,7 @@ class P2PAL : public Outputs
     // typedef std::map<PEAT_Rank, std::map<PEAT_MPI_Request, std::list<MAT_P2P_Record> > >queues_type;
     matching_event_type matching_queues[qt_size]; // send - 0 recv - 1
     std::map<PEAT_Rank, std::map<PEAT_MPI_Message, PEAT_MPI_Translation_Message>> matching_messages;
+    std::vector<PEAT_Num> unknown_messages; // [receiving rank]: MPI_(I)mrecv whose MPI_(I)mprobe the trace doesn't have
     PTP *ptp;
     GPU *gpu;
     Communicators* comm_store;
@@ -129,6 +130,7 @@ class P2PAL : public Outputs
         matching_queues[0].resize(size);
         matching_queues[1].resize(size);
         held_receives.resize(size);
+        unknown_messages.resize(size);
         waiting_probes.resize(size);
 #ifdef PEAT_OMP
         rank_locks.reset(new Mat_Spin_Lock[size]);
@@ -142,7 +144,17 @@ class P2PAL : public Outputs
        would otherwise get. So from its posting on, every receive of that rank on that communicator is held back (in
        posting order) until all wildcard receives ahead of it are resolved; then they enter the matching queues in
        posting order and are paired with the sends already waiting. Sends are never held. */
-    void drop_wildcard_barrier(const PEAT_Rank rank, MAT_P2P_Record *record); // cancelled/freed before it completed
+    void drop_wildcard_barrier(const PEAT_Rank rank, MAT_P2P_Record *record); // freed before it completed
+    /* MPI_Cancel only marks the request: the call that completes it tells whether the cancel succeeded. The trace has no flag
+       for it, but a cancelled receive completes with 0 bytes. withdraw_receive() takes such a receive out of the matching and
+       binds it to its MPI_Cancel; false: not cancelled, or paired already. A cancelled send can't be recognized.
+       A send may be read before the completion of the receive it meets, so a rank that calls MPI_Cancel at all has its
+       nonblocking receives paired only after they complete (awaits_completion()), what is left at the end of the trace. */
+    void cancel_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &cancel);
+    PEAT_Bool withdraw_receive(const PEAT_Rank rank, MAT_P2P_Record *record, PEAT_Bool is_remote);
+    /* A cancelled receive with MPI_ANY_SOURCE and MPI_ANY_TAG completes with an empty status, which the tractor writes as "not
+       completed": it is withdrawn when its request is in use again, or at the end of the trace. */
+    void withdraw_reused(const PEAT_Rank rank, const PEAT_MPI_Request request);
 
   private:
 #ifdef PEAT_OMP
@@ -204,6 +216,9 @@ class P2PAL : public Outputs
     };
     std::vector<std::list<MAT_Probe_Record>> waiting_probes; // [probing rank], posting order
     void bind_probes(const MAT_P2P_Record &send, const MAT_P2P_Record &recv);
+    PEAT_Bool end_of_trace = false;
+    PEAT_Bool awaits_completion(const MAT_P2P_Record &r) const { return r.request > 0 && !r.completed && !end_of_trace && comm_store->cancelling_ranks.count(r.rank); }
+    void withdraw_cancelled(); // end of the trace
     PEAT_Bool unresolved_wildcard(const MAT_P2P_Record &r) const { return !r.is_send && r.request > 0 && is_wild_card(r); }
     PEAT_Bool hold_receive(const PEAT_Rank rank, MAT_P2P_Record *record);
     void release_receives(const PEAT_Rank rank, const PEAT_MPI_Comm comm);

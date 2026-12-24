@@ -165,6 +165,10 @@ void Communicators::parse(const String_Split &lines, const int rank, PEAT_Bool i
             mpi_time[rank].clocks = mpi_rank_time;
             mpi_time[rank].percentage = endptr;
         }
+        const char *name = lines.at(1); // the table of functions: "   MPI_Cancel|   calls|..."
+        name += strspn(name, " \t");
+        if (strncmp(name, "MPI_Cancel|", 11) == 0 && atoll(name + 11) > 0)
+            cancelling_ranks.insert(rank);
     } break;
     case PEAT_RT_Sync_Point:
         if (is_app) {
