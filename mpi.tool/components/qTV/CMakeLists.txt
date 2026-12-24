@@ -114,6 +114,7 @@ set(HEADERS
         ../common/file_io.h
         ../common/common_types.h
         ../common/func_id.h
+        ../common/peat_print.h
         ../common/utils.h
         ../common/ptp.h
         ../common/model_id.h

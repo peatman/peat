@@ -22,14 +22,7 @@
 #include "mpi_func_ids.h"
 #include <cassert>
 #include <cstring>
-#include <iomanip>
 
-#define PRTDBG(x)     \
-    if (verbose >= x) \
-    std::cerr
-#define PCOUT                                        \
-    if (globals.verbose && (0 == globals.comm_rank)) \
-    std::cout
 #define MEGABYTE (1000 * 1000)
 
 // 1 sec = 2 700 000 000 TSC (if freq == 2.7GHz)
@@ -50,23 +43,23 @@ PEAT_Function_Splitter::PEAT_Function_Splitter(const Global_Parameters &glob, PE
     try {
         read_func_split_profile(file_dir, file_name);
     } catch (const std::runtime_error &e) {
-        std::cerr << "The function split profile is not used: " << e.what() << "\n";
+        peat_print(stderr, "The function split profile is not used: {}\n", e.what());
         return;
     }
     for (std::map<std::string, std::string>::const_iterator it = trace_info.begin(); it != trace_info.end(); ++it) {
         std::map<std::string, std::string>::const_iterator measured = info.find(it->first);
         if (measured != info.end() && measured->second != "unknown" && measured->second != it->second)
-            std::cerr << "The function split profile was measured on another machine: " << it->first << " " << measured->second << ", in the trace " << it->second << ".\n";
+            peat_print(stderr, "The function split profile was measured on another machine: {} {}, in the trace {}.\n", it->first, measured->second, it->second);
     }
 }
 
 PEAT_Function_Splitter::~PEAT_Function_Splitter()
 {
     if (!missing.empty()) {
-        std::cerr << "The function split profile does not have these functions, --no-pe-split applies to them (calls):";
+        peat_print(stderr, "The function split profile does not have these functions, --no-pe-split applies to them (calls):");
         for (std::map<PEAT_MPI_Func_ID, PEAT_LNum>::const_iterator it = missing.begin(); it != missing.end(); ++it)
-            std::cerr << " " << global_func_id.name_by_idx(it->first) << "(" << it->second << ")";
-        std::cerr << "\n";
+            peat_print(stderr, " {}({})", global_func_id.name_by_idx(it->first), it->second);
+        peat_print(stderr, "\n");
     }
 }
 
@@ -84,9 +77,7 @@ void PEAT_Function_Splitter::read_func_split_profile(const std::string &dir, con
                 parse(lines);
         }
     } else {
-        std::ostringstream errTxt;
-        errTxt << "Can't open file " << dir + name;
-        throw std::runtime_error(errTxt.str());
+        throw std::runtime_error(peat_format("Can't open file {}", dir + name));
     }
     PEAT_Num functions = 0;
     for (int t = 0; t < PEAT_TRANSPORT_MAX; t++)
@@ -95,7 +86,7 @@ void PEAT_Function_Splitter::read_func_split_profile(const std::string &dir, con
         throw std::runtime_error("no function in " + dir + name);
     is_empty = functions == 0;
     if (cpu_frequency <= 0)
-        std::cerr << "The function split profile does not tell the frequency of its CPU (" << PEAT_RT_Profile_Info << ":cpu_freq:Hz).\n";
+        peat_print(stderr, "The function split profile does not tell the frequency of its CPU ({}:cpu_freq:Hz).\n", (int)PEAT_RT_Profile_Info);
     if (verbose) {
         printf("Function Split Profile: %lld functions, %lld costs of records.", (long long)functions, (long long)record_costs.size());
         for (std::map<std::string, std::string>::const_iterator it = info.begin(); it != info.end(); ++it)
@@ -138,7 +129,7 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
             known = ids[i] != TMPI_FUNC_ID_NONE;
         }
         if (!known) {
-            std::cerr << "Function split profile: a cost of records is ignored, " << PEAT_RT_Record_Cost << ":cpu_freq:function:parent:inner:outer (clocks) with known functions or * is expected: " << line << "\n";
+            peat_print(stderr, "Function split profile: a cost of records is ignored, {}:cpu_freq:function:parent:inner:outer (clocks) with known functions or * is expected: {}\n", (int)PEAT_RT_Record_Cost, line.to_string());
             break;
         }
         record_costs[PEAT_Func_ID_Pair(ids[0], ids[1])] = cost;
@@ -146,7 +137,7 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
     case PEAT_RT_Func_Split: {
         const PEAT_Num line_size = line.size();
         if (line_size <= line_header || (line_size - line_header) % size_fields != 0) {
-            std::cerr << "Function split profile: a line of " << line_size << " fields is ignored, " << line_header << " + " << size_fields << " per size are expected.\n";
+            peat_print(stderr, "Function split profile: a line of {} fields is ignored, {} + {} per size are expected.\n", line_size, line_header, size_fields);
             return;
         }
         int t = -1;
@@ -154,7 +145,7 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
         const PEAT_MPI_Func_ID func_id = global_func_id.idx_by_name(line.at(3));
         const PEAT_MPI_Func_ID parent_func_id = global_func_id.idx_by_name(line.at(4));
         if (t < 0 || t >= PEAT_TRANSPORT_MAX || func_id == TMPI_FUNC_ID_NONE || parent_func_id == TMPI_FUNC_ID_NONE) {
-            std::cerr << "Function split profile: unknown transport or function, the line is ignored: " << line.at(1) << ":" << line.at(3) << ":" << line.at(4) << "\n";
+            peat_print(stderr, "Function split profile: unknown transport or function, the line is ignored: {}:{}:{}\n", line.at(1), line.at(3), line.at(4));
             return;
         }
         PEAT_Ext_Time_Parts tmp;
@@ -173,7 +164,8 @@ void PEAT_Function_Splitter::parse(const String_Split &line)
         }
     } break;
     default:
-        PRTDBG(2) << "PEAT_Function_Splitter::parse. Tag is ignored: " << event << " line " << line << std::endl;
+        if (verbose >= 2)
+            peat_print(stderr, "PEAT_Function_Splitter::parse. Tag is ignored: {} line {}\n", (int)event, line.to_string());
         break;
     }
 }

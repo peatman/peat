@@ -45,8 +45,8 @@ class PEAT_Function_Splitter
     int verbose;
 
   public:
-    static const PEAT_Num line_header = 6; // fields before the first size
-    static const PEAT_Num size_fields = 10; // fields of one size
+    static constexpr PEAT_Num line_header = 6; // fields before the first size
+    static constexpr PEAT_Num size_fields = 10; // fields of one size
     // timer_freq: of the ticks of the trace, cpu_freq: of the processor the trace was taken on
     // trace_info: the machine of the trace (PTP::get_trace_info()), compared with the one of the file
     PEAT_Function_Splitter(const Global_Parameters &glob, PEAT_FREQ timer_freq, PEAT_FREQ cpu_freq, const std::map<std::string, std::string> &trace_info);

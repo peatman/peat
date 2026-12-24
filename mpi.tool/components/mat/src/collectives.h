@@ -46,6 +46,7 @@
 struct Collective_Event { // tsc_u_time is for debugging purposes only!
     Collective_Event() : request(0), permanent_request(0), comm(0) {}
     Collective_Event(const Tractor_Event& s);
+    std::string to_string() const { return peat_format("{},{}", tsc_time.func.in, tsc_time.func.out); }
     // PEAT_Collective_Bytes send_bytes,recv_bytes;
     //  std::vector<PEAT_Addr> addrs;
     std::vector<PEAT_UID> addrs;
@@ -78,7 +79,7 @@ struct collective_key {
     PEAT_MPI_Comm comm;
     PEAT_Num func_id;
     collective_key(PEAT_MPI_Comm c, PEAT_Num f) : comm(c), func_id(f) {}
-    friend std::ostream &operator<<(std::ostream &dbg, const collective_key &key);
+    std::string to_string() const { return peat_format("comm {} func_id: {}", comm, func_id); }
     PEAT_Bool operator<(const collective_key &key) const
     {
         if (comm < key.comm) {
@@ -218,7 +219,6 @@ class Collectives : public Outputs
 #define coll_get_value(x, y) x->y
 #define coll_get_record(x) *x
 
-    // friend std::ostream &operator<<(std::ostream &dbg, const Collectives &rec);
     std::map<int, std::map<MAT_Collective_Record, MAT_Collective_Clocks>> printed_collective;
 
     PEAT_Bool update_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase& phase, Collective_Event* event, PEAT_Bool is_remote);

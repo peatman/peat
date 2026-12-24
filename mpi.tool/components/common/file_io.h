@@ -70,6 +70,7 @@ class File_Storage_GZ
     File_Storage_GZ(const std::string &file, const int flags, const char *mode_str = NULL, const int v = false);
     void open(const std::map<PEAT_Rank, std::string> &files, const char *mode_str = NULL);
     void open(const PEAT_Rank rank, const char *mode_str = NULL);
+    std::string to_string() const; // the list of the files
     void close(const PEAT_Rank rank);
     PEAT_Bool check_open(const PEAT_Rank rank)
     {
@@ -151,9 +152,7 @@ class File_Storage_GZ
     virtual void puts(PEAT_Rank rank, const std::string &line)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {
-            std::ostringstream tmp;
-            tmp << "You couldn't write to file " << fptr.at(0).name << " opened to read. location: " << __FILE__ << ":" << __LINE__;
-            throw std::logic_error(tmp.str());
+            throw std::logic_error(peat_format("You couldn't write to file {} opened to read. location: {}:{}", fptr.at(0).name, __FILE__, __LINE__));
         }
         if (fptr.empty())
             return;
@@ -183,9 +182,7 @@ class File_Storage_GZ
     virtual void puts(PEAT_Rank rank, const char *line)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {
-            std::ostringstream tmp;
-            tmp << "You couldn't write to file " << fptr.at(0).name << " opened to read. location: " << __FILE__ << ":" << __LINE__;
-            throw std::logic_error(tmp.str());
+            throw std::logic_error(peat_format("You couldn't write to file {} opened to read. location: {}:{}", fptr.at(0).name, __FILE__, __LINE__));
         }
         if (fptr.empty())
             return;
@@ -219,9 +216,7 @@ class File_Storage_GZ
     virtual void printf(PEAT_Rank rank, const char *format, ...)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {
-            std::ostringstream tmp;
-            tmp << "You couldn't write to file " << fptr.at(0).name << " opened to read. location: " << __FILE__ << ":" << __LINE__;
-            throw std::logic_error(tmp.str());
+            throw std::logic_error(peat_format("You couldn't write to file {} opened to read. location: {}:{}", fptr.at(0).name, __FILE__, __LINE__));
         }
         if (fptr.empty())
             return;
@@ -320,8 +315,6 @@ class File_Storage_GZ
         check_open(rank);
         return gzoffset(fptr.at(rank).ptr);
     }
-
-    friend std::ostream &operator<<(std::ostream &, const File_Storage_GZ *);
 
   protected:
     // std::map<PEAT_Rank, std::string> get_file_names(const char *dir, const char *tmpl);

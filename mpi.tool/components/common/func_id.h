@@ -55,7 +55,7 @@ class Func_ID
         return check_property(id, PEAT_PROP_DATA_RX) || check_property(id, PEAT_PROP_DATA_TXRX);
     }
 
-    friend std::ostream &operator<<(std::ostream &, const Func_ID *);
+    std::string to_string() const; // all functions, one per line
     // Do not use std::string as members of the type. This broke all members memory reallocation if shared object created
     struct MPIFuncs {
         const PEAT_MPI_Func_ID id;
@@ -84,7 +84,5 @@ class Func_ID
     int frame_marker;
 };
 extern Func_ID global_func_id;
-
-std::ostream &operator<<(std::ostream &dbg, const PEAT_Property &data);
 
 #endif // __FUNC_ID_H__

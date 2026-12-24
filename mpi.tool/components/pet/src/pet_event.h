@@ -766,9 +766,7 @@ struct PET_ToR_Event : public PET_Local_Event {
         if (!check_rx() || t < 0)
             return;
         if (tag != t && tag >= 0) {
-            char buf[256];
-            snprintf(buf, sizeof(buf), "Tag Mismatch %d received %d rank %d,ids=%s\n", tag, t, rank, ids_str().c_str());
-            pet_throw_error(pet_core, this, NULL, buf);
+            pet_throw_error(pet_core, this, NULL, peat_format("Tag Mismatch {} received {} rank {},ids={}\n", tag, t, rank, ids_str()).c_str());
         }
         tag = t;
     }
@@ -777,9 +775,7 @@ struct PET_ToR_Event : public PET_Local_Event {
         if (!check_rx() || r < 0)
             return;
         if (peer_rank != r && peer_rank >= 0) {
-            char buf[256];
-            snprintf(buf, sizeof(buf), "Rank Mismatch %d received %d rank %d,ids=%s\n", peer_rank, r, rank, ids_str().c_str());
-            pet_throw_error(pet_core, this, NULL, buf);
+            pet_throw_error(pet_core, this, NULL, peat_format("Rank Mismatch {} received {} rank {},ids={}\n", peer_rank, r, rank, ids_str()).c_str());
         }
 #pragma omp atomic write
         peer_rank = r; // is_null_peer() may read it from the thread of another node
@@ -1052,9 +1048,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
         if (!check_rx())
             return;
         if(tag_2 != t && tag_2 >= 0) {
-            char buf[256];
-            snprintf(buf, sizeof(buf), "Tag Mismatch %d received %d rank %d,ids=%s\n", tag_2, t, rank, ids_str().c_str());
-            pet_throw_error(pet_core, this, NULL, buf);
+            pet_throw_error(pet_core, this, NULL, peat_format("Tag Mismatch {} received {} rank {},ids={}\n", tag_2, t, rank, ids_str()).c_str());
         }
         tag_2 = t;
     }
@@ -1063,9 +1057,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
         if (!check_rx())
             return;
         if(peer_rank_2 != r && peer_rank_2 >= 0) {
-            char buf[256];
-            snprintf(buf, sizeof(buf), "Rank Mismatch %d received %d rank %d,ids=%s\n", peer_rank_2, r, rank, ids_str().c_str());
-            pet_throw_error(pet_core, this, NULL, buf);
+            pet_throw_error(pet_core, this, NULL, peat_format("Rank Mismatch {} received {} rank {},ids={}\n", peer_rank_2, r, rank, ids_str()).c_str());
         }
 #pragma omp atomic write
         peer_rank_2 = r;

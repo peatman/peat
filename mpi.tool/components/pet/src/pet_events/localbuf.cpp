@@ -20,12 +20,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
 #include <limits.h>
 #include <numeric> //std::accumulate
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
 
@@ -37,14 +34,7 @@
 #include <mpi.h>
 #endif
 
-#define P2PCOUT          \
-    if (globals.verbose) \
-    cout
-#define P2PDBG(x)             \
-    if (globals.verbose >= x) \
-    cerr
 #define P2PDELIM '|'
-#define SEC_OUTPUT(x) fixed << setprecision(0) << x << " ( " << setprecision(2) << x / freq << " sec)"
 
 PEAT_Bool PET_Local_Buf_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
 {

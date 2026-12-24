@@ -22,7 +22,6 @@
 #include "utils.h"
 
 #include <assert.h>
-#include <sstream>
 #include <stdexcept>
 
 void Tractor_Event::get_extra_txrx(const String_Split &/*line*/, const Communicators * /*com_store*/)
@@ -228,4 +227,38 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     if (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) {
         func_class = PEAT_PROP_CLASS_OMPT;
     }
+}
+
+std::string Phase::to_string() const
+{
+    return peat_format("{{{},{},{},{}}}", global_func_id.name_by_idx(func_id), peat_ids_string(ids), tsc_time.func.in, tsc_time.func.out);
+}
+
+std::string Tractor_Event::to_string() const
+{
+    std::string out = peat_format("r{} ", rank);
+    switch (func_class) {
+    case PEAT_PROP_CLASS_PROBE:
+    case PEAT_PROP_CLASS_P2P:
+        out += peat_format("comm:{} size:{} tag:{} peer:{} req:{} message:{}", P2P.comm, P2P.transfered_bytes, P2P.tag, P2P.peer, P2P.request, P2P.message);
+        break;
+    case PEAT_PROP_CLASS_REQUEST:
+        out += peat_format("req_in:{} req_done:{} flag:{}", Requests.input_request_num, Requests.triggered_request_num, Requests.flag);
+        break;
+    case PEAT_PROP_CLASS_COLLECTIVE:
+        out += peat_format("comm:{} size:{} rw_f0:{} rw_f1:{} root:{} req:{}", Collective.comm, Collective.bytes, Collective.rw_fields0, Collective.rw_fields1, Collective.root, Collective.request);
+        break;
+    case PEAT_PROP_CLASS_COMM:
+        out += peat_format("comm:{} newcomm:{} remote_comm:{} req:{}", Comms.comm, Comms.newcomm, Comms.remote_comm, Comms.request);
+        break;
+    case PEAT_PROP_CLASS_OSC:
+        out += peat_format("comm:{} size:{} peer:{} window:{} req:{}", one_sided_comm.comm, one_sided_comm.bytes, one_sided_comm.peer, one_sided_comm.window, one_sided_comm.request);
+        break;
+    case PEAT_PROP_CLASS_FIO:
+        out += peat_format("comm:{} size:{} offset:{} fh:{} req:{}", MPIFIO.comm, MPIFIO.bytes, MPIFIO.offset, MPIFIO.fh, MPIFIO.request);
+        break;
+    default:
+        break;
+    }
+    return out + peat_format(" requests:{} send_bytes:{} recv_bytes:{} phase:{}\n", peat_list_string(requests), peat_list_string(send_bytes), peat_list_string(recv_bytes), Phase::to_string());
 }

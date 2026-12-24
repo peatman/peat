@@ -426,22 +426,8 @@ struct TV_Collective_Event : public TV_Coll_Event {
             return bytes.rx_bytes.get_total();
         }
     }
-    void print_tx_bytes(std::ostringstream &str)
-    {
-        if (msg_bytes) {
-            str << msg_bytes->tx_bytes;
-        } else {
-            str << bytes.tx_bytes;
-        }
-    }
-    void print_rx_bytes(std::ostringstream &str)
-    {
-        if (msg_bytes) {
-            str << msg_bytes->rx_bytes;
-        } else {
-            str << bytes.rx_bytes;
-        }
-    }
+    std::string tx_bytes_string() const { return (msg_bytes ? msg_bytes->tx_bytes : bytes.tx_bytes).to_string(); }
+    std::string rx_bytes_string() const { return (msg_bytes ? msg_bytes->rx_bytes : bytes.rx_bytes).to_string(); }
 
     virtual PEAT_Clock get_message_draw_start() const { return (e_time.func.in + e_time.func.out) / 2; } // center for collectives
     virtual PEAT_Clock get_message_draw_end() const { return (e_time.func.in + e_time.func.out) / 2; }   // center for collectives

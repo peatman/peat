@@ -21,7 +21,6 @@
 #endif
 
 #include "getopt.h"
-#include <iostream>
 
 #include <time.h>
 
@@ -198,11 +197,11 @@ int main(int argc, char **argv)
         }
     } while (res != -1);
     if (optind < argc) {
-        std::cout << "Unknown options:";
+        peat_print(stdout, "Unknown options:");
         while (optind < argc) {
-            std::cout << " " << argv[optind++];
+            peat_print(stdout, " {}", argv[optind++]);
         }
-        std::cout << std::endl;
+        peat_print(stdout, "\n");
     }
     {
         char abs_path[4096];
@@ -229,7 +228,7 @@ int main(int argc, char **argv)
     if (func_id_print) {
         if (0 == glob_param.comm_rank) {
             // func_id *func_id = new func_id(glob_param.verbose);
-            std::cout << &global_func_id << std::endl;
+            fputs((global_func_id.to_string() + "\n").c_str(), stdout);
             // delete func_id;
         }
     } else {
@@ -267,11 +266,13 @@ int main(int argc, char **argv)
         }
         CTT ctt(glob_param, model_id_storage);
         if (0 == glob_param.comm_rank) {
-            std::cout << "Start processing." << std::endl;
+            peat_print(stdout, "Start processing.\n");
+            fflush(stdout);
         }
         ctt.process();
         if (0 == glob_param.comm_rank) {
-            std::cout << "End processing." << std::endl;
+            peat_print(stdout, "End processing.\n");
+            fflush(stdout);
         }
     }
 #ifdef PEAT_MPI

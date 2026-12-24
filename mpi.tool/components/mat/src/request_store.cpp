@@ -22,7 +22,6 @@
 
 #include <assert.h>
 #include <iterator>
-#include <sstream>
 
 Request_Store::Request_Store(PTP *p,int /*v*/) 
 {

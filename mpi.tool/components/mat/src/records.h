@@ -32,6 +32,7 @@ struct Phase {
         addrs.clear();
     }
     Phase(Tractor_Event& t);
+    std::string to_string() const;
     PEAT_MPI_Func_ID func_id;
     PEAT_Event_IDs ids; // id path as written in the trace: ids[0] is the top-level id (2 entries in the legacy format)
     PEAT_Event_IDs init_ids; // operation started by MPI_Start(all) (ids are the start's): its MPI_*_init's ids, else empty
@@ -81,7 +82,6 @@ struct Phase {
         ptr_it += unpack_pod(ptr + ptr_it, addrs);
         return ptr_it;
     }
-    friend std::ostream &operator<<(std::ostream &dbg, const Phase &ph);
 };
 
 struct MAT_Record {
@@ -129,6 +129,7 @@ struct MAT_OSC_Record : public MAT_Record {
 };
 
 struct MAT_P2P_Record : public MAT_Record {
+    std::string to_string() const;
     MAT_P2P_Record() : MAT_Record(), comm(0), size(0), tag(0), message(0), peer_rank(-1), request(0), peer_assigned(false), is_send(false), completed(false) {}
     MAT_P2P_Record(const Tractor_Event& s);
     PEAT_MPI_Comm comm;

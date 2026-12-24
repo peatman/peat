@@ -21,15 +21,7 @@
 #include "func_id.h"
 #include "mpi_func_ids.h"
 #include <cassert>
-#include <iomanip>
-#include <sstream>
 
-#define PRTDBG(x)     \
-    if (verbose >= x) \
-    std::cerr
-#define PCOUT                                        \
-    if (globals.verbose && (0 == globals.comm_rank)) \
-    std::cout
 #define MEGABYTE (1000 * 1000)
 
 // 1 sec = 2 700 000 000 TSC (if freq == 2.7GHz)
@@ -51,13 +43,7 @@ PEAT_Transport::PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ ti
     if (verbose) {
         printf("Reading Transport Profile from %s %s\n", file_dir.c_str(), file_name.c_str());
     }
-    /*try*/ {
-        read_trasport_profile(file_dir, file_name);
-    } /*catch(const std::runtime_error &e) {
-        std::ostringstream str;
-        str << "Error while parsing communication profile file. Error: " << e.what() << "\n";
-        std::logic_error(str.str());
-    }*/
+    read_trasport_profile(file_dir, file_name);
 }
 
 void PEAT_Transport::read_trasport_profile(const std::string &dir, const std::string &name)
@@ -101,20 +87,16 @@ PEAT_Ratio PEAT_Transport::get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environmen
 /* get_env() searches a line 81 by the size: they have to grow, the last element is that of rts/cts/ack, its size is -1 */
 void PEAT_Transport::check_sizes(int which, const PEAT_Func_ID_Pair &func, const std::vector<PEAT_Ext_Trasport_Environment> &sizes) const
 {
-    std::ostringstream reason;
+    std::string reason;
     if (sizes.back().message_size != -1)
-        reason << "the last size is " << sizes.back().message_size << ", not -1";
-    for (size_t i = 0; i + 1 < sizes.size() && reason.str().empty(); i++) {
+        reason = peat_format("the last size is {}, not -1", sizes.back().message_size);
+    for (size_t i = 0; i + 1 < sizes.size() && reason.empty(); i++) {
         if (sizes[i].message_size < 0 || (i > 0 && sizes[i].message_size <= sizes[i - 1].message_size))
-            reason << "element " << i + 1 << " has the size " << sizes[i].message_size << (i > 0 ? " after " + std::to_string(sizes[i - 1].message_size) : "");
+            reason = peat_format("element {} has the size {}{}", i + 1, sizes[i].message_size, i > 0 ? " after " + std::to_string(sizes[i - 1].message_size) : "");
     }
-    if (reason.str().empty())
+    if (reason.empty())
         return;
-    std::ostringstream err;
-    err << "The transport profile " << globals.transport_file << ", transport " << which << ", line 81 of " << global_func_id.name_by_idx(func.id)
-        << " called by " << global_func_id.name_by_idx(func.parent_id) << ": " << reason.str()
-        << ". The sizes have to grow and to end with -1, one line per pair of functions.\n";
-    peat_throw_error(err.str().c_str());
+    peat_throw_error(peat_format("The transport profile {}, transport {}, line 81 of {} called by {}: {}. The sizes have to grow and to end with -1, one line per pair of functions.\n", globals.transport_file, which, global_func_id.name_by_idx(func.id), global_func_id.name_by_idx(func.parent_id), reason).c_str());
 }
 void PEAT_Transport::convert_profiles()
 {
@@ -223,10 +205,7 @@ PEAT_Trasport_Environment PEAT_Transport::get_env(int which, PEAT_MPI_Func_ID fu
     if (it == corrections.end())
         it = corrections.find(PEAT_Func_ID_Pair(TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE));
     if (it == corrections.end() || it->second.empty()) {
-        std::ostringstream err;
-        err << "The transport profile " << globals.transport_file << ", transport " << which << ": no line for " << global_func_id.name_by_idx(func_id)
-            << " called by " << global_func_id.name_by_idx(parent_func_id) << " and no line of all functions (0:0).\n";
-        peat_throw_error(err.str().c_str());
+        peat_throw_error(peat_format("The transport profile {}, transport {}: no line for {} called by {} and no line of all functions (0:0).\n", globals.transport_file, which, global_func_id.name_by_idx(func_id), global_func_id.name_by_idx(parent_func_id)).c_str());
     }
     const std::vector<PEAT_Ext_Trasport_Environment> &working_list = it->second; // sorted by the size, see check_sizes()
     if (message_size < 0) // rts, cts and ack are handled separatelly
@@ -349,7 +328,7 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
                 int copied_by = PEAT_COPIED_BY_ADAPTER;
                 extract(copied_by, line.at(25));
                 if (copied_by < PEAT_COPIED_BY_ADAPTER || copied_by >= PEAT_COPIED_BY_MAX) {
-                    std::cerr << "Transport profile, transport " << id << ": who copies the data is 0 (nobody's CPU), 1 (the receiver's) or 2 (the sender's), not " << copied_by << ". 0 is taken.\n";
+                    peat_print(stderr, "Transport profile, transport {}: who copies the data is 0 (nobody's CPU), 1 (the receiver's) or 2 (the sender's), not {}. 0 is taken.\n", id, copied_by);
                     copied_by = PEAT_COPIED_BY_ADAPTER;
                 }
                 tmp.copied_by = (PEAT_Copied_By)copied_by;
@@ -396,7 +375,8 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
     case PEAT_RT_Func_Dev: {
     } break;
     default:
-        PRTDBG(2) << "PEAT_Transport::parse. Tag is ignored: " << event << " line " << line << std::endl;
+        if (verbose >= 2)
+            peat_print(stderr, "PEAT_Transport::parse. Tag is ignored: {} line {}\n", (int)event, line.to_string());
         break;
     }
     return;
@@ -410,13 +390,10 @@ void PEAT_Transport::write_func_profile(const std::string &dir, const std::strin
     File_Storage_GZ out_file(out, PEAT_FIO_FLAG_WRITE);
     for (std::map<PEAT_Num, std::map<PEAT_MPI_Func_ID, Function_Environment>>::const_iterator mode_it = func_env.cbegin(); mode_it != func_env.cend(); ++mode_it) {
         for (std::map<PEAT_MPI_Func_ID, Function_Environment>::const_iterator func_env_it = mode_it->second.cbegin(); func_env_it != mode_it->second.cend(); ++func_env_it) {
-            char out_line[1024];
-            sprintf(out_line, "%d:%d:%d:%s:%lld:%lld:%lld:%lld:%lld:%lld\n", PEAT_RT_Func_Dev, (int)mode_it->first, func_env_it->first,
-                    global_func_id.name_by_idx(func_env_it->first),
-                    func_env_it->second.entry.min, func_env_it->second.entry.max, func_env_it->second.entry.avg,
-                    func_env_it->second.exit.min, func_env_it->second.exit.max, func_env_it->second.exit.avg);
-            std::string line = out_line;
-            out_file.puts(0, line);
+            out_file.puts(0, peat_format("{}:{}:{}:{}:{}:{}:{}:{}:{}:{}\n", (int)PEAT_RT_Func_Dev, mode_it->first, (int)func_env_it->first,
+                                         global_func_id.name_by_idx(func_env_it->first),
+                                         func_env_it->second.entry.min, func_env_it->second.entry.max, func_env_it->second.entry.avg,
+                                         func_env_it->second.exit.min, func_env_it->second.exit.max, func_env_it->second.exit.avg));
         }
     }
 }

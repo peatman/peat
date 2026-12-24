@@ -21,7 +21,6 @@
 #include "func_id.h"
 #include <cassert>
 #include <set>
-#include <sstream>
 
 Model_ID::Model_ID()
 {
@@ -33,14 +32,12 @@ Model_ID::Model_ID()
 
 void Model_ID::initialize(const Global_Parameters &glob)
 {
-    std::ostringstream errTxt;
     const std::string file_name = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
     std::map<PEAT_Rank, std::string> fileSet;
     fileSet[0] = file_name;
     File_Storage_GZ appFile(fileSet, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, glob.verbose);
     if (!appFile.is_any_file_good()) {
-        errTxt << "Trace is not usable. Can't open file " << file_name << " for reading" << std::endl;
-        peat_throw_error(errTxt.str().c_str());
+        peat_throw_error(peat_format("Trace is not usable. Can't open file {} for reading\n", file_name).c_str());
     }
     String_Split line;
     PEAT_Bool definitionsEnd = false;
@@ -54,7 +51,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
         try {
             extract(fr_type, line.at(0));
         } catch (const std::invalid_argument &ex) {
-            std::cerr << "Main model ID file " << file_name << " shouldn't contain lines with non-numeric prefix(\"" << line.at(0) << "\"). Error: " << ex.what() << "\n";
+            peat_print(stderr, "Main model ID file {} shouldn't contain lines with non-numeric prefix(\"{}\"). Error: {}\n", file_name, line.at(0), ex.what());
             continue;
         }
         assert(-1 != fr_type);
@@ -75,8 +72,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             try {
                 estimatorId = model_main_tags.at(fr_type);
             } catch (const std::out_of_range &ex) {
-                errTxt << "Undefined tag (" << fr_type << ") provided in Model_ID::ctor(). Error: " << ex.what() << "\n";
-                peat_throw_error(errTxt.str().c_str());
+                peat_throw_error(peat_format("Undefined tag ({}) provided in Model_ID::ctor(). Error: {}\n", (int)fr_type, ex.what()).c_str());
             }
             switch (estimatorId) {
             case PEAT_RT_Frame_Marker: {
@@ -87,8 +83,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             } break;
             case PEAT_RT_MPM_Nodes_Freq: {
                 if (7 != line.size()) {
-                    errTxt << "MPM misc format changed. Expected 6 columns in app file, but " << line.size() << " exists\n";
-                    peat_throw_error(errTxt.str().c_str());
+                    peat_throw_error(peat_format("MPM misc format changed. Expected 6 columns in app file, but {} exists\n", line.size()).c_str());
                 }
                 PEAT_Rank nodeId = 0;
                 extract(nodeId, line.at(1)); // rank in master comm
@@ -160,7 +155,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             } break;
 
             default: {
-                std::cerr << "Unhandled tag(" << estimatorId << " - " << print_record_type(estimatorId) << ") in Model_ID::ctor()\n";
+                peat_print(stderr, "Unhandled tag({} - {}) in Model_ID::ctor()\n", (int)estimatorId, print_record_type(estimatorId));
             } break;
             }
         }
@@ -186,10 +181,7 @@ PEAT_Record_Type Model_ID::find_estimator_main_id(const char *modelNameId) const
             }
         }
     }
-    std::cerr << "Model contains unsupported tag \"" << modelNameId << "\". Errors while processing might occur\n";
-    //    ostringstream errTxt;
-    //    errTxt << "Model contains unsupported tag \"" << modelNameId << "\" and can't be processed\n";
-    //    throw runtime_error(errTxt.str());
+    peat_print(stderr, "Model contains unsupported tag \"{}\". Errors while processing might occur\n", modelNameId);
     return PEAT_RT_Non_Existent;
 }
 
@@ -208,10 +200,7 @@ PEAT_MPI_Func_ID Model_ID::find_estimator_function_id(const char *modelFunctionI
             }
         }
     }
-    std::ostringstream errTxt;
-    errTxt << "Model contains unsupported function name \"" << modelFunctionId << "\" which can't be processed\n";
-    // peat_throw_error(errTxt.str().c_str());
-    peat_warning(errTxt.str().c_str());
+    peat_warning(peat_format("Model contains unsupported function name \"{}\" which can't be processed\n", modelFunctionId).c_str());
     return TMPI_FUNC_ID_NONE;
 }
 
@@ -222,12 +211,10 @@ PEAT_Bool Model_ID::is_smp(const PEAT_Rank rank1, const PEAT_Rank rank2) const
         if (ranks.count(rank1) && ranks.count(rank2)) {
             ret = (ranks.at(rank1) == ranks.at(rank2));
         } else {
-            std::cerr << "Model_ID::is_smp. No requested ranks available rank1: "
-                      << rank1 << "(" << ranks.count(rank1) << ") rank2: "
-                      << rank2 << "(" << ranks.count(rank2) << ")\n";
+            peat_print(stderr, "Model_ID::is_smp. No requested ranks available rank1: {}({}) rank2: {}({})\n", rank1, ranks.count(rank1), rank2, ranks.count(rank2));
         }
     } else {
-        ret = true; // PTPCERR << "No data in SMP_to_master available. SMP comminucation assumed.\n";
+        ret = true;
     }
     return ret;
 }
@@ -259,9 +246,7 @@ PEAT_MPI_Func_ID Model_ID::translate_function_id(const char *field) const
 PEAT_OMP_PRAGMA(omp critical(peat_translate_function_id_warning))
     first_time = reported.insert(trace_id).second;
     if (first_time) {
-        std::ostringstream errTxt;
-        errTxt << "Trace function id " << trace_id << " is not in the trace's function name/ID table (" << print_record_type(PEAT_RT_MPI_Function_Name_ID) << ")\n";
-        peat_warning(errTxt.str().c_str());
+        peat_warning(peat_format("Trace function id {} is not in the trace's function name/ID table ({})\n", trace_id, print_record_type(PEAT_RT_MPI_Function_Name_ID)).c_str());
     }
     return TMPI_FUNC_ID_NONE;
 }

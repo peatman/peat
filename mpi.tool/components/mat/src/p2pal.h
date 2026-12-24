@@ -90,8 +90,8 @@ class P2PAL : public Outputs
 
     void parse_Local(PEAT_Rank rank, const Tractor_Event &event);
 
-    void write_HNT() const;
     PEAT_Bool empty() const;
+    std::string to_string() const; // the queues with their records
     PEAT_Num queue_size_at_rank(const PEAT_Rank rank, const PEAT_Num qN) const
     {
         return matching_queues[qN].at(rank).size();
@@ -112,9 +112,6 @@ class P2PAL : public Outputs
 
     typedef std::vector<std::map<PEAT_MPI_Request, std::list<MAT_P2P_Record *>>> request_queues_type;
     typedef std::vector<std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>> matching_event_type;
-
-    friend std::ostream &operator<<(std::ostream &dbg, const P2PAL &rec);
-    friend std::ostream &operator<<(std::ostream &dbg, const P2PAL::matching_event_type &queue);
 
   private:
     // typedef std::map<PEAT_Rank, std::map<PEAT_MPI_Request, std::list<MAT_P2P_Record> > >queues_type;
@@ -251,6 +248,5 @@ class P2PAL : public Outputs
 
     friend class Request;
 };
-std::ostream &operator<<(std::ostream &dbg, const MAT_P2P_Record &rec);
 
 #endif // __P2PAL_H__

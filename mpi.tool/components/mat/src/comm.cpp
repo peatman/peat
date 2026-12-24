@@ -18,7 +18,6 @@
 
 #include "comm.h"
 #include "mat_locks.h"
-#include <sstream>
 #ifdef PEAT_MPI
 #include <mpi.h>
 #endif
@@ -135,22 +134,22 @@ void Comm::check_comm_free(const Global_Parameters &globals)
             never_freed.push_back(it->first);
             continue;
         }
-        std::ostringstream missing;
+        std::string missing;
         PEAT_Num n = 0;
         for (std::set<PEAT_Rank>::const_iterator r = it->second.begin(); r != it->second.end(); ++r) {
             if (f->second.count(*r) == 0) {
-                missing << (n++ ? "," : "") << *r;
+                missing += (n++ ? "," : "") + std::to_string(*r);
             }
         }
         if (n > 0)
             fprintf(stderr, "Warning: communicator %llx was created on %zu ranks, but MPI_Comm_free was called on %zu of them; not on ranks %s\n",
-                    (unsigned long long)it->first, it->second.size(), f->second.size(), missing.str().c_str());
+                    (unsigned long long)it->first, it->second.size(), f->second.size(), missing.c_str());
     }
     if (!never_freed.empty()) {
-        std::ostringstream list;
+        std::string list;
         for (size_t i = 0; i < never_freed.size(); i++)
-            list << (i ? "," : "") << std::hex << (unsigned long long)never_freed[i];
-        fprintf(stderr, "Warning: %zu communicators were never freed with MPI_Comm_free: %s\n", never_freed.size(), list.str().c_str());
+            list += peat_format("{}{:x}", i ? "," : "", (unsigned long long)never_freed[i]);
+        fprintf(stderr, "Warning: %zu communicators were never freed with MPI_Comm_free: %s\n", never_freed.size(), list.c_str());
     }
 }
 

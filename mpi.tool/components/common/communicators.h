@@ -49,6 +49,7 @@ class Communicators
     struct Communicator_Info {
         Communicator_Info() : comm_id(0), is_internal(false) {}
         PEAT_MPI_Comm comm_id;                                 // Estimator Communicator ID index
+        std::string to_string() const { return peat_format("peCommId:{} ranks: {}\n", comm_id, peat_list_string(ranks)); }
         bool is_internal;                                      // created by the MPI library itself (not by the application)
         std::vector<PEAT_Rank> ranks;                          // index is local ranks in communicator. Value is global rank in COMM_WORLD.
         std::map<PEAT_Rank, std::vector<PEAT_Rank>> groups[2]; // rank groups (0 - local, 1 remote) this is a waaaaaay overkill to store ewach rank group (and surely can be optimized)  but helps debuging sometimes
@@ -79,7 +80,6 @@ class Communicators
                                                                            return ptr_it;
                                                                        }
                                                                */
-        // friend std::ostream &operator<<(std::ostream &dbg, const Communicator_Info &mp);
     };
     std::map<PEAT_Rank, PEAT_Rank> get_ranks_map_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const; // rank: whose MPI_COMM_SELF
     std::set<PEAT_Rank> get_ranks_set_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const;

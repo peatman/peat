@@ -68,9 +68,7 @@ void TraceDialog::set_propertiers(std::vector<PEAT_MPI_Time> &times, std::vector
     }
     mpi_times = times;
     for (int i = 0; i < mpi_times.size(); i++) {
-        char str[1024];
-        sprintf(str, "Rank %d - %lld %s", i, mpi_times[i].clocks, mpi_times[i].percentage.c_str());
-        ui->listWidgetRanks->addItem(str);
+        ui->listWidgetRanks->addItem(QString::fromStdString(peat_format("Rank {} - {} {}", i, mpi_times[i].clocks, mpi_times[i].percentage)));
         while (mpi_times_sorted.count(mpi_times[i].clocks) == 1)
             mpi_times[i].clocks++; // avoid overwriting
         mpi_times_sorted[mpi_times[i].clocks] = i;
@@ -86,9 +84,7 @@ void TraceDialog::set_propertiers(std::vector<PEAT_MPI_Time> &times, std::vector
         }
     }
     for (int i = 0; i < mpi_node_times.size(); i++) {
-        char str[1024];
-        sprintf(str, "Node %s - %lld", mpi_node_times[i].name.c_str(), mpi_node_times[i].clocks);
-        ui->listWidgetNodes->addItem(str);
+        ui->listWidgetNodes->addItem(QString::fromStdString(peat_format("Node {} - {}", mpi_node_times[i].name, mpi_node_times[i].clocks)));
         while (mpi_times_node_sorted.count(mpi_node_times[i].clocks) == 1)
             mpi_node_times[i].clocks++; // avoid overwriting
         mpi_times_node_sorted[mpi_node_times[i].clocks] = mpi_node_times[i];

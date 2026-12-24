@@ -20,12 +20,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
 #include <limits.h>
 #include <numeric> //std::accumulate
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
 
@@ -46,4 +43,14 @@ PEAT_Bool Coll_Storage::check_coll(PET_Collective_Event *event)
     if (expected_ranks.count(event->rank) < 1)
         return false;
     return true;
+}
+
+std::string Coll_Storage::to_string() const
+{
+    std::string expected, assembled_ranks;
+    for (std::map<PEAT_Rank, PEAT_Rank>::const_iterator it = expected_ranks.begin(); it != expected_ranks.end(); ++it)
+        expected += peat_format(" {}", it->first);
+    for (std::map<PEAT_Rank, PET_Collective_Event *>::const_iterator it = events.begin(); it != events.end(); ++it)
+        assembled_ranks += peat_format(" {}", it->first);
+    return peat_format("{} comm {} size {}\nRanks expected:{}\nevents of ranks:{}\n", global_func_id.name_by_idx(func_id), comm, size, expected, assembled_ranks);
 }

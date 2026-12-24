@@ -16,9 +16,7 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <iomanip>
 #include <list>
-#include <sstream>
 #include <stdexcept>
 
 #include <assert.h>
@@ -31,9 +29,6 @@
 
 #define P2PDELIM '|'
 
-#define event_dbg(x)  \
-    if (verbose > x) \
-    cerr
 
 PET_Node::PET_Node()
 {

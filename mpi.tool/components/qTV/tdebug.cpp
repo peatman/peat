@@ -25,7 +25,6 @@
 
 #include <QHeaderView>
 #include <QProgressDialog>
-#include <sstream>
 #include <stdexcept>
 
 #include "../common/common_types.h"

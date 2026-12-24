@@ -171,6 +171,9 @@
     <ClInclude Include="..\common\ptp.h">
       <Filter>Headers\common</Filter>
     </ClInclude>
+    <ClInclude Include="..\common\peat_print.h">
+      <Filter>Headers\common</Filter>
+    </ClInclude>
     <ClInclude Include="..\common\utils.h">
       <Filter>Headers\common</Filter>
     </ClInclude>

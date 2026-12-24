@@ -24,7 +24,6 @@
 
 #include <climits>
 #include <cstring>
-#include <iostream>
 #include <map>
 
 #include "common_types.h"
@@ -109,6 +108,7 @@ struct Stat {
     std::map<PEAT_MPI_Func_ID, PEAT_Clock> min_event_length;
     std::map<PEAT_MPI_Func_ID, PEAT_Clock> max_event_length;
     PEAT_Clock get_max_event_length() const;
+    std::string to_string() const;
     PEAT_Clock get_min_event_length() const;
     PEAT_Clock get_max_msg_length() const;
     PEAT_Clock get_min_msg_length() const;
@@ -266,7 +266,7 @@ struct Stat {
             ptr_it += unpack_pod(ptr + ptr_it, value);
             ret = min_msg_length.insert(std::pair<PEAT_MPI_Func_ID, std::map<PEAT_Message_Size, PEAT_Clock>>(key, value));
             if (ret.second == false) {
-                std::cerr << "Failed to unpack data in Stat::unpack. min_msg_length Key " << key << " Value " << value << "\n";
+                peat_print(stderr, "Failed to unpack data in Stat::unpack. min_msg_length Key {}\n", (int)key);
             }
             --min_msg_length_size;
         }
@@ -285,7 +285,7 @@ struct Stat {
             ptr_it += unpack_pod(ptr + ptr_it, value);
             ret = max_msg_length.insert(std::pair<PEAT_MPI_Func_ID, std::map<PEAT_Message_Size, PEAT_Clock>>(key, value));
             if (ret.second == false) {
-                std::cerr << "Failed to unpack data in Stat::unpack. max_msg_length Key " << key << " Value " << value << "\n";
+                peat_print(stderr, "Failed to unpack data in Stat::unpack. max_msg_length Key {}\n", (int)key);
             }
             --max_msg_length_size;
         }
@@ -304,7 +304,7 @@ struct Stat {
             ptr_it += value.unpack(ptr + ptr_it);
             ret = pcontrol_regions.insert(std::pair<PEAT_MPI_Tag, MPI_PControl_Stat>(key, value));
             if (ret.second == false) {
-                std::cerr << "Failed to unpack data in Stat::unpack. pcontrol_regions Key " << key << " Value " << value.region_count << "\n";
+                peat_print(stderr, "Failed to unpack data in Stat::unpack. pcontrol_regions Key {} Value {}\n", key, value.region_count);
             }
             --pcontrol_size;
         }

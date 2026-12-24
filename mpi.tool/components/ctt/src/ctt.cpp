@@ -24,12 +24,6 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
-#define ctt_out           \
-    if (globals.verbose) \
-    std::cout
-#define ctt_dbg(x)            \
-    if (globals.verbose > x) \
-    std::cerr
 
 PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String_Split &line_trace, const Tractor_Event *send_part)
 {
@@ -45,7 +39,6 @@ PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String
         line_trace.clear();
         input_MPI->read_record(line_mpi, line_trace, rank, ':');
     }
-    // ctt_dbg(0) << "P" << rank << std::endl;
     if (line_mpi.empty() || line_trace.size() < 2) {
         return false;
     }

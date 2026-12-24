@@ -20,12 +20,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
 #include <limits.h>
 #include <numeric> //std::accumulate
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
 #include <unordered_map>
@@ -578,10 +575,7 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
             event = find_event_by_request(input_requests.at(index), host);
 #endif
         if (event == NULL) {
-            char buf[256];
-            snprintf(buf, sizeof(buf), "Rank %d %s(%s): event for triggered request %llx (index %d) not found, request skipped.\n",
-                     rank, global_func_id.name_by_idx(func_id), ids_str().c_str(), (unsigned long long)input_requests.at(index), index);
-            pet_warning(pet_core, this, buf);
+            pet_warning(pet_core, this, peat_format("Rank {} {}({}): event for triggered request {:x} (index {}) not found, request skipped.\n", rank, global_func_id.name_by_idx(func_id), ids_str(), (unsigned long long)input_requests.at(index), index).c_str());
             continue;
         }
         if (event->get_event_type() == PET_EVENT_TYPE_START) {

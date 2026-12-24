@@ -20,12 +20,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
 #include <limits.h>
 #include <numeric> //std::accumulate
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
 
@@ -93,10 +90,8 @@ PET_Event::~PET_Event()
 #ifdef _DEBUG_DESTROYED_EVENT
     PET_Event_Definition qple(rank, ids, thread_id);
     if (get_core()->deleted_events.count(qple) > 0 && ids[0] >= 0) {
-        char str[1024];
-        sprintf(str, "Duplicated delete attempt. This func %s,previous func %s\n",
-                global_func_id.name_by_idx(func_id), global_func_id.name_by_idx(get_core()->deleted_events.at(qple)));
-        pet_throw_error(get_core(), this, NULL, str);
+        pet_throw_error(get_core(), this, NULL, peat_format("Duplicated delete attempt. This func {},previous func {}\n",
+                                                                global_func_id.name_by_idx(func_id), global_func_id.name_by_idx(get_core()->deleted_events.at(qple))).c_str());
     } else {
         if (ids[0] >= 0)
             get_core()->deleted_events[qple] = func_id;
@@ -817,11 +812,9 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
         break;
     default:
         if (treat_as_local) { // a request with no completion in the trace (remove_orphans), yet its peer's transfer came
-            char buf[512];
-            snprintf(buf, sizeof(buf), "Error: estimation cannot continue: %s(%s) on rank %d has no completion in the trace, but a "
-                                       "transfer of its peer reached it (completion calls excluded from tracing?).\n",
-                     global_func_id.name_by_idx(func_id), ids_str().c_str(), rank);
-            pet_throw_error(pet_core, this, event, buf);
+            pet_throw_error(pet_core, this, event, peat_format("Error: estimation cannot continue: {}({}) on rank {} has no completion in the trace, but a "
+                                                                 "transfer of its peer reached it (completion calls excluded from tracing?).\n",
+                                                                 global_func_id.name_by_idx(func_id), ids_str(), rank).c_str());
         } else {
             pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
         }
@@ -1196,15 +1189,11 @@ PEAT_Bool PET_Event::split_event()
 #endif
     if (e_time.pe.in > 0) {
         if (e_time.pe.in < e_time.mpi.in) {
-            char buf[128];
-            sprintf(buf, "PE Time (in) is outside function time bounds. (%lld)\n", e_time.mpi.out - e_time.pe.out);
-            pet_throw_error(pet_core, this, NULL, buf);
+            pet_throw_error(pet_core, this, NULL, peat_format("PE Time (in) is outside function time bounds. ({})\n", e_time.mpi.out - e_time.pe.out).c_str());
             e_time.pe.in = e_time.mpi.in;
         }
         if (e_time.pe.out > e_time.mpi.out) {
-            char buf[128];
-            sprintf(buf, "PE Time (out) is outside function time bounds. (%lld)\n", e_time.pe.out - e_time.mpi.out);
-            pet_throw_error(pet_core, this, NULL, buf);
+            pet_throw_error(pet_core, this, NULL, peat_format("PE Time (out) is outside function time bounds. ({})\n", e_time.pe.out - e_time.mpi.out).c_str());
             e_time.pe.out = e_time.mpi.out;
         }
         event_parts.prolog = e_time.pe.in - e_time.mpi.in;

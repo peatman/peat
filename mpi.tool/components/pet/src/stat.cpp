@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdlib>
-#include <iomanip>
 
 PEAT_Clock Stat::get_max_event_length() const
 {
@@ -133,7 +132,7 @@ void Stat::add_mpi_stat(const PEAT_MPI_Func_ID func, const PEAT_Thread thread, c
     // process MPI_INIT
     if (func == MPI_INIT_ID || func == MPI_INIT_THREAD_ID) {
         if (rank_mpi_init_start != -1 || rank_mpi_init_end != -1) {
-            std::cerr << "Second MPI_INIT. func_id " << func << "\n";
+            peat_print(stderr, "Second MPI_INIT. func_id {}\n", (int)func);
         }
         rank_mpi_init_start = in;
         rank_mpi_init_end = out;
@@ -141,7 +140,7 @@ void Stat::add_mpi_stat(const PEAT_MPI_Func_ID func, const PEAT_Thread thread, c
     // process MPI_FINALIZE
     if (func == MPI_FINALIZE_ID) {
         if (rank_mpi_finalize_start != -1 || rank_mpi_finalize_end != -1) {
-            std::cerr << "Second MPI_Finalize. func_id " << func << "\n";
+            peat_print(stderr, "Second MPI_Finalize. func_id {}\n", (int)func);
         }
         rank_mpi_finalize_start = in;
         rank_mpi_finalize_end = out;
@@ -172,7 +171,7 @@ void Stat::add_mpi_pcontrol_stat(const PEAT_MPI_Func_ID func_id, const PEAT_MPI_
             MPI_PControl_Stat &reg_stat = pcontrol_regions[pcontrol_region_id];
             if (pc_tag < 0) { // stop measurement region
                 if (LLONG_MAX == reg_stat.region_start) {
-                    std::cerr << "Stat::add_mpi_pcontrol_stat End of MPI_Pcontrol(" << pc_tag << ") found with no start region mark\n";
+                    peat_print(stderr, "Stat::add_mpi_pcontrol_stat End of MPI_Pcontrol({}) found with no start region mark\n", pc_tag);
                 }
                 reg_stat.region_end = __max__(reg_stat.region_end, in);
                 ++reg_stat.region_count;
@@ -199,35 +198,6 @@ void Stat::add_pcontrol_user_removed_len(const PEAT_MPI_Func_ID func_id, const P
     }
 }
 
-std::ostream &operator<<(std::ostream &dbg, const Stat &stat)
-{
-    const PEAT_Ratio rank_len = PEAT_Ratio(stat.rank_end - stat.rank_start);
-    const PEAT_Clock mpi_func_len = stat.cpu_len + stat.transport_len;
-    const PEAT_Clock max_event_length = stat.get_max_event_length();
-    const PEAT_Clock min_event_length = stat.get_min_event_length();
-    const PEAT_Clock max_msg_length = stat.get_max_msg_length();
-    const PEAT_Clock min_msg_length = stat.get_min_msg_length();
-    dbg << std::setprecision(0) << std::fixed
-        << " " << stat.rank_start
-        << "-" << stat.rank_end
-        << ", msg_len " << min_msg_length
-        << "-" << max_msg_length
-        << ", event_len " << min_event_length
-        << "-" << max_event_length
-        << ", Events " << stat.num_events
-        << "(" << stat.changed_UR_num << ")"
-        << ", user_code_len " << stat.covered_UR_length
-        << "+" << stat.uncovered_UR_length
-        << std::setprecision(2) << "(" << PEAT_Ratio(stat.covered_UR_length) / rank_len << "+"
-        << PEAT_Ratio(stat.uncovered_UR_length) / rank_len << ")"
-        << ", mpi_active_len " << stat.cpu_len
-        << ", mpi_passive_len " << stat.transport_len
-#ifndef PET_HOST_OWNS_PROGRESS
-        << ", mpi_progress_len " << stat.progress_len_total
-#endif
-        << std::setprecision(2) << "(" << PEAT_Ratio(mpi_func_len) / rank_len << ")";
-    return dbg;
-}
 void Event_Set_Stat::add_ts_fs_event_stat(const t_stat_type t, PET_Event *event)
 {
     PEAT_Transports ct = event->get_msg_transport_id();
@@ -333,9 +303,7 @@ void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports c
                                     const PEAT_Clock prolog, const PEAT_Clock transport, const PEAT_Clock centre, const PEAT_Clock epilog, const PEAT_Clock wait, const PEAT_Clock overlap, PEAT_Bool is_rndv, PEAT_Bool is_not_verified)
 {
     if (func == TMPI_FUNC_ID_NONE) {
-        std::ostringstream tmp;
-        tmp << "Empty MPI function ";
-        pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
+        pet_throw_error(NULL, NULL, NULL, "Empty MPI function \n");
     }
     PEAT_Func_ID_Pair fid_pair(func, parent_func);
     // one row per record: a record with both sizes (sendrecv, collectives) under the larger one; -1: a call that transfers
@@ -373,4 +341,16 @@ void Event_Set_Stat::add_mpi_length_stat(const t_stat_type t, const PEAT_Rank ra
 {
     Stat &evt_stat = stat[t][rank];
     evt_stat.add_mpi_msg_len_stat(func, msg_size, msg_len);
+}
+
+std::string Stat::to_string() const
+{
+    const PEAT_Ratio rank_len = PEAT_Ratio(rank_end - rank_start);
+    std::string out = peat_format(" {}-{}, msg_len {}-{}, event_len {}-{}, Events {}({})", rank_start, rank_end, get_min_msg_length(), get_max_msg_length(), get_min_event_length(), get_max_event_length(), num_events, changed_UR_num);
+    out += peat_format(", user_code_len {}+{}({:.2f}+{:.2f})", covered_UR_length, uncovered_UR_length, PEAT_Ratio(covered_UR_length) / rank_len, PEAT_Ratio(uncovered_UR_length) / rank_len);
+    out += peat_format(", mpi_active_len {}, mpi_passive_len {}", cpu_len, transport_len);
+#ifndef PET_HOST_OWNS_PROGRESS
+    out += peat_format(", mpi_progress_len {}", progress_len_total);
+#endif
+    return out + peat_format("({:.2f})", PEAT_Ratio(cpu_len + transport_len) / rank_len);
 }

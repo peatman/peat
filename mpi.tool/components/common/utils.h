@@ -19,14 +19,14 @@
 #ifndef __UTILS_H__
 #define __UTILS_H__
 
-#include <iostream>
 #include <list>
 #include <map>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include <errno.h>
@@ -45,6 +45,7 @@
 #endif
 
 #include "common_plain_types.h"
+#include "peat_print.h"
 // extern int verbose;
 
 std::map<PEAT_Rank, std::string> get_file_names(const std::string &dir, const std::string &beginName, const std::string &fileExtension, PEAT_Bool throw_exeptions);
@@ -136,7 +137,7 @@ class String_Split
         return 10;
     }
     String_Split &operator=(const String_Split &from);
-    friend std::ostream &operator<<(std::ostream &dbg, const String_Split &data);
+    std::string to_string() const;
 #if 0
 #if defined(_WIN32) && !defined(__MINGW32__)
     static void* operator new(size_t size)
@@ -166,25 +167,19 @@ void splt_slow(std::string const &inputString, std::vector<std::string> &outputV
 #define CHECKERRNO()                                                                                                                                                            \
     do {                                                                                                                                                                        \
         if (errno == ERANGE || errno != 0) {                                                                                                                                    \
-            std::ostringstream tmp;                                                                                                                                             \
-            tmp << "Failed to extract numeric value from the string {" << str << "} Result " << val << ". Errno " << errno << ". File " << __FILE__ << ":" << __LINE__ << "\n"; \
-            throw std::invalid_argument(tmp.str());                                                                                                                             \
+            throw std::invalid_argument(peat_format("Failed to extract numeric value from the string {{{}}} Errno {}. File {}:{}\n", str, errno, __FILE__, __LINE__)); \
         }                                                                                                                                                                       \
     } while (0)
 #define CHECKENDPTR()                                                                                                   \
     do {                                                                                                                \
         if (endptr == str && check) {                                                                                   \
-            std::ostringstream tmp;                                                                                     \
-            tmp << "No digits were found in the string \"" << str << "\" File " << __FILE__ << ":" << __LINE__ << "\n"; \
-            throw std::invalid_argument(tmp.str());                                                                     \
+            throw std::invalid_argument(peat_format("No digits were found in the string \"{}\" File {}:{}\n", str, __FILE__, __LINE__)); \
         }                                                                                                               \
     } while (0)
 #define CHECKENDPTR2()                                                                                                  \
     do {                                                                                                                \
         if (endptr && endptr[0] != 0 && endptr[0] != ' ' && endptr[0] != ',' && endptr[0] != '.' && check) {            \
-            std::ostringstream tmp;                                                                                     \
-            tmp << "No digits were found in the string \"" << str << "\" File " << __FILE__ << ":" << __LINE__ << "\n"; \
-            throw std::invalid_argument(tmp.str());                                                                     \
+            throw std::invalid_argument(peat_format("No digits were found in the string \"{}\" File {}:{}\n", str, __FILE__, __LINE__)); \
         }                                                                                                               \
     } while (0)
 /*
@@ -391,96 +386,40 @@ template <typename T> inline void extract(T &val, const char *str, const int bas
 }
 #endif
 
+template <typename T, typename = void>
+struct PEAT_Has_To_String : std::false_type {};
+template <typename T>
+struct PEAT_Has_To_String<T, std::void_t<decltype(std::declval<const T &>().to_string())>> : std::true_type {};
+template <typename T>
+struct PEAT_Is_Pair : std::false_type {};
 template <typename K, typename T>
-std::ostream &operator<<(std::ostream &dbg, const std::map<K, T> &req)
-{
-    std::string delim = "";
-    dbg << "{";
-    for (typename std::map<K, T>::const_iterator it = req.begin(); it != req.end(); ++it) {
-        dbg << delim << "Key:" << it->first << " Value:" << it->second;
-        delim = ", ";
-    }
-    dbg << "}";
-    return dbg;
-}
+struct PEAT_Is_Pair<std::pair<K, T>> : std::true_type {};
 
-template <typename K, typename T>
-std::ostream &operator<<(std::ostream &dbg, const std::multimap<K, T> &req)
-{
-    std::string delim = "";
-    dbg << "{";
-    for (typename std::multimap<K, T>::const_iterator it = req.begin(); it != req.end(); ++it) {
-        dbg << delim << "Key:" << it->first << " Value:" << it->second;
-        delim = ", ";
-    }
-    dbg << "}";
-    return dbg;
-}
-
+/* "{a, b, c}" of a vector, a list or a set, "{key: value, ...}" of a map or a multimap. The elements are numbers, strings, types with
+   to_string(), pointers to them, or containers again. */
 template <typename T>
-std::ostream &operator<<(std::ostream &dbg, const std::list<T> &rec)
+std::string peat_list_string(const T &value)
 {
-    long listNumber = 0;
-    dbg << " elements(" << rec.size() << "){";
-    for (typename std::list<T>::const_iterator it = rec.begin(); it != rec.end(); ++it) {
-        dbg << "[" << listNumber << "]={" << *it << "}";
-        listNumber++;
+    if constexpr (PEAT_Has_To_String<T>::value) {
+        return value.to_string();
+    } else if constexpr (std::is_enum<T>::value) {
+        return std::to_string(static_cast<long long>(value));
+    } else if constexpr (std::is_arithmetic<T>::value) {
+        return std::to_string(value);
+    } else if constexpr (std::is_same<T, std::string>::value) {
+        return value;
+    } else if constexpr (std::is_pointer<T>::value) {
+        return value ? peat_list_string(*value) : "NULL";
+    } else if constexpr (PEAT_Is_Pair<T>::value) {
+        return peat_list_string(value.first) + ": " + peat_list_string(value.second);
+    } else {
+        std::string out;
+        for (typename T::const_iterator it = value.begin(); it != value.end(); ++it)
+            out += (it == value.begin() ? "" : ", ") + peat_list_string(*it);
+        return "{" + out + "}";
     }
-    dbg << "}";
-    return dbg;
 }
 
-template <typename T>
-std::ostream &operator<<(std::ostream &dbg, std::list<T> &rec)
-{
-    long listNumber = 0;
-    dbg << "(" << rec.size() << ") elements: {";
-    for (typename std::list<T>::iterator it = rec.begin(); it != rec.end(); ++it) {
-        dbg << "\n[" << listNumber << "]={" << *it << "}";
-        listNumber++;
-    }
-    dbg << "}";
-    return dbg;
-}
-
-template <typename T>
-std::ostream &operator<<(std::ostream &dbg, const std::set<T> &rec)
-{
-    long listNumber = 0;
-    dbg << " elements(" << rec.size() << "){";
-    for (typename std::set<T>::const_iterator it = rec.begin(); it != rec.end(); ++it) {
-        dbg << "[" << listNumber << "]={" << *it << "}";
-        listNumber++;
-    }
-    dbg << "}";
-    return dbg;
-}
-
-template <typename T>
-std::ostream &operator<<(std::ostream &dbg, std::set<T> &rec)
-{
-    long listNumber = 0;
-    dbg << "(" << rec.size() << ") elements: {";
-    for (typename std::set<T>::iterator it = rec.begin(); it != rec.end(); ++it) {
-        dbg << "\n[" << listNumber << "]={" << *it << "}";
-        listNumber++;
-    }
-    dbg << "}";
-    return dbg;
-}
-
-template <typename T>
-std::ostream &operator<<(std::ostream &dbg, const std::vector<T> &data)
-{
-    std::string delim = "";
-    dbg << "{";
-    for (typename std::vector<T>::const_iterator i = data.begin(); i != data.end(); ++i) {
-        dbg << delim << "{" << *i << "}";
-        delim = ",";
-    }
-    dbg << "}";
-    return dbg;
-}
 template <typename K, typename T>
 PEAT_Num pack_pod_size(const std::map<K, T> &obj) // types K and T must be Plain Old Data map<int,int>
 {
@@ -522,7 +461,7 @@ PEAT_Num unpack_pod(const char *ptr, std::map<K, T> &obj) // types K and T must 
         ptr_it += sizeT;
         ret = obj.insert(std::pair<K, T>(key, value));
         if (ret.second == false) {
-            std::cerr << "Failed to unpack data in unpack_pod(std::map). Key " << key << " Value " << value << "\n";
+            peat_print(stderr, "Failed to unpack data in unpack_pod(std::map): a repeated key, {} elements left\n", elemsSize);
         }
         // else {
         //     std::cerr << "Unpacked data in unpack_pod(std::map). Key " << key << " Value " << value << "\n";
@@ -588,6 +527,7 @@ inline std::string trim(const std::string &str, const std::string &whitespace = 
 // #pragma weak pet_throw_error=c_pet_throw_error
 void peat_mkdir(const std::string &path); // with all its parents
 
+std::string peat_names_string(const std::map<PEAT_Rank, std::string> &names); // of the files, by a comma
 std::string peat_get_relative_path(const std::string &from, const std::string &to);
 
 char *peat_strupr(char *);

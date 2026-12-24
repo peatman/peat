@@ -20,12 +20,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
 #include <limits.h>
 #include <numeric> //std::accumulate
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
 

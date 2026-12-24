@@ -159,7 +159,7 @@ void  Request::process_remote_request(PEAT_Signed_Num size, PEAT_Rank src) {
         if(!found_one_p2_p) {
             PEAT_Bool found_one_collective = parse_collective_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, temp_req_event.pc_level);
             if(!found_one_collective) {
-                std::cerr << "Request " << std::hex << temp_req_event.request << std::dec << " is 'lost'. Rank: " << temp_req_event.rank << ". uniq_id: " << temp_req_event.uniq_id << " Skipped." << std::endl;
+                peat_print(stderr, "Request {:x} is 'lost'. Rank: {}. uniq_id: {} Skipped.\n", (unsigned long long)temp_req_event.request, temp_req_event.rank, temp_req_event.uniq_id);
                 PEAT_Bool found_one_p2_pr = parse_p2_p_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, -2, -1, temp_req_event.pc_level, qt_send, qt_send);
                 if(!found_one_p2_pr) {
                     PEAT_Bool found_one_collective = parse_collective_completion_phase(temp_req_event.rank, temp_req_event, temp_req_event.request, temp_req_event.pc_level);
@@ -333,7 +333,7 @@ void Request::parse_cn(const PEAT_Rank rank, Tractor_Event &event) {
         const PEAT_MPI_Tag tag = event.statuses.at(i).tag;
         const PEAT_Rank source = event.statuses.at(i).src;
         if(request == com_store->get_MPI_REQUEST_NULL()) {
-            std::cerr << "Null request detected. Rank: " << rank << ". Skipped." << std::endl;
+            peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
             continue;
         }
         if(tag == com_store->get_MPI_ANY_TAG() && source == com_store->get_MPI_ANY_SOURCE()) {
@@ -393,7 +393,7 @@ void Request::parse_cn(const PEAT_Rank rank, Tractor_Event &event) {
             if(!found_one_p2_p) {
                 found_one_collective = parse_collective_completion_phase(rank, ph_cn, request, record.pc_level);
                 if(!found_one_collective) {
-                    std::cerr << "Request " << std::hex << request << std::dec << " is 'lost'. Rank: " << rank << ". uniq_id: " << event.uniq_id << " Skipped." << std::endl;
+                    peat_print(stderr, "Request {:x} is 'lost'. Rank: {}. uniq_id: {} Skipped.\n", (unsigned long long)request, rank, event.uniq_id);
                     found_one_p2_p = parse_p2_p_completion_phase(rank, ph_cn, request, tag, source, record.pc_level, qn_start, qn_stop);
                     found_one_collective = parse_collective_completion_phase(rank, ph_cn, request, record.pc_level);
                 }

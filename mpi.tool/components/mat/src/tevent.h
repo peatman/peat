@@ -102,6 +102,7 @@ struct Tractor_Event : public Phase {
     Tractor_Event() : func_class(PEAT_PROPERTY_NONE), rank(-1), num_children(0), level(0) {}
     Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, const String_Split &line_trace, const PEAT_Bool read_times, const PEAT_Num num_hwcs, const PEAT_Num num_addrs, Address_File_Storage *user_region_file, const Communicators *comm_store, const Model_ID &model_id);
     void get_extra_txrx(const String_Split &line, const Communicators *comm_store);
+    std::string to_string() const;
     ~Tractor_Event()
     {
         params.clear();
@@ -184,24 +185,6 @@ struct Tractor_Event : public Phase {
         int ctl = 0;
     } PControl;
     std::vector<PEAT_Message_Size> send_bytes, recv_bytes;
-    friend std::ostream &operator<<(std::ostream &dbg, const Tractor_Event &/*evt*/)
-    {
-        /*dbg << std::hex
-            << "comm:" << evt.comm
-            << std::dec
-            << " rS:" << evt.req_stat
-            << " size:" << evt.bytes
-            << " tag:" << evt.tag
-            << " peer:" << evt.peer
-            << " rw_f0:" << evt.rw_fields0
-            << " rw_f1:" << evt.rw_fields1
-            << " root:" << evt.root
-            << " req:" << evt.requests
-            << " send_bytes:" << evt.send_bytes
-            << " recv_bytes:" << evt.recv_bytes
-            << " phase:" << static_cast<const Phase&>(evt) << "\n";*/
-        return dbg;
-    }
     PEAT_Num pack_size() const
     { // Not object size. Just size for data serialization.
         size_t usize = 0;

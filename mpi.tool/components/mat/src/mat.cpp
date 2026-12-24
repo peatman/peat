@@ -30,12 +30,6 @@ Mat_Recursive_Spin_Lock mat_store_lock;
 #include <unistd.h>
 #endif
 
-#define matout          \
-    if (globals.verbose) \
-    std::cout
-#define matdbg(x)           \
-    if (globals.verbose > x) \
-    std::cerr
 
 PEAT_Bool Mat::parse_single_event(const int rank)
 {
@@ -52,7 +46,6 @@ PEAT_Bool Mat::parse_single_event(const int rank)
         w.line_trace.clear();
         input_MPI->read_record(w.line_mpi, w.line_trace, rank, ':');
     }
-    // matdbg(0) << "P" << rank << std::endl;
     if (w.line_mpi.empty() || w.line_trace.size() < 2) {
         return false;
     }
@@ -707,13 +700,12 @@ void Mat::process()
                 for (std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>::iterator rIt = p2p_func_store->printed_p2p[tm_it->first].begin(); rIt != p2p_func_store->printed_p2p[tm_it->first].end(); ++rIt) {
                     PEAT_P2P_Record record = rIt->first;
                     PEAT_Single_Event_Clock clock = rIt->second;
-                    char imb_buf[32];
-                    snprintf(imb_buf, sizeof(imb_buf), "%lld (%3.2lf)", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
+                    const std::string imbalance = peat_format("{} ({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
                     printf("%15s %10lld %10d<=>%10d %14lld %14lld %14lld %20s %14lld\n",
                            global_func_id.name_by_idx(record.func_id),
                            record.bytes,
                            record.rank, record.peer,
-                           clock.min_c, clock.max_c, clock.total_c, imb_buf, clock.occ);
+                           clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ);
                 }
             }
         }
@@ -724,13 +716,12 @@ void Mat::process()
         for (std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>::iterator rIt = p2p_func_store->printed_p2p[0].begin(); rIt != p2p_func_store->printed_p2p[0].end(); ++rIt) {
             PEAT_P2P_Record record = rIt->first;
             PEAT_Single_Event_Clock clock = rIt->second;
-            char imb_buf[32];
-            snprintf(imb_buf, sizeof(imb_buf), "%lld (%3.2lf)", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
+            const std::string imbalance = peat_format("{} ({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
             printf("%15s %10lld %10d<=>%10d %14lld %14lld %14lld %20s %14lld\n",
                    global_func_id.name_by_idx(record.func_id),
                    record.bytes,
                    record.rank, record.peer,
-                   clock.min_c, clock.max_c, clock.total_c, imb_buf, clock.occ);
+                   clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ);
         }
     }
 
@@ -746,10 +737,9 @@ void Mat::process()
                     for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
                         PEAT_Rank o_rank = rIt->first;
                         MAT_Collective_Clock clock = rIt->second;
-                        char imb_buf[32];
-                        snprintf(imb_buf, sizeof(imb_buf), "%lld(%3.2lf)", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
+                        const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
                         printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                               o_rank, clock.min_c, clock.max_c, clock.total_c, imb_buf, clock.occ, " ");
+                               o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, " ");
                         if (!record.send_bytes.empty()) {
                             printf("Send:");
                             if (record.send_bytes.is_vector) {
@@ -793,10 +783,9 @@ void Mat::process()
             for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
                 PEAT_Rank o_rank = rIt->first;
                 MAT_Collective_Clock clock = rIt->second;
-                char imb_buf[32];
-                snprintf(imb_buf, sizeof(imb_buf), "%lld(%3.2lf)", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
+                const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
                 printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                       o_rank, clock.min_c, clock.max_c, clock.total_c, imb_buf, clock.occ, " ");
+                       o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, " ");
                 if (!record.send_bytes.empty()) {
                     printf("Send:");
                     if (record.send_bytes.is_vector) {
@@ -937,9 +926,7 @@ void Mat::write_trace_info(const std::string &name)
         file_name[0] = name;
         File_Storage_GZ traceinfo_file(file_name, PEAT_FIO_FLAG_WRITE, NULL, globals.verbose);
         if (!traceinfo_file.is_file_good(0)) {
-            std::ostringstream tmp;
-            tmp << "Can't open file (to write) " << name;
-            throw std::runtime_error(tmp.str());
+            throw std::runtime_error(peat_format("Can't open file (to write) {}", name));
         }
         traceinfo_file.printf(0, "PEATTRACEINFO\n");
         traceinfo_file.printf(0, "%d|%s|%s|%s|%s|%s|%s|%s\n", PEAT_RT_Paths, peat_get_relative_path(globals.output_path, globals.input_path).c_str(),

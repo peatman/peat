@@ -359,9 +359,7 @@ class Find_IDX_Form : public QDialog
         vL = new QVBoxLayout(this);
         lRank = new QListWidget();
         for (std::vector<PEAT_Rank>::iterator rank_it = ranks.begin(); rank_it != ranks.end(); ++rank_it) {
-            char str[1024];
-            sprintf(str, "Rank: %d", *rank_it);
-            lRank->addItem(str);
+            lRank->addItem(QString::fromStdString(peat_format("Rank: {}", *rank_it)));
         }
         lIDX = new QSpinBox();
         lIDX->setPrefix(tr("Uidx: "));

@@ -61,7 +61,7 @@ PEAT_Bool Requests::discard_P2P_event(const PEAT_Rank rank, const PEAT_MPI_Reque
     // cerr << "DBG1 " << event << "\n";
     // pull requests from all available queues: message_queues[SENDQ],message_queues[RECVQ]
     if (request == comm_store->get_MPI_REQUEST_NULL()) {
-        MAT_CERR("Null request detected. Rank: " << rank << ". Skipped." << std::endl);
+        peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
         return false;
     }
     MAT_Request_Store_Record dummy;
@@ -75,7 +75,7 @@ PEAT_Bool Requests::discard_P2P_event(const PEAT_Rank rank, const PEAT_MPI_Reque
 PEAT_Bool Requests::discard_collective_event(const PEAT_Rank rank, const PEAT_MPI_Request request, PEAT_Bool /*is_remote*/)
 {
     if (request == comm_store->get_MPI_REQUEST_NULL()) {
-        MAT_CERR("Null request detected. Rank: " << rank << ". Skipped." << std::endl);
+        peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
         return false;
     }
     Collectives::collective_list::iterator coll;
@@ -103,7 +103,7 @@ PEAT_Bool Requests::parse_P2P_completion_phase(const PEAT_Rank rank, const Reque
     // cerr << "DBG1 " << event << "\n";
     // pull requests from all available queues: message_queues[SENDQ],message_queues[RECVQ]
     if (request == comm_store->get_MPI_REQUEST_NULL()) {
-        MAT_CERR("Null request detected. Rank: " << rank << ". Skipped." << std::endl);
+        peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
         return false;
     }
     if (request > 0) {
@@ -118,7 +118,7 @@ PEAT_Bool Requests::parse_comm_completion_phase(const PEAT_Rank rank, const PEAT
     // cerr << "DBG1 " << event << "\n";
     // pull requests from all available queues: message_queues[SENDQ],message_queues[RECVQ]
     if(request == comm_store->get_MPI_REQUEST_NULL()) {
-        MAT_CERR("Null request detected. Rank: " << rank << ". Skipped." << std::endl);
+        peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
         return false;
     }
     if(request > 0) {
@@ -134,7 +134,7 @@ PEAT_Bool Requests::parse_osc_completion_phase(const PEAT_Rank rank, const PEAT_
     // cerr << "DBG1 " << event << "\n";
     // pull requests from all available queues: message_queues[SENDQ],message_queues[RECVQ]
     if(request == comm_store->get_MPI_REQUEST_NULL()) {
-        MAT_CERR("Null request detected. Rank: " << rank << ". Skipped." << std::endl);
+        peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
         return false;
     }
     if(request > 0) {
@@ -148,7 +148,7 @@ PEAT_Bool Requests::parse_osc_completion_phase(const PEAT_Rank rank, const PEAT_
 PEAT_Bool Requests::parse_collective_completion_phase(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &phase, const int /*pc_level*/, PEAT_Bool is_fio, PEAT_Bool is_remote)
 {
     if (request == comm_store->get_MPI_REQUEST_NULL()) {
-        MAT_CERR("Null request detected. Rank: " << rank << ". Skipped." << std::endl);
+        peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
         return false;
     }
     MAT_Request_Store_Record ret_it;
@@ -329,7 +329,7 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
                 }
             } else {
                 if (*it != comm_store->get_MPI_REQUEST_NULL()) { // only handle active requests
-                    MAT_CERR("Invalid persistent request " << std::hex << *it << std::dec << " detected.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << " Remote: " << is_remote << ".Skipped." << std::endl);
+                    peat_print(stderr, "Invalid persistent request {:x} detected.Rank: {}. ids: {} Remote: {}.Skipped.\n", (unsigned long long)*it, rank, peat_ids_string(event.ids), (int)is_remote);
                     req_store->thrown_away_requests[rank].insert(*it); // for later mpi_test/wait
                 }
             }
@@ -359,13 +359,13 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
         const PEAT_Rank source = event.statuses.at(i).src;
         const PEAT_Message_Size size = event.statuses.at(i).bytes;
         if (request == comm_store->get_MPI_REQUEST_NULL()) {
-            MAT_CERR("Null request detected. Rank: " << rank << ". Skipped." << std::endl);
+            peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
             continue;
         }
 #ifdef PEAT_MPI
         std::set<PEAT_MPI_Request>::iterator thrown_it = req_store->thrown_away_requests[rank].find(request);
         if (thrown_it != req_store->thrown_away_requests[rank].end()) {
-            MAT_CERR("Invalid request " << std::hex << request << std::dec << " detected. Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << " Remote: " << is_remote << std::endl);
+            peat_print(stderr, "Invalid request {:x} detected. Rank: {}. ids: {} Remote: {}\n", (unsigned long long)request, rank, peat_ids_string(event.ids), (int)is_remote);
             req_store->thrown_away_requests[rank].erase(thrown_it);
             continue;
         }
@@ -452,7 +452,7 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
 #ifndef PEAT_MPI
                     PEAT_Rank my_rank = 0;
 #endif
-                    MAT_CERR("Rank " << my_rank << ". Request " << std::hex << request << std::dec << " is 'lost'. Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << " Remote: " << is_remote << " Internal: " << is_internal << " Skipped." << std::endl);
+                    peat_print(stderr, "Rank {}. Request {:x} is 'lost'. Rank: {}. ids: {} Remote: {} Internal: {} Skipped.\n", my_rank, (unsigned long long)request, rank, peat_ids_string(event.ids), (int)is_remote, (int)is_internal);
                     //assert(0);
                     // PEAT_Bool found_one_p2_p = parse_P2P_completion_phase(rank, ph_cn, request, tag, source, size, record.pc_level, qn_start, qn_stop, is_remote);
                 }
@@ -486,21 +486,21 @@ void Requests::print_req_bind(PEAT_Rank rank, PEAT_MPI_Request /*req*/, const Ph
 {
     if (is_remote) {
 #ifdef PEAT_MPI // in case of serial is_remote is always false
-        char *tbuf = (char *)peat_malloc_aligned(1024);
+        const std::string line = peat_format("{}:{}:{}:{}:{}\n", req_bind_tag(phase, bind),
+                                             global_func_id.name_by_idx(phase.func_id),
+                                             peat_bind_ids_string(phase.ids, phase.init_ids),
+                                             global_func_id.name_by_idx(bind.func_id),
+                                             peat_bind_ids_string(bind.ids, bind.init_ids));
+        const PEAT_Signed_Num size = (PEAT_Signed_Num)line.size() + 5;
+        char *tbuf = (char *)peat_malloc_aligned(size);
         int *rnk = (int *)tbuf;
         *rnk = rank; // TODO need real rank
+        strcpy(&tbuf[4], line.c_str());
         PEAT_Rank mat_peer = whole_ranks[rank];
         PEAT_Event_Delivery delivery;
         delivery.buffer = tbuf;
-        const int tag = req_bind_tag(phase, bind);
-        sprintf(&tbuf[4], "%d:%s:%s:%s:%s\n", tag,
-                global_func_id.name_by_idx(phase.func_id),
-                peat_bind_ids_string(phase.ids, phase.init_ids).c_str(),
-                global_func_id.name_by_idx(bind.func_id),
-                peat_bind_ids_string(bind.ids, bind.init_ids).c_str());
         delivery.receiver = mat_peer;
         delivery.func = phase.func_id;
-        PEAT_Signed_Num size = (PEAT_Signed_Num)strlen(&tbuf[4]) + 5;
         MPI_Isend(delivery.buffer, size, MPI_CHAR, mat_peer, TRACTOR_REQ_PRINT_STRING_TAG, mat_compute_comm, &delivery.request);
         active_deliveries->push_back(delivery);
 #endif
@@ -522,20 +522,21 @@ void Requests::print_req_bind(PEAT_Rank rank, const Collective_Entry &coll, cons
 {
     if (is_remote) {
 #ifdef PEAT_MPI // in case of serial is_remote is always false
-        char *tbuf = (char *)peat_malloc_aligned(1024);
+        const std::string line = peat_format("{}:{}:{}:{}:{}\n", (int)PEAT_RT_Bind_Completion,
+                                             global_func_id.name_by_idx(coll.func_id),
+                                             peat_bind_ids_string(coll.coll_events_list.at(rank)->ph.ids, coll.coll_events_list.at(rank)->ph.init_ids),
+                                             global_func_id.name_by_idx(phase.func_id),
+                                             peat_bind_ids_string(phase.ids, phase.init_ids));
+        const PEAT_Signed_Num size = (PEAT_Signed_Num)line.size() + 5;
+        char *tbuf = (char *)peat_malloc_aligned(size);
         int *rnk = (int *)tbuf;
         *rnk = rank; // TODO need real rank
+        strcpy(&tbuf[4], line.c_str());
         PEAT_Rank mat_peer = whole_ranks[rank];
         PEAT_Event_Delivery delivery;
         delivery.buffer = tbuf;
         delivery.receiver = mat_peer;
         delivery.func = coll.func_id;
-        sprintf(&tbuf[4], "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
-                global_func_id.name_by_idx(coll.func_id),
-                peat_bind_ids_string(coll.coll_events_list.at(rank)->ph.ids, coll.coll_events_list.at(rank)->ph.init_ids).c_str(),
-                global_func_id.name_by_idx(phase.func_id),
-                peat_bind_ids_string(phase.ids, phase.init_ids).c_str());
-        PEAT_Signed_Num size = (PEAT_Signed_Num)strlen(&tbuf[4]) + 5;
         MPI_Isend(delivery.buffer, size, MPI_CHAR, mat_peer, TRACTOR_REQ_PRINT_STRING_TAG, mat_compute_comm, &delivery.request);
         active_deliveries->push_back(delivery);
 #endif

@@ -392,7 +392,6 @@ class PET_Core
         }
     }
     void re_fill() { re_fill_queue = true; }
-    friend std::ostream &operator<<(std::ostream &, const PET_Core &);
     PEAT_Bool collect_garbage();
     PEAT_Bool add_persistent_request(PEAT_Rank rank, PEAT_MPI_Request request, PET_Event *init) // takes ownership
     {

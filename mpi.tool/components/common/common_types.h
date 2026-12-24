@@ -32,7 +32,6 @@
 #include <climits>
 #include <float.h> //DBL_MAX
 #include <fstream>
-#include <iostream>
 #include <list>
 #include <map>
 #include <string>
@@ -405,23 +404,16 @@ struct PEAT_Collective_Bytes {
         return ptr_it;
     }
 
-    friend std::ostream &operator<<(std::ostream &stream, const PEAT_Collective_Bytes &me)
+    std::string to_string() const
     {
-        // stream << std::dec << me.bytes.size();
-        if (me.bytes.size() < 1) {
-            stream << "None\n";
-            return stream;
-        }
-        if (me.bytes.size() == 1) {
-            stream << std::dec << me.bytes.begin()->second << '\n';
-            return stream;
-        }
-        stream << std::dec;
-        for (std::map<PEAT_Rank, PEAT_Message_Size>::const_iterator it = me.bytes.begin(); it != me.bytes.end(); it++) {
-            stream << " r:" << it->first << "s:" << it->second;
-        }
-        stream << '\n';
-        return stream;
+        if (bytes.empty())
+            return "None\n";
+        if (bytes.size() == 1)
+            return std::to_string(bytes.begin()->second) + "\n";
+        std::string out;
+        for (std::map<PEAT_Rank, PEAT_Message_Size>::const_iterator it = bytes.begin(); it != bytes.end(); it++)
+            out += peat_format(" r:{}s:{}", it->first, it->second);
+        return out + "\n";
     }
     // private:
     std::map<PEAT_Rank, PEAT_Message_Size> bytes; // is_vector==False map<0, sendBytesToAllRanks>. is_vector==True map<rankReceiver, sendBytesToRankReceiver>
@@ -597,6 +589,7 @@ struct User_Address_Info {
     std::string func;
     std::string source;
     int line;
+    std::string to_string() const { return peat_format("{}+0x{:x}|{}|{}:{}", full_path, (unsigned long long)addr_offset, func, source, line); }
 };
 
 struct User_Address_Key {
@@ -613,6 +606,7 @@ struct User_Address_Key {
         addrs = key.addrs;
     }
     User_Address_Key &operator=(const User_Address_Key &) = default;
+    std::string to_string() const { return peat_list_string(addrs); }
     void add(PEAT_UID addr_in)
     {
         addrs.push_back(addr_in);
@@ -933,250 +927,6 @@ struct PEAT_Numa_Node {
         return false;
     }
 };
-struct PEAT_APS_Time {
-    PEAT_Float mpi_time, mpi_imb, app_time;
-    PEAT_Float get_active_time() const { return mpi_time - mpi_imb; }
-    PEAT_APS_Time(PEAT_Float init = 0.0) : mpi_time(init), mpi_imb(0.0), app_time(init) {};
-    PEAT_APS_Time(PEAT_Float a_time, PEAT_Float m_time, PEAT_Float imb) : mpi_time(m_time), mpi_imb(imb), app_time(a_time) {};
-    PEAT_Bool operator<(const PEAT_APS_Time &r) const
-    {
-        if (get_active_time() < r.get_active_time())
-            return true;
-        return false;
-    }
-    PEAT_Bool operator>(const PEAT_APS_Time &r) const
-    {
-        if (get_active_time() > r.get_active_time())
-            return true;
-        return false;
-    }
-    PEAT_APS_Time operator+(PEAT_APS_Time &d)
-    {
-        app_time += d.app_time;
-        mpi_time += d.mpi_time;
-        mpi_imb += d.mpi_imb;
-        return *this;
-    }
-    PEAT_Ratio imb_ratio() const { return mpi_imb / mpi_time; }
-    operator PEAT_Float() const { return mpi_time + mpi_imb; };
-};
-
-template <typename T>
-struct PEAT_List_Member {
-    PEAT_List_Member *next, *prev;
-    mutable PEAT_Mutex mutex;
-    long ref_count;
-    T data;
-    PEAT_List_Member() : next(NULL), prev(NULL), ref_count(0) {}
-    PEAT_List_Member(PEAT_List_Member &s) : next(s.next), prev(s.prev), data(s.data), ref_count(s.ref_count) {}
-    PEAT_List_Member &operator=(PEAT_List_Member &s)
-    {
-        next = s.next;
-        prev = s.prev;
-        data = s.data;
-        ref_count = s.ref_count;
-    }
-    void ref_count_add()
-    {
-        mutex.lock();
-        ref_count++;
-        mutex.unlock();
-    }
-    void ref_count_dec()
-    {
-        mutex.lock();
-        ref_count--;
-        mutex.unlock();
-        assert(ref_count >= 0);
-    }
-    ~PEAT_List_Member() {}
-};
-template <typename T>
-struct PEAT_List_Member_Iterator {
-    PEAT_List_Member<T> *m;
-    PEAT_List_Member_Iterator() : m(NULL) {
-                                  };
-    PEAT_List_Member_Iterator(PEAT_List_Member<T> *d) : m(d)
-    {
-        m->ref_count_add();
-    };
-    PEAT_List_Member_Iterator &operator=(const PEAT_List_Member_Iterator &r)
-    {
-        if (m)
-            m->ref_count_dec();
-        m = r.m;
-        if (m)
-            m->ref_count_add();
-        return *this;
-    };
-    PEAT_List_Member_Iterator(const PEAT_List_Member_Iterator &r)
-    {
-        // no default constructor was called prior this copy one so the data are garbage, hence no ref_count_inc
-        //  if (m) m->ref_count_dec();
-        m = r.m;
-        if (m)
-            m->ref_count_add();
-    };
-#if 0
-	void move(PEAT_List_Member_Iterator& r)
-	{
-		r.m = m;
-	};
-	void invalidate()
-	{
-		m = NULL;
-	};
-#endif
-    ~PEAT_List_Member_Iterator()
-    {
-        if (m)
-            m->ref_count_dec();
-    }
-    PEAT_List_Member_Iterator &operator++()
-    {
-        if (m)
-            m->ref_count_dec();
-        if (m)
-            m = m->next;
-        if (m)
-            m->ref_count_add();
-        return *this;
-    }
-    PEAT_List_Member_Iterator &operator--()
-    {
-        if (m)
-            m->ref_count_dec();
-        if (m)
-            m = m->prev;
-        if (m)
-            m->ref_count_add();
-        // if ((m == NULL) && (s != NULL)) s->unlock();
-        return *this;
-    }
-    // PEAT_List_Member<T> operator&() { return *m; }
-    // T& operator&() { return m->data; }
-    // T& operator->() { return m->data; }
-    PEAT_List_Member<T> *operator->() { return m; }
-    PEAT_Bool operator==(PEAT_List_Member_Iterator<T> &s) { return m == s.m; }
-};
-
-template <typename T>
-struct PEAT_List {
-    PEAT_List_Member<T> *head, *tail;
-    std::list<PEAT_List_Member<T> *> to_remove;
-    size_t l_size;
-    mutable PEAT_Mutex mutex;
-    using iterator = PEAT_List_Member_Iterator<T>;
-    PEAT_List() : head(NULL), tail(NULL), l_size(0) {};
-    ~PEAT_List()
-    {
-        while (head) {
-            PEAT_List_Member_Iterator<T> tmp(head);
-            erase(tmp);
-        }
-        collect_garbage();
-    }
-    PEAT_List_Member<T> *push_back(T &m)
-    {
-        mutex.lock();
-        PEAT_List_Member<T> *tmp = new (PEAT_List_Member<T>);
-        tmp->data = m;
-        if (tail) {
-            tail->next = tmp;
-            tmp->prev = tail;
-            tail = tmp;
-            l_size++;
-        } else { // empty list
-            head = tail = tmp;
-            l_size = 1;
-        }
-        mutex.unlock();
-        collect_garbage();
-    }
-    PEAT_List_Member_Iterator<T> &erase(PEAT_List_Member_Iterator<T> &it)
-    {
-        PEAT_List_Member<T> *m = it.m;
-        PEAT_List_Member<T> *next = m != NULL ? m->next : NULL;
-        if ((m->prev) && (m->next)) { // in the middle of the list
-            m->prev->next = m->next;
-            m->next->prev = m->prev;
-        } else if ((m->prev) && (!m->next)) { // at the end of the list
-            m->prev->next = NULL;
-            tail = m->prev;
-        } else if ((!m->prev) && (m->next)) { // at the start of the list
-            m->next->prev = NULL;
-            head = m->next;
-        } else { // 1 element list
-            head = tail = NULL;
-            assert(l_size == 1);
-        }
-        l_size--;
-        if (m != NULL) {
-            m->ref_count_dec();
-            to_remove.push_back(m);
-        }
-        it.m = next;
-        if (it.m)
-            it.m->ref_count_add();
-        return it;
-    }
-    void collect_garbage()
-    {
-        if (mutex.try_lock()) {
-            typename std::list<PEAT_List_Member<T> *>::iterator remove_list_it;
-            for (remove_list_it = to_remove.begin(); remove_list_it != to_remove.end();) {
-                if ((*remove_list_it)->ref_count == 0)
-                    remove_list_it = to_remove.erase(remove_list_it);
-                else
-                    ++remove_list_it;
-            }
-            mutex.unlock();
-        }
-    }
-    PEAT_List_Member_Iterator<T> begin() const
-    {
-        return PEAT_List_Member_Iterator<T>(head);
-    }
-    PEAT_List_Member_Iterator<T> end() const { return PEAT_List_Member_Iterator<T>(); }
-    size_t size() const { return l_size; }
-    PEAT_Bool empty() const { return l_size == 0; }
-    void lock() { mutex.lock(); }
-    void lock_shared() { mutex.lock_shared(); }
-    void unlock() { mutex.unlock(); }
-    void unlock_shared() { mutex.unlock_shared(); }
-};
-
-template <typename T>
-std::ostream &operator<<(std::ostream &dbg, const PEAT_List<T> &rec)
-{
-    long listNumber = 0;
-    dbg << " elements(" << rec.size() << "){";
-    for (PEAT_List_Member_Iterator<T> it = rec.begin(); it != rec.end(); ++it) {
-        dbg << "[" << listNumber << "]={" << it->data << "}";
-        listNumber++;
-    }
-    dbg << "}";
-    return dbg;
-}
-
-template <typename T>
-std::ostream &operator<<(std::ostream &dbg, PEAT_List<T> &rec)
-{
-    long listNumber = 0;
-    dbg << " elements(" << rec.size() << "){";
-    for (PEAT_List_Member_Iterator<T> it = rec.begin(); it != rec.end(); ++it) {
-        dbg << "[" << listNumber << "]={" << it->data << "}";
-        listNumber++;
-    }
-    dbg << "}";
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const std::list<PEAT_Message_Size> &id);
-std::ostream &operator<<(std::ostream &dbg, const PEAT_Collective_Bytes &rec);
-
-std::ostream &operator<<(std::ostream &dbg, const User_Address_Key &addr);
-std::ostream &operator<<(std::ostream &dbg, const User_Address_Info &addr);
 
 #ifdef PEAT_MPI
 struct PEAT_Event_Delivery {

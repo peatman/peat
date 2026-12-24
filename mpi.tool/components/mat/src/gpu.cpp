@@ -20,7 +20,6 @@
 #include "communicators.h"
 #include "utils.h"
 #include <assert.h>
-#include <sstream>
 
 GPU::GPU(
          /*

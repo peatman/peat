@@ -22,7 +22,6 @@
 
 #include <assert.h>
 #include <iterator>
-#include <sstream>
 
 MAT_P2P_Record::MAT_P2P_Record(const Tractor_Event& s): MAT_Record()
 {
@@ -125,32 +124,29 @@ void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
     if (right.ph.tsc_time.func.out < left.ph.tsc_time.func.in) {
         long long diff = left.ph.tsc_time.func.in - right.ph.tsc_time.func.out;
         if (max_dif < diff) { // less recording
-            MAT_CERR("Receive ended earlier than Transmit (tsc diff:" << std::dec << diff << ") {\nSend(host:" << ptp->get_host_name(left.rank) << "): " << left << "\nRecv(host:" << ptp->get_host_name(right.rank) << "): " << right << "\n}" << std::endl);
+            peat_print(stderr, "Receive ended earlier than Transmit (tsc diff:{}) {{\nSend(host:{}): {}\nRecv(host:{}): {}\n}}\n", diff, ptp->get_host_name(left.rank), peat_ids_string(left.ph.ids), ptp->get_host_name(right.rank), peat_ids_string(right.ph.ids));
             max_dif = diff;
         }
     }
-#endif
-#ifdef PEAT_MPI
-    char *tbuf = (char *)peat_malloc_aligned(1024);
-#else
-    char tbuf[1024];
 #endif
     // phase[1] (post: Isend/Irecv itself) for both sides - what pet registers events under. The receiver's
     // completion (phase[2]: Wait/Test/Request_Release/...) is NOT duplicated here: it's already written as a
     // same-rank PEAT_RT_Bind_Completion line (post -> completion), which always precedes this line in the
     // same file, so qTV chases that instead of carrying a second copy of it in every peer line.
-    sprintf(&tbuf[4], "%d:%s:%d:%s:%s:%d:%s:%lld\n", PEAT_RT_Bind_Peer,
-            global_func_id.name_by_idx(left.ph.func_id), left.rank, peat_bind_ids_string(left.ph.ids, left.ph.init_ids).c_str(),
-            global_func_id.name_by_idx(right.ph.func_id), right.rank, peat_bind_ids_string(right.ph.ids, right.ph.init_ids).c_str(),
-            left.size);
+    const std::string line = peat_format("{}:{}:{}:{}:{}:{}:{}:{}\n", (int)PEAT_RT_Bind_Peer,
+                                         global_func_id.name_by_idx(left.ph.func_id), left.rank, peat_bind_ids_string(left.ph.ids, left.ph.init_ids),
+                                         global_func_id.name_by_idx(right.ph.func_id), right.rank, peat_bind_ids_string(right.ph.ids, right.ph.init_ids),
+                                         left.size);
     // assert(left.size == right.size);
     if (print_on_send) {
 #ifdef PEAT_MPI
+        const PEAT_Signed_Num size = (PEAT_Signed_Num)line.size() + 5;
+        char *tbuf = (char *)peat_malloc_aligned(size);
         int *rnk = (int *)tbuf;
         *rnk = left.rank;
+        strcpy(&tbuf[4], line.c_str());
         PEAT_Rank mat_peer = whole_ranks[left.rank];
         PEAT_Event_Delivery delivery;
-        PEAT_Signed_Num size = (PEAT_Signed_Num)strlen(&tbuf[4]) + 5;
         delivery.buffer = tbuf;
         delivery.receiver = mat_peer;
         delivery.func = TMPI_FUNC_ID_NONE;
@@ -159,14 +155,14 @@ void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
         // counted by the receiving pmat rank when it writes the record (Mat::print_remote_string), like the remote
         // request binds - counting here too would count every record twice in the .trace.info Bind_Peer totals
 #else
-        output_bind->puts(left.rank, &tbuf[4]);
+        output_bind->puts(left.rank, line);
         PEAT_OMP_PRAGMA(omp atomic)
         messages_bound[left.rank]++;
 #endif
     } else {
         PEAT_OMP_PRAGMA(omp atomic)
         messages_bound[right.rank]++;
-        output_bind->puts(right.rank, &tbuf[4]);
+        output_bind->puts(right.rank, line);
     }
 #ifdef PRINT_STAT
     if (output_MPI && output_MPI->get_number_of_files() > 0) { // no timing data to compute stats/imbalance from when only matching
@@ -476,11 +472,6 @@ void P2PAL::bind_probes(const MAT_P2P_Record &send, const MAT_P2P_Record &recv)
     }
 }
 
-void P2PAL::write_HNT() const
-{
-    std::ostringstream tmp;
-    tmp << "FREQ" << ":" << ptp->get_trace_freq(-1) << "\n";
-}
 PEAT_Bool P2PAL::empty() const
 {
 #if 0
@@ -514,7 +505,7 @@ PEAT_Bool P2PAL::add_pers_req_start(const PEAT_Rank rank, PEAT_MPI_Func_ID init_
         Rank_Guard guard(*this, rank);
         matching_queues[qt_send][rank][key].push_back(record);
     } else {
-        MAT_CERR("Weird persistent request." << std::endl);
+        peat_print(stderr, "Weird persistent request.\n");
         return false;
     }
     MAT_Request_Store_Record tmp;
@@ -575,16 +566,16 @@ void P2PAL::parse_P2PTx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool pr
         if (event.P2P.request > 0) {
             if (global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
                 if (req_store->thrown_away_pers_requests[rank].find(event.P2P.request) != req_store->thrown_away_pers_requests[rank].end()) {
-                    MAT_CERR("Persistent request " << std::hex << event.P2P.request << std::dec << " conflict.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                    peat_print(stderr, "Persistent request {:x} conflict.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
                 };
                 req_store->thrown_away_pers_requests[rank].insert(event.P2P.request);
-                MAT_CERR("Invalid persistent request " << std::hex << event.P2P.request << std::dec << " thrown away.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                peat_print(stderr, "Invalid persistent request {:x} thrown away.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
             } else {
                 if (req_store->thrown_away_requests[rank].find(event.P2P.request) != req_store->thrown_away_requests[rank].end()) {
-                    MAT_CERR("Request " << std::hex << event.P2P.request << std::dec << " conflict.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                    peat_print(stderr, "Request {:x} conflict.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
                 }
                 req_store->thrown_away_requests[rank].insert(event.P2P.request);
-                MAT_CERR("Invalid request " << std::hex << event.P2P.request << std::dec << " thrown away.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                peat_print(stderr, "Invalid request {:x} thrown away.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
             }
         }
 #endif
@@ -655,17 +646,17 @@ void P2PAL::parse_P2PRx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool in
         if (event.P2P.request > 0) {
             if (global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
                 if (req_store->thrown_away_pers_requests[rank].find(event.P2P.request) != req_store->thrown_away_pers_requests[rank].end()) {
-                    MAT_CERR("Persistent request " << std::hex << event.P2P.request << std::dec << " conflict.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                    peat_print(stderr, "Persistent request {:x} conflict.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
                 };
                 req_store->thrown_away_pers_requests[rank].insert(event.P2P.request);
-                MAT_CERR("Invalid persistent request " << std::hex << event.P2P.request << std::dec << " thrown away.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                peat_print(stderr, "Invalid persistent request {:x} thrown away.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
             }
             else {
                 if (req_store->thrown_away_requests[rank].find(event.P2P.request) != req_store->thrown_away_requests[rank].end()) {
-                    MAT_CERR("Request " << std::hex << event.P2P.request << std::dec << " conflict.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                    peat_print(stderr, "Request {:x} conflict.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
                 }
                 req_store->thrown_away_requests[rank].insert(event.P2P.request);
-                MAT_CERR("Invalid request " << std::hex << event.P2P.request << std::dec << " thrown away.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                peat_print(stderr, "Invalid request {:x} thrown away.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
             }
         }
 #endif
@@ -758,16 +749,16 @@ void P2PAL::send_P2PTx(PEAT_Rank rank, const Tractor_Event &event)
         if (event.P2P.request > 0) {
             if (global_func_id.check_property(event.func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
                 if (req_store->thrown_away_pers_requests[rank].find(event.P2P.request) != req_store->thrown_away_pers_requests[rank].end()) {
-                    MAT_CERR("Persistent request " << std::hex << event.P2P.request << std::dec << " conflict.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                    peat_print(stderr, "Persistent request {:x} conflict.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
                 };
                 req_store->thrown_away_pers_requests[rank].insert(event.P2P.request);
-                MAT_CERR("Invalid persistent request " << std::hex << event.P2P.request << std::dec << " thrown away.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                peat_print(stderr, "Invalid persistent request {:x} thrown away.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
             } else {
                 if (req_store->thrown_away_requests[rank].find(event.P2P.request) != req_store->thrown_away_requests[rank].end()) {
-                    MAT_CERR("Request conflict " << std::hex << event.P2P.request << std::dec << " conflict.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                    peat_print(stderr, "Request conflict {:x} conflict.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
                 }
                 req_store->thrown_away_requests[rank].insert(event.P2P.request);
-                MAT_CERR("Invalid request " << std::hex << event.P2P.request << std::dec << " thrown away.Rank: " << rank << ". ids: " << peat_ids_string(event.ids) << std::endl);
+                peat_print(stderr, "Invalid request {:x} thrown away.Rank: {}. ids: {}\n", (unsigned long long)event.P2P.request, rank, peat_ids_string(event.ids));
             }
         }
         return;
@@ -971,54 +962,24 @@ void P2PAL::print_sizes() const
     printf("\n");
 }
 
-std::ostream &operator<<(std::ostream &dbg, const P2PAL &p2p)
+std::string MAT_P2P_Record::to_string() const
 {
-    dbg << "\nP2PAL conains:\n";
-    for (PEAT_Num i = qt_send; i < qt_size; ++i) {
-        dbg << "\n"
-            << std::dec << p2p.q_name_s[i] << " queue " << p2p.matching_queues[i].size() << " elements " << p2p.matching_queues[i] << "\n";
-    }
-    return dbg;
+    return peat_format("{{r{}({}),s{},t{},c{},oR{},{}}}", rank, peer_rank, size, tag, comm, request, ph.to_string());
 }
 
-std::ostream &operator<<(std::ostream &dbg, const P2PAL::matching_event_type &queue)
+std::string P2PAL::to_string() const
 {
-    for (P2PAL::matching_event_type::const_iterator rank_it = queue.cbegin(); rank_it != queue.cend(); ++rank_it) {
-        for (std::map<P2PAL::P2P_Event_Key, std::list<MAT_P2P_Record *>>::const_iterator queue_it = rank_it->cbegin(); queue_it != rank_it->cend();) {
-            for (std::list<MAT_P2P_Record *>::const_iterator event_it = queue_it->second.cbegin(); event_it != queue_it->second.cend();) {
-                dbg << **event_it;
+    std::string out = "P2PAL contains:\n";
+    for (PEAT_Num i = qt_send; i < qt_size; ++i) {
+        PEAT_Num records = 0;
+        std::string queue;
+        for (matching_event_type::const_iterator rank_it = matching_queues[i].begin(); rank_it != matching_queues[i].end(); ++rank_it) {
+            for (std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>::const_iterator key_it = rank_it->begin(); key_it != rank_it->end(); ++key_it) {
+                for (std::list<MAT_P2P_Record *>::const_iterator it = key_it->second.begin(); it != key_it->second.end(); ++it, ++records)
+                    queue += (*it)->to_string() + "\n";
             }
         }
+        out += peat_format("{} queue: {} records\n", q_name_s[i], records) + queue;
     }
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const MAT_P2P_Record &rec)
-{
-    dbg << std::dec
-        << "{r" << rec.rank
-        << "(" << rec.peer_rank << ")"
-        << ",s" << rec.size
-        << ",t" << rec.tag
-        << ",c" << rec.comm
-        << ",oR" << rec.request
-        << "," << rec.ph
-        << "}";
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const Phase &ph)
-{
-    dbg << std::dec << "{" << global_func_id.name_by_idx(ph.func_id) << "," << peat_ids_string(ph.ids) << "," << ph.tsc_time.func.in << "," << ph.tsc_time.func.out << "}";
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const std::map<PEAT_Rank, std::list<MAT_P2P_Record>> &rec)
-{
-    dbg << "\n<<";
-    for (std::map<PEAT_Rank, std::list<MAT_P2P_Record>>::const_iterator it = rec.begin(); it != rec.end(); ++it) {
-        dbg << "Rank " << it->first << it->second;
-    }
-    dbg << ">>" << std::endl;
-    return dbg;
+    return out;
 }

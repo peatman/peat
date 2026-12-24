@@ -18,11 +18,8 @@
 
 #ifndef __TE_TIMELINE_H__
 #define __TE_TIMELINE_H__
-#include <iomanip>
-#include <iostream>
 #include <map>
 #include <mutex>
-#include <sstream>
 #include <stdexcept>
 
 #include "common_types.h"

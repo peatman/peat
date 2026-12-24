@@ -71,7 +71,6 @@ struct Request {
     PEAT_Num pack_size() const;
     PEAT_Num pack(char *ptr) const;
     PEAT_Num unpack(const char *ptr);
-    friend std::ostream &operator<<(std::ostream &, const Request &);
 };
 
 #endif // __REQUESTS_H__

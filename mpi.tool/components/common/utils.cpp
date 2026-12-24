@@ -17,7 +17,6 @@
  */
 
 #include <algorithm>
-#include <sstream>
 #include <stdexcept>
 
 #include <assert.h>
@@ -27,9 +26,6 @@
 #include "utils.h"
 // int verbose;
 
-#define LOCOUT   \
-    if (verbose) \
-    std::cout
 
 String_Split::String_Split(int v) : verbose(v)
 {
@@ -79,32 +75,27 @@ String_Split &String_Split::operator=(const String_Split &from)
             ++locPtrHead;
         }
     } else {
-        LOCOUT << "operator= in String_Split tried to copy into itself.\n";
+        if (verbose)
+            peat_print(stdout, "operator= in String_Split tried to copy into itself.\n");
     }
     return *this;
 }
 
-std::ostream &operator<<(std::ostream &dbg, const String_Split &data)
+std::string String_Split::to_string() const
 {
-    dbg << "{";
-    for (unsigned long i = 0; i < data.size(); i++) {
-        dbg << "{" << data.at(i) << "}";
-    }
-    dbg << "}";
-    return dbg;
+    std::string out = "{";
+    for (unsigned long i = 0; i < size(); i++)
+        out += peat_format("{{{}}}", at(i));
+    return out + "}";
 }
 
 long String_Split::split(char delimeter, char terminator)
 {
     if (!buf) {
-        std::ostringstream tmp;
-        tmp << "String_Split::split(). No line to split.\n";
-        throw std::runtime_error(tmp.str());
+        throw std::runtime_error("String_Split::split(). No line to split.\n");
     }
     if (ptr_head) {
-        std::ostringstream tmp;
-        tmp << "String_Split::split(). The line splitted already.\n";
-        throw std::runtime_error(tmp.str());
+        throw std::runtime_error("String_Split::split(). The line splitted already.\n");
     }
     char *begline = buf;
     char *endline = buf;
@@ -142,9 +133,7 @@ const char *String_Split::at(PEAT_Num id) const
     if (id < ptr_head) {
         return tokens_ptr[id];
     } else {
-        std::ostringstream tErr;
-        tErr << "out of bounds in String_Split::at(" << id << ") in " << __FILE__ << ":" << __LINE__ << " The line is: " << *this << "\n";
-        throw std::range_error(tErr.str());
+        throw std::range_error(peat_format("out of bounds in String_Split::at({}) in {}:{} The line is: {}\n", id, __FILE__, __LINE__, to_string()));
     }
 }
 
@@ -240,13 +229,19 @@ std::map<PEAT_Rank, std::string> get_file_names(const std::string &dir, const st
     for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(dir))
         add_name(entry.path().filename().string());
     if (names.empty() && throw_exeptions) {
-        std::ostringstream tmp;
-        tmp << "No files " << prefix << "<rank>[.gz] found in " << dir << "\n";
-        throw std::runtime_error(tmp.str());
+        throw std::runtime_error(peat_format("No files {}<rank>[.gz] found in {}\n", prefix, dir));
     }
     for (std::map<PEAT_Rank, std::string>::iterator it = names.begin(); it != names.end(); ++it)
         it->second = std::filesystem::canonical(std::filesystem::path(dir) / it->second).string();
     return names;
+}
+
+std::string peat_names_string(const std::map<PEAT_Rank, std::string> &names)
+{
+    std::string out;
+    for (std::map<PEAT_Rank, std::string>::const_iterator it = names.begin(); it != names.end(); ++it)
+        out += (out.empty() ? "" : ", ") + it->second;
+    return out;
 }
 
 void peat_mkdir(const std::string &path)
@@ -254,7 +249,7 @@ void peat_mkdir(const std::string &path)
     std::error_code error;
     std::filesystem::create_directories(path, error);
     if (error)
-        std::cerr << "Can't create the directory " << path << ": " << error.message() << std::endl;
+        peat_print(stderr, "Can't create the directory {}: {}\n", path, error.message());
 }
 
 #include <time.h>

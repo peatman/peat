@@ -48,6 +48,7 @@ struct Coll_Storage {
     }
     // PEAT_Bool estimate();
     PEAT_Bool check_coll(PET_Collective_Event *);
+    std::string to_string() const;
     Coll_Storage(const Coll_Storage &s)
     {
         expected_ranks = s.expected_ranks;
@@ -61,5 +62,4 @@ struct Coll_Storage {
         assembled = s.assembled;
     }
 };
-std::ostream &operator<<(std::ostream &dbg, const Coll_Storage &rec);
 #endif

@@ -62,7 +62,7 @@
       <OpenMP>None</OpenMP>
       <RecognizeRestrictKeyword>true</RecognizeRestrictKeyword>
       <EnableAnsiAliasing>true</EnableAnsiAliasing>
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <CCppSupport>
       </CCppSupport>
     </ClCompile>
@@ -94,7 +94,7 @@
       <EnableAnsiAliasing>true</EnableAnsiAliasing>
       <EnableExpandedLineNumberInfo>true</EnableExpandedLineNumberInfo>
       <InterproceduralOptimization>NoIPO</InterproceduralOptimization>
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <OptimizeForWindowsApplication>true</OptimizeForWindowsApplication>
       <UseIntelOptimizedHeaders>true</UseIntelOptimizedHeaders>
       <CCppSupport>
@@ -172,6 +172,7 @@
     <ClInclude Include="..\common\model_id.h" />
     <ClInclude Include="..\common\mpi_func_ids.h" />
     <ClInclude Include="..\common\ptp.h" />
+    <ClInclude Include="..\common\peat_print.h" />
     <ClInclude Include="..\common\utils.h" />
     <ClInclude Include="..\pet\src\pet_defines.h" />
     <ClInclude Include="..\pet\src\collstorage.h" />

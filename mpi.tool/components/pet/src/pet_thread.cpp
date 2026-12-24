@@ -16,9 +16,7 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <iomanip>
 #include <list>
-#include <sstream>
 #include <stdexcept>
 
 #include <assert.h>
@@ -33,9 +31,6 @@
 
 #define P2PDELIM '|'
 
-#define event_dbg(x)  \
-    if (verbose > x) \
-    cerr
 
 PET_Thread::PET_Thread(PET_Rank *parent, PEAT_Thread t) : tractor_overhead_time(0), sub_time(0), event_being_estimated(NULL), rank(parent), thread_num(t),
                                                           nested_begins(0), nested_ends(0), begins(0), ends(0)
@@ -64,7 +59,7 @@ PEAT_Clock PET_Thread::delete_processed_events()
                 if (evt_it != active_events.end())
                     (*evt_it)->prev_event = NULL; // remove previous event reference
                 if (event->get_core()->is_verbose())
-                    std::cerr << global_func_id.name_by_idx(event->func_id) << " Rank:" << event->rank << "(" << event->thread_id << ").ID:" << event->ids_str() << ". Destroyed." << std::endl;
+                    peat_print(stderr, "{} Rank:{}({}).ID:{}. Destroyed.\n", global_func_id.name_by_idx(event->func_id), event->rank, event->thread_id, event->ids_str());
                 delete event; // destroy object
                 continue;
             }

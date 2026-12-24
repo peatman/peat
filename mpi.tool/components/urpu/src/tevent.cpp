@@ -21,7 +21,6 @@
 #include "utils.h"
 
 #include <assert.h>
-#include <sstream>
 #include <stdexcept>
 
 Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_trace, const PEAT_Num num_tscs, const PEAT_Num num_hwcs, const PEAT_Num num_addrs, Address_File_Storage *user_region_file) : rank(r), num_children(0), uniq_id(0), level(0)

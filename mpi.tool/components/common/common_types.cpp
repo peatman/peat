@@ -18,8 +18,6 @@
 
 #include <algorithm>
 #include <fstream>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 
 #include <cstdio>
@@ -29,12 +27,6 @@
 #include "math.h"
 #include "model_id.h"
 
-#define PEATCERR \
-    if (verbose) \
-    std::cerr
-#define PEATDBG(x)    \
-    if (verbose >= x) \
-    std::cerr
 static const char *protocol[]{
     "Reliable", "Unreliable"};
 static const char *engines[]{
@@ -189,9 +181,7 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
     std::map<PEAT_Rank, std::string> user_region_file = get_file_names(globals.input_path, globals.trace_files, globals.com_ext, globals.rank_set, true);
     File_Storage_GZ com_ext(user_region_file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
     if (!com_ext.is_any_file_good()) {
-        std::ostringstream errTxt;
-        errTxt << "Trace is not usable. Can't open file " << globals.user_region_file + globals.com_ext << "\n";
-        peat_throw_error(errTxt.str().c_str());
+        peat_throw_error(peat_format("Trace is not usable. Can't open file {}\n", globals.user_region_file + globals.com_ext).c_str());
     }
     lines.clear();
     PEAT_Num app_rank_num = com_ext.get_number_of_files();
@@ -219,9 +209,7 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
         file_names[0] = globals.input_path + DIR_DELIMITER + globals.trace_files + globals.app_ext;
         File_Storage_GZ app_File(file_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
         if (!app_File.is_file_good(0)) {
-            std::ostringstream tmp;
-            tmp << "Can't open Application file  " << file_names[0] << "\n";
-            peat_throw_error(tmp.str().c_str());
+            peat_throw_error(peat_format("Can't open Application file  {}\n", file_names[0]).c_str());
         } else {
             PEAT_Bool hasMoreLines = true;
             while (hasMoreLines) {
@@ -237,7 +225,7 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
                 file_names[0] = globals.input_path + DIR_DELIMITER + globals.user_region_file;
                 UR_File = new File_Storage_GZ(file_names, flags, NULL, globals.verbose);
                 if (!UR_File->is_file_good(0)) {
-                    std::cerr << "Can't open User Regions file  " << file_names[0] << "\n";
+                    peat_print(stderr, "Can't open User Regions file  {}\n", file_names[0]);
                 } else {
                     PEAT_Bool hasMoreLines = true;
                     while (hasMoreLines) {
@@ -251,10 +239,8 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
         } else {
             std::map<PEAT_Rank, std::string> file_names = user_region_file;
             if (globals.user_region_file.length() > 0) {
-                char t_buf[32];
                 for (std::map<PEAT_Rank, std::string>::iterator file_it = file_names.begin(); file_it != file_names.end(); ++file_it) {
-                    sprintf(t_buf, ".%d", file_it->first);
-                    file_it->second = globals.input_path + DIR_DELIMITER + globals.user_region_file + t_buf;
+                    file_it->second = globals.input_path + DIR_DELIMITER + globals.user_region_file + "." + std::to_string(file_it->first);
                 }
                 UR_File = new File_Storage_GZ(file_names, flags, NULL, globals.verbose);
             } else {
@@ -283,11 +269,11 @@ void PEAT_Record_Header::parse(const String_Split &trace_line, int id_columns)
 
 std::string peat_ids_string(const PEAT_Event_IDs &ids)
 {
-    char buf[32];
     std::string out;
     for (size_t i = 0; i < ids.size(); i++) {
-        snprintf(buf, sizeof(buf), i == 0 ? "%lld" : ":%lld", static_cast<long long>(ids[i]));
-        out += buf;
+        if (i > 0)
+            out += ':';
+        out += std::to_string(ids[i]);
     }
     return out;
 }
@@ -337,13 +323,7 @@ int peat_ids_level(const PEAT_Event_IDs &ids)
 
 std::string peat_record_header_string(const std::vector<PEAT_UID> &ids, PEAT_Thread thread_id, PEAT_Signed_Num num_children)
 {
-    char buf[32];
-    std::string out = peat_ids_string(ids);
-    snprintf(buf, sizeof(buf), ":%d", static_cast<int>(thread_id));
-    out += buf;
-    snprintf(buf, sizeof(buf), ":%d", static_cast<int>(num_children));
-    out += buf;
-    return out;
+    return peat_ids_string(ids) + ":" + std::to_string(thread_id) + ":" + std::to_string(num_children);
 }
 
 std::string PEAT_Record_Header::to_string() const
@@ -396,7 +376,7 @@ void Address_File_Storage::parse(const String_Split &lines, const PEAT_Rank rank
             if (weighted != weighted) { // check for NaN
                 weighted = 0.0;
             }
-            std::cerr << "Tag is deprecated: " << event << " line " << lines << std::endl;
+            peat_print(stderr, "Tag is deprecated: {} line {}\n", (int)event, lines.to_string());
             // metricsWeighted[rank] = weighted;
             break;
         }
@@ -468,9 +448,8 @@ void Address_File_Storage::put_records(const User_Region_Store &user_regions)
         }
         num = 0;
         for (std::vector<PEAT_UID>::const_iterator addr_it = addrs.cbegin(); addr_it != addrs.cend(); ++addr_it) {
-            char t_buf[1024];
-            sprintf(t_buf, "%d", num++);
-            UR_File->printf(0, ":%*s%*s", PRINT_PARAMETERS(ADDRESS_VALUE_WIDTH, t_buf));
+            const std::string number = std::to_string(num++);
+            UR_File->printf(0, ":%*s%*s", PRINT_PARAMETERS(ADDRESS_VALUE_WIDTH, number.c_str()));
         }
         UR_File->printf(0, "\n");
         SEPARATORGZ(UR_File, rank_it->first, sep_length);
@@ -546,8 +525,7 @@ void Address_File_Storage::put_records(const User_Region_Store &user_regions)
 void Address_File_Storage::put_string(const char *str, PEAT_Rank rank)
 {
     UR_File->puts(rank, str);
-    std::cerr << "Rank " << rank << std::endl
-              << str << std::endl;
+    peat_print(stderr, "Rank {}\n{}\n", rank, str);
 }
 
 gzFile Address_File_Storage::get_file(PEAT_Rank rank)
@@ -687,7 +665,7 @@ User_Address_Info *Address_File_Storage::get_addr_by_id(const PEAT_Rank rank, co
             return &it->second;
         }
     }
-    std::cerr << "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded address " << addr_id << "\n";
+    peat_print(stderr, "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded address {}\n", addr_id);
     return &empty_info;
 }
 
@@ -702,30 +680,9 @@ PEAT_UID Address_File_Storage::get_obj_id_by_name(const std::string &str, const 
         }
     }
     if (static_cast<PEAT_UID>(-1) == obj_id) {
-        std::cerr << "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded binary " << str << "\n";
+        peat_print(stderr, "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded binary {}\n", str);
     }
     return obj_id;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const User_Address_Key &addr)
-{
-    std::string delim("|");
-    for (std::vector<PEAT_UID>::const_iterator addr_it = addr.addrs.cbegin(); addr_it != addr.addrs.cend(); ++addr_it) {
-        dbg << (*addr_it) << delim << delim;
-        ;
-    }
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const User_Address_Info &/*addr*/)
-{
-    /*
-    string delim("|");
-    dbg << dec << addr.objectNameID << delim
-        << hex << addr.addressOffset << delim
-        << dec << addr.name;
-    */
-    return dbg;
 }
 
 void peat_throw_error(const char *str)

@@ -111,7 +111,7 @@ class PTP
         if (rank_MPI.count(rank)) {
             return rank_MPI.at(rank);
         } else {
-            std::cerr << "get rank mpi. No information for rank=" << rank << " is available." << std::endl;
+            peat_print(stderr, "get rank mpi. No information for rank={} is available.\n", rank);
             return 0;
         }
     }

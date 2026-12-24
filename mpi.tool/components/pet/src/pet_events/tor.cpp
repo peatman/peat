@@ -20,12 +20,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
 #include <limits.h>
 #include <numeric> //std::accumulate
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
 
@@ -174,9 +171,7 @@ PET_Event *PET_ToR_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *
     if (partitions > 0)
         gz_MPI->printf(rank, ":%lld", (long long)partitions);
     gz_MPI->printf(rank, "\n");
-    char annotation[32];
-    snprintf(annotation, sizeof(annotation), "(%lld)", (long long)t_bytes);
-    write_trace_line(gz_MPI, annotation);
+    write_trace_line(gz_MPI, peat_format("({})", t_bytes).c_str());
     if (!second_function_line.empty()) {
         gz_MPI->printf(rank, "%s\n", second_function_line.c_str());
     }
@@ -848,14 +843,10 @@ PEAT_Bool PET_ToR_Event::get_bounds()
             // PEAT_Clock dur = e_time.pe.duration();
             // PEAT_Clock u_dur = ut_time.pe.duration();
             if (e_time.pe.in < e_time.mpi.in) {
-                char buf[128];
-                sprintf(buf, "PE Time (in) is outside function time bounds. (%lld)\n", e_time.mpi.out - e_time.pe.out);
-                pet_throw_error(pet_core, this, NULL, buf);
+                pet_throw_error(pet_core, this, NULL, peat_format("PE Time (in) is outside function time bounds. ({})\n", e_time.mpi.out - e_time.pe.out).c_str());
             }
             if (e_time.pe.out > e_time.mpi.out) {
-                char buf[128];
-                sprintf(buf, "PE Time (out) is outside function time bounds. (%lld)\n", e_time.pe.out - e_time.mpi.out);
-                pet_throw_error(pet_core, this, NULL, buf);
+                pet_throw_error(pet_core, this, NULL, peat_format("PE Time (out) is outside function time bounds. ({})\n", e_time.pe.out - e_time.mpi.out).c_str());
             }
         }
     }
@@ -1443,9 +1434,7 @@ PET_Event *PET_Probe_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ
     write_function_head(gz_MPI);
     gz_MPI->printf(rank, ":%llx:%d:%llx:%llx:%d:%lld\n",
                    comm, peer_rank, request, message, tag, t_bytes);
-    char annotation[32];
-    snprintf(annotation, sizeof(annotation), "(%lld)", (long long)t_bytes);
-    write_trace_line(gz_MPI, annotation);
+    write_trace_line(gz_MPI, peat_format("({})", t_bytes).c_str());
     if (!recv_ids.empty()) {
         gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Probe,
                         global_func_id.name_by_idx(func_id), bind_ids_str().c_str(),

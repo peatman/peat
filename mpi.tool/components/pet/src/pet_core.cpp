@@ -20,12 +20,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
 #include <limits.h>
 #include <numeric> //std::accumulate
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <stdlib.h>
 
@@ -38,14 +35,7 @@
 #include <mpi.h>
 #endif
 
-#define PCCOUT           \
-    if (globals.verbose) \
-    std::cout
-#define PCDBG(x)              \
-    if (globals.verbose >= x) \
-    std::cerr
 #define PCDELIM '|'
-#define SEC_OUTPUT(x) fixed << std::setprecision(0) << x << " ( " << std::setprecision(2) << x / freq << " sec)"
 
 PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), garbage_limit(0), iteration_stalled(false), records_read(0), globals(glob), model_id(model_id_storage)
 {
@@ -128,16 +118,23 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
         ranks_read[it->first] = false;
     }
     if (0 == globals.comm_rank) {
-        PCCOUT << "Trace timer frequency is " << get_trace_freq() << "\n";
-        PCCOUT << "Trace CPU frequency is " << ptp->get_trace_cpu_freq(0) << "\n";
-        PCCOUT << "Target CPU frequency is set to " << get_target_freq() << "\n";
-        PCCOUT << "Eager/Rendevous thresholds are set to " << globals.smp_eager_threshold << "," << globals.nic_eager_threshold << "\n";
+        if (globals.verbose)
+            peat_print(stdout, "Trace timer frequency is {}\n", get_trace_freq());
+        if (globals.verbose)
+            peat_print(stdout, "Trace CPU frequency is {}\n", ptp->get_trace_cpu_freq(0));
+        if (globals.verbose)
+            peat_print(stdout, "Target CPU frequency is set to {}\n", get_target_freq());
+        if (globals.verbose)
+            peat_print(stdout, "Eager/Rendevous thresholds are set to {},{}\n", globals.smp_eager_threshold, globals.nic_eager_threshold);
         if (!globals.target_map_file.empty()) {
-            PCCOUT << "Target PPN is set by the map " << globals.target_map_file << "\n";
+            if (globals.verbose)
+                peat_print(stdout, "Target PPN is set by the map {}\n", globals.target_map_file);
         } else if (globals.target_ppn > 0) {
-            PCCOUT << "Target PPN is set to " << globals.target_ppn << "\n";
+            if (globals.verbose)
+                peat_print(stdout, "Target PPN is set to {}\n", globals.target_ppn);
         } else {
-            PCCOUT << "Target PPN is set according to input trace\n";
+            if (globals.verbose)
+                peat_print(stdout, "Target PPN is set according to input trace\n");
         }
     }
     garbage_limit = (PEAT_UID)glob.garbage_limit_per_rank * trace_comm_size;
@@ -154,9 +151,7 @@ PET_Rank *PET_Core::find_pet_rank(PEAT_Node node, PEAT_Rank rank)
 {
     std::map<PEAT_Rank, PET_Rank>::iterator it = nodes[node].ranks.find(rank);
     if (it == nodes[node].ranks.end()) {
-        char buf[128];
-        snprintf(buf, sizeof(buf), "Rank %d (node %d) is not in the trace.\n", (int)rank, (int)node);
-        pet_throw_error(this, NULL, NULL, buf);
+        pet_throw_error(this, NULL, NULL, peat_format("Rank {} (node {}) is not in the trace.\n", rank, node).c_str());
     }
     return &it->second;
 }
@@ -864,9 +859,7 @@ static void dump_event_line(FILE *fp, const char *indent, PET_Event *evt)
 
 void pet_dump_event_tree(FILE *fp, int depth, PET_Event *evt)
 {
-    char indent[64];
-    snprintf(indent, sizeof(indent), "%*s", depth * 4, "");
-    dump_event_line(fp, indent, evt);
+    dump_event_line(fp, std::string(depth * 4, ' ').c_str(), evt);
     if (depth < 4) {
         PEAT_Num size = evt->nested_events.size();
         for (PEAT_Num i = 0; i < size; i++) {
@@ -980,14 +973,12 @@ void PET_Core::estimate()
             dump_stall_state(stderr);
     }
     write_ompt_regions();
-    std::ostringstream msg;
-    msg << "(rank " << globals.comm_rank << ": Loop counter " << loop_counter << " Perf metric: " << ")\n"; // todo insert metric here
-    std::cerr << msg.str();
+ // todo insert metric here
+    peat_print(stderr, "{}", peat_format("(rank {}: Loop counter {} Perf metric: )\n", globals.comm_rank, loop_counter));
     for (std::vector<PET_Node>::const_iterator it = nodes.begin(); it != nodes.end(); ++it) {
         for (std::map<PEAT_Rank, PET_Rank>::const_iterator r_it = it->ranks.begin(); r_it != it->ranks.end(); ++r_it) {
             const PEAT_Rank rank = r_it->first;
-            std::cout << "Speedup on Rank " << rank << " is " << r_it->second.sub_time << " Clocks. Tractor Overhead is "
-                      << r_it->second.tractor_overhead_time << "\n";
+            peat_print(stdout, "Speedup on Rank {} is {} Clocks. Tractor Overhead is {}\n", rank, r_it->second.sub_time, r_it->second.tractor_overhead_time);
         }
     }
 
@@ -1026,14 +1017,12 @@ void PET_Core::check_profile_cpu_freq() const
     auto differ = [trace](PEAT_FREQ profile) { return profile > 0 && trace > 0 && (profile > trace * 1.02 || profile < trace * 0.98); };
     const char *advice = "set it to 0 in the profile if it was measured on this machine.";
     if (same_cpu && differ(func_split->get_cpu_frequency()))
-        std::cerr << "The function split profile and the trace are of the same CPU (" << trace_cpu->second << ") but of " << func_split->get_cpu_frequency() / 1000000 << " and " << trace / 1000000
-                  << " MHz: the CPU parts of the calls are scaled by that ratio; " << advice << "\n";
+        peat_print(stderr, "The function split profile and the trace are of the same CPU ({}) but of {} and {} MHz: the CPU parts of the calls are scaled by that ratio; {}\n", trace_cpu->second, func_split->get_cpu_frequency() / 1000000, trace / 1000000, advice);
     for (const PEAT_Ext_Trasport_Environment &profile : transport->te_orig) {
         // of another CPU for sure: nothing to say. The transport profile itself does not name its CPU
         if (!profile.initialized || !differ(profile.cpu_frequency) || (!same_cpu && profile_cpu != profile_info.end() && trace_cpu != trace_info.end()))
             continue;
-        std::cerr << "The transport profile (transport " << (int)profile.t_id << ") is of a CPU of " << profile.cpu_frequency / 1000000 << " MHz, the trace of " << trace / 1000000
-                  << " MHz: its CPU delays are scaled by that ratio; " << advice << "\n";
+        peat_print(stderr, "The transport profile (transport {}) is of a CPU of {} MHz, the trace of {} MHz: its CPU delays are scaled by that ratio; {}\n", (int)profile.t_id, profile.cpu_frequency / 1000000, trace / 1000000, advice);
     }
 }
 PEAT_Bool PET_Core::assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id)
@@ -1082,7 +1071,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
             return false;
     }
     if (globals.verbose)
-        std::cerr << global_func_id.name_by_idx(event->func_id) << " Rank:" << event->rank << "(" << event->thread_id << ").ID:" << event->ids_str() << ". Done." << std::endl;
+        peat_print(stderr, "{} Rank:{}({}).ID:{}. Done.\n", global_func_id.name_by_idx(event->func_id), event->rank, event->thread_id, event->ids_str());
     event = event->write_event(output_MPI, output_bind);
     if (!event)
         return false;
@@ -1245,9 +1234,7 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type, const 
     } else {
         pcon_mode = "OFF";
     }
-    std::ostringstream head_line_str;
-    head_line_str << model_type << " model. CPU " << local_freq << "Hz. Pcontrol " << pcon_mode;
-    std::string head_line = head_line_str.str();
+    std::string head_line = peat_format("{} model. CPU {}Hz. Pcontrol {}", model_type, local_freq, pcon_mode);
     std::string bottom_line = model_type + " total";
     std::string bottom_par_line = model_type + " Parallel total";
     assert(local_freq);
@@ -1422,22 +1409,21 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
     } else {
         assert(!"unknow Event_Set_Stat in PET_Core::print_report");
     }
-    std::ostringstream head_line_str;
-    head_line_str << model_type << " model MPI_Pcontrol sections(sec).";
+    std::string head_line = model_type + " model MPI_Pcontrol sections(sec).";
     if (globals.pcontrol_mode_rank >= 0) {
-        head_line_str << " Rank:" << globals.pcontrol_mode_rank;
+        head_line += " Rank:" + std::to_string(globals.pcontrol_mode_rank);
     } else {
-        head_line_str << " Rank:all";
+        head_line += " Rank:all";
     }
-    head_line_str << " CPU:" << local_freq << "Hz. PPN:";
+    head_line += peat_format(" CPU:{}Hz. PPN:", local_freq);
     if (Event_Set_Stat::tst_post == type && globals.target_ppn > 0) {
-        head_line_str << globals.target_ppn;
+        head_line += std::to_string(globals.target_ppn);
         const PEAT_Rank total_rank_count = (PEAT_Rank)ptp->get_rank_num();
         if (globals.target_ppn < total_rank_count) {
             const PEAT_Rank fully_loaded_nodes = total_rank_count / globals.target_ppn;
             const PEAT_Rank remainder = total_rank_count - (fully_loaded_nodes * globals.target_ppn);
             if (remainder > 0) {
-                head_line_str << "," << remainder;
+                head_line += "," + std::to_string(remainder);
             }
         }
     } else if (Event_Set_Stat::tst_post == type && !globals.target_map_file.empty()) {
@@ -1445,7 +1431,7 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
         std::string delimeter_str;
         for (const PEAT_Num ppn : ptp->get_tgt_nodes_PPN()) {
             if (ppn != previous) {
-                head_line_str << delimeter_str << ppn;
+                head_line += delimeter_str + std::to_string(ppn);
                 delimeter_str = ",";
             }
             previous = ppn;
@@ -1455,13 +1441,12 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
         std::string delimeter_str;
         for (std::map<PEAT_Rank, PEAT_Num>::const_iterator it = ptp->nodes_PPN.begin(); it != ptp->nodes_PPN.end(); ++it) {
             if (it->second != previous) {
-                head_line_str << delimeter_str << it->second;
+                head_line += delimeter_str + std::to_string(it->second);
                 delimeter_str = ",";
             }
             previous = (PEAT_Rank)it->second;
         }
     }
-    std::string head_line = head_line_str.str();
     // string bottom_line = string(model_type) + " total";
     PEAT_Rank rank_count = 0;
     const int ratio_len = 4;
@@ -1541,9 +1526,7 @@ void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat
     file_name[0] = name;
     File_Storage_GZ profile_file(file_name, PEAT_FIO_FLAG_WRITE, NULL, globals.verbose), *profile_file_ptr = &profile_file;
     if (!profile_file.is_file_good(0)) {
-        std::ostringstream tmp;
-        tmp << "Can't open file (to write) " << name;
-        pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
+        pet_throw_error(NULL, NULL, NULL, peat_format("Can't open file (to write) {}\n", name).c_str());
     }
     PEAT_Clock all_ranks_mpi_len = 0, all_ranks_user_len = 0;
     PEAT_Clock max_ranks_mpi_len = 0, max_ranks_user_len = 0;
@@ -1598,12 +1581,10 @@ void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat
             profile_file.printf(0, "%d:Rank %d, nesting level %lld\n", PEAT_RT_Remark, rank_it->first, (long long)level_it->first);
             SEPARATORGZ(profile_file_ptr, 0, separator_length);
             for (level_stat_type::const_iterator func_id_it = mpi_event_stat.begin(); func_id_it != mpi_event_stat.end(); ++func_id_it) {
-                std::ostringstream func_name;
-                func_name << global_func_id.name_by_idx(func_id_it->first.id) << "(" << func_id_it->first.id << ")" << global_func_id.name_by_idx(func_id_it->first.parent_id) << "(" << func_id_it->first.parent_id << ")";
                 for (std::map<PEAT_Message_Size, MPI_Event_Stat>::const_iterator msg_it = func_id_it->second.begin(); msg_it != func_id_it->second.end(); ++msg_it) {
                     const MPI_Event_Stat &event_stat = msg_it->second;
                     profile_file.printf(0, "%d", PEAT_RT_Event_Stat);
-                    profile_file.printf(0, ":%-*s", name_len, func_name.str().c_str());
+                    profile_file.printf(0, ":%-*s", name_len, peat_format("{}({}){}({})", global_func_id.name_by_idx(func_id_it->first.id), (int)func_id_it->first.id, global_func_id.name_by_idx(func_id_it->first.parent_id), (int)func_id_it->first.parent_id).c_str());
                     profile_file.printf(0, ":%*lld", len, msg_it->first);
                     profile_file.printf(0, ":%*lld", len, event_stat.num_events);
                     num_events_sum += event_stat.num_events;
@@ -1649,9 +1630,7 @@ void PET_Core::write_trace_info(const std::string& name)
 	file_name[0] = name;
 	File_Storage_GZ traceinfo_file(file_name, PEAT_FIO_FLAG_WRITE , globals.verbose);
 	if (!traceinfo_file.is_file_good(0)) {
-		std::ostringstream tmp;
-		tmp << "Can't open file (to write) " << name;
-		pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
+		pet_throw_error(NULL, NULL, NULL, peat_format("Can't open file (to write) {}\n", name).c_str());
 	}
 	gzFile trace_info_file_ptr = traceinfo_file.get_file_ptr(0);
 	gzprintf( trace_info_file_ptr, "PEATTRACEINFO\n" );
@@ -1693,9 +1672,7 @@ void PET_Core::write_trace_info(const std::string &name)
         file_name[0] = name;
         File_Storage_GZ traceinfo_file(file_name, PEAT_FIO_FLAG_WRITE, NULL, globals.verbose);
         if (!traceinfo_file.is_file_good(0)) {
-            std::ostringstream tmp;
-            tmp << "Can't open file (to write) " << name;
-            pet_throw_error(NULL, NULL, NULL, (tmp.str() + "\n").c_str());
+            pet_throw_error(NULL, NULL, NULL, peat_format("Can't open file (to write) {}\n", name).c_str());
         }
         traceinfo_file.printf(0, "PEATTRACEINFO\n");
         traceinfo_file.printf(0, "%d|%s|%s|%s|%s|%s|%s|%s\n", PEAT_RT_Paths, peat_get_relative_path(globals.output_path, globals.input_path).c_str(),
@@ -1769,18 +1746,4 @@ PEAT_Ratio PET_Core::analyze(const std::string &output_file)
         }
     }
     return tractor / estimated;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const PET_Core &me)
-{
-    long num_messages = 0;
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const Coll_Storage &rec)
-{
-    dbg << "Ranks expected: " << rec.expected_ranks << "\n"
-        << "events:{\n"
-        << rec.events << "\n}\n";
-    return dbg;
 }

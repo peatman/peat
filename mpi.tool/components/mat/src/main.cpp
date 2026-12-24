@@ -21,7 +21,6 @@
 #endif
 
 #include "getopt.h"
-#include <iostream>
 #include <stdlib.h>
 #include <string>
 
@@ -209,17 +208,17 @@ int main(int argc, char **argv)
     }
 
     if (optind < argc) {
-        std::cout << "Unknown options:";
+        peat_print(stdout, "Unknown options:");
         while (optind < argc) {
-            std::cout << " " << argv[optind++];
+            peat_print(stdout, " {}", argv[optind++]);
         }
-        std::cout << std::endl;
+        peat_print(stdout, "\n");
     }
 
     if (func_id_print) {
         if (0 == glob_param.comm_rank) {
             // func_id *func_id = new func_id(glob_param.verbose);
-            std::cout << &global_func_id << std::endl;
+            fputs((global_func_id.to_string() + "\n").c_str(), stdout);
             // delete func_id;
         }
     } else {
@@ -267,13 +266,15 @@ int main(int argc, char **argv)
         }
         Mat mat(glob_param, model_id_storage);
         if (0 == glob_param.comm_rank) {
-            std::cout << "Start processing." << std::endl;
+            peat_print(stdout, "Start processing.\n");
+            fflush(stdout);
         }
         mat.process();
         if (glob_param.check_trace)
             mat.check_trace();
         if (0 == glob_param.comm_rank) {
-            std::cout << "End processing." << std::endl;
+            peat_print(stdout, "End processing.\n");
+            fflush(stdout);
         }
         mat.write_trace_info(trace_info_file);
     }

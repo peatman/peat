@@ -17,9 +17,7 @@
  */
 
 #include <algorithm>
-#include <iomanip>
 #include <list>
-#include <sstream>
 #include <stdexcept>
 
 #include <assert.h>
@@ -32,9 +30,6 @@
 
 #define P2PDELIM '|'
 
-#define event_dbg(x)  \
-    if (verbose > x) \
-    cerr
 PEAT_LNum PET_Rank::total_transport_events = 0;
 PEAT_LNum PET_Rank::total_transport_events_added = 0;
 PEAT_LNum PET_Rank::total_transport_events_removed = 0;

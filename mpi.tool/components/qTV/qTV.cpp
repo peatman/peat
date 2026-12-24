@@ -1527,11 +1527,8 @@ void TV::look_for_info()
                 QVariantMap userData;
                 for (int addr_num = 0; addr_num < elements->get_trace_info().num_addrs; addr_num++) {
                     const PEAT_UID addr = e->addrs->addr[addr_num];
-                    std::ostringstream itemObjectAddress;
                     User_Address_Info *addr_info = elements->user_regions->get_addr_by_id(e->rank, addr);
-                    itemObjectAddress << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                                      << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-                    tt = tt + itemObjectAddress.str().c_str() + "\n";
+                    tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str() + "\n";
                     source_file = QString::fromStdString(addr_info->source);
                     source_line = addr_info->line;
                     QString file_key = "src_file" + QString::number(addr_num);

@@ -30,6 +30,7 @@ struct Phase {
     {
         addrs.clear();
     }
+    std::string to_string() const;
     PEAT_MPI_Func_ID func_id;
     PEAT_Event_IDs ids; // id path as written in the trace: ids[0] is the top-level id (2 entries in the legacy format)
     PEAT_UID thread_id;
@@ -75,7 +76,6 @@ struct Phase {
         ptr_it += unpack_pod(ptr + ptr_it, addrs);
         return ptr_it;
     }
-    friend std::ostream &operator<<(std::ostream &dbg, const Phase &ph);
 };
 
 struct Record {

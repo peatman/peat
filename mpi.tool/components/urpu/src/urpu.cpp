@@ -22,12 +22,6 @@
 #include <mpi.h>
 #endif
 
-#define urpu_out          \
-    if (globals.verbose) \
-    std::cout
-#define urpu_dbg(x)           \
-    if (globals.verbose > x) \
-    std::cerr
 PEAT_Bool urpu::parse_single_event(const int rank)
 {
     String_Split line_mpi, line_trace;
@@ -35,7 +29,6 @@ PEAT_Bool urpu::parse_single_event(const int rank)
         return false;
     }
     input_MPI->read_record(line_mpi, line_trace, rank, ':');
-    // urpu_dbg(0) << "P" << rank << std::endl;
     if (line_trace.size() < 2) {
         return false;
     }
@@ -116,7 +109,7 @@ void urpu::process()
         user_region_file->put_records(uc_store);
 #endif
     } else {
-        std::cerr << "Hardware counters mismatch...exiting" << std::endl;
+        peat_print(stderr, "Hardware counters mismatch...exiting\n");
     }
     return;
 }

@@ -17,9 +17,7 @@
  */
 
 #include <cassert>
-#include <iostream>
 #include <mutex>
-#include <sstream>
 #include <stdexcept>
 #include <stdio.h>
 #include <string.h>
@@ -37,9 +35,6 @@
 
 #include "func_id_def.h"
 
-#define FIDCERR  \
-    if (verbose) \
-    std::cerr
 const char *Func_ID::noname = "NoName";
 
 Func_ID::Func_ID(int v) : verbose(v), frame_marker(0)
@@ -54,7 +49,8 @@ Func_ID::Func_ID(int v) : verbose(v), frame_marker(0)
         peat_strupr(tmps);
         func_idStoreUC[tmps] = mpi_funcs_static[i].id;
         if (ret.second == false) {
-            FIDCERR << "element " << mpi_funcs_static[i].id << " already existed with a value of " << ret.first->second->name << "\n";
+            if (verbose)
+                peat_print(stderr, "element {} already existed with a value of {}\n", (int)mpi_funcs_static[i].id, ret.first->second->name);
         }
     }
     /*
@@ -76,10 +72,7 @@ const char *Func_ID::name_by_idx(PEAT_MPI_Func_ID id) const
             assert(fStore);
             return fStore->name;
         } catch (const std::out_of_range &e) {
-            std::ostringstream tmp;
-            tmp << "func_id::name_by_idx. Have no function name for id " << id << " location: " << __FILE__ << ":" << __LINE__ << " orig exeption " << e.what() << "\n";
-            // throw std::out_of_range(tmp.str());
-            perror(tmp.str().c_str());
+            perror(peat_format("func_id::name_by_idx. Have no function name for id {} location: {}:{} orig exeption {}\n", (int)id, __FILE__, __LINE__, e.what()).c_str());
         }
     }
     return noname;
@@ -118,7 +111,8 @@ PEAT_MPI_Func_ID Func_ID::add_by_name(const char *name, PEAT_MPI_Func_ID like)
     tmps[sizeof(tmps) - 1] = 0;
     peat_strupr(tmps);
     func_idStoreUC[tmps] = id;
-    FIDCERR << "function " << stored_name << " added with id " << id << "\n";
+    if (verbose)
+        peat_print(stderr, "function {} added with id {}\n", stored_name, (int)id);
     return id;
 }
 
@@ -131,9 +125,7 @@ PEAT_Property Func_ID::event_dataByIdx(const PEAT_MPI_Func_ID id) const
             assert(fStore);
             return fStore->prop[1];
         } catch(const out_of_range &e) {
-            ostringstream tmp;
-            tmp << "func_id::event_dataByIdx. Have no function name for id " << id << " location: " << __FILE__ << ":" << __LINE__ << " orig exeption " << e.what() << "\n";
-            throw out_of_range(tmp.str());
+            throw out_of_range(peat_format("func_id::event_dataByIdx. Have no function name for id {} location: {}:{} orig exeption {}\n", (int)id, __FILE__, __LINE__, e.what()));
         }
     }
     return PEAT_PROPERTY_NONE;
@@ -151,50 +143,36 @@ PEAT_Bool Func_ID::check_property(const PEAT_MPI_Func_ID id, PEAT_Property prope
                     return true;
             }
         } catch (const std::out_of_range &e) {
-            std::ostringstream tmp;
-            tmp << "func_id::event_dataByIdx. Have no function name for id " << id << " location: " << __FILE__ << ":" << __LINE__ << " orig exeption " << e.what() << "\n";
-            throw std::out_of_range(tmp.str());
+            throw std::out_of_range(peat_format("func_id::event_dataByIdx. Have no function name for id {} location: {}:{} orig exeption {}\n", (int)id, __FILE__, __LINE__, e.what()));
         }
     }
     return false;
 }
 
-std::ostream &operator<<(std::ostream &dbg, const Func_ID *me)
+static const char *property_name(PEAT_Property property)
 {
-    if (!me->funcStore.empty()) {
-        for (std::map<PEAT_MPI_Func_ID, const Func_ID::MPIFuncs *>::const_iterator it = me->funcStore.begin(); it != me->funcStore.end(); ++it) {
-            const Func_ID::MPIFuncs *fStore = it->second;
-            assert(fStore);
-            dbg << it->first << ':' << fStore->name << ':' << fStore->prop << "\n";
-        }
-        dbg << "Total " << me->funcStore.size() << " MPI function definition." << std::endl;
-    } else {
-        dbg << "Have no MPI function definitions." << std::endl;
+    switch (property) {
+    case PEAT_PROP_DATA_TX:
+        return "TX";
+    case PEAT_PROP_DATA_RX:
+        return "RX";
+    case PEAT_PROP_DATA_COLLECTIVE:
+        return "COLLECTIVE";
+    case PEAT_PROP_DATA_LOCAL:
+        return "LOCAL";
+    case PEAT_PROPERTY_NONE:
+        return "NONE";
+    default:
+        return "Reserved";
     }
-    return dbg;
 }
 
-std::ostream &operator<<(std::ostream &dbg, const PEAT_Property &data)
+std::string Func_ID::to_string() const
 {
-    switch (data) {
-    case PEAT_PROP_DATA_TX:
-        dbg << "TX";
-        break;
-    case PEAT_PROP_DATA_RX:
-        dbg << "RX";
-        break;
-    case PEAT_PROP_DATA_COLLECTIVE:
-        dbg << "COLLECTIVE";
-        break;
-    case PEAT_PROP_DATA_LOCAL:
-        dbg << "LOCAL";
-        break;
-    case PEAT_PROPERTY_NONE:
-        dbg << "NONE";
-        break;
-    default:
-        dbg << "Reserved";
-        break;
-    }
-    return dbg;
+    if (funcStore.empty())
+        return "Have no MPI function definitions.\n";
+    std::string out;
+    for (std::map<PEAT_MPI_Func_ID, const MPIFuncs *>::const_iterator it = funcStore.begin(); it != funcStore.end(); ++it)
+        out += peat_format("{}:{}:{}\n", (int)it->first, it->second->name, property_name(it->second->prop[1]));
+    return out + peat_format("Total {} MPI function definition.\n", funcStore.size());
 }

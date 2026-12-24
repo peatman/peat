@@ -16,7 +16,6 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <iostream>
 
 #include "getopt.h"
 #include <time.h>
@@ -26,6 +25,7 @@
 
 #ifdef PEAT_MPI
 #include <mpi.h>
+#include <sstream>
 #endif
 
 #define TRACEFILEMASK "tractor_t"
@@ -70,7 +70,7 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
                 if (glob_param.target_freq == 0) {
                     extract(glob_param.target_freq, optarg);
                 } else {
-                    std::cerr << "Target CPU Frequency is already set. Ignored.\n";
+                    peat_print(stderr, "Target CPU Frequency is already set. Ignored.\n");
                 }
                 break;
             }
@@ -93,13 +93,13 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
                 } else {
                     PEAT_Rank target_ppn;
                     extract(target_ppn, optarg, &endptr);
-                    std::cerr << "Target PPN is already set. Ignored.\n";
+                    peat_print(stderr, "Target PPN is already set. Ignored.\n");
                 }
                 if (glob_param.target_numa_pp == 0) {
                     if (endptr && strlen(endptr) > 0)
                         extract(glob_param.target_numa_pp, endptr + 1, &endptr);
                 } else {
-                    std::cerr << "Target Numa PPN is already set. Ignored.\n";
+                    peat_print(stderr, "Target Numa PPN is already set. Ignored.\n");
                 }
                 break;
             }
@@ -226,17 +226,17 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
         case -1:
             break;
         default:
-            std::cout << "unknown option " << res << std::endl;
+            peat_print(stdout, "unknown option {}\n", res);
             break;
         }
     } while (res != -1);
     /*
     if ( optind < argc ) {
-        std::cout << "Unknown options:";
+        peat_print(stdout, "Unknown options:");
         while ( optind < argc ) {
-            std::cout << " " << argv[optind++];
+            peat_print(stdout, " {}", argv[optind++]);
         }
-        std::cout << std::endl;
+        peat_print(stdout, "\n");
     }
     */
 
@@ -364,34 +364,32 @@ int main(int argc, char **argv)
         {0, 0, 0, 0},
     };
     const char short_options[] = "gvi:a:w:e:t:f:s:c:u:r:d:p:";
-    std::cout << tstring +
+    peat_print(stdout, "{}\n", tstring +
                      "\nDisclaimer\n"
                      "THIS SOFTWARE IS PROVIDED ``AS IS'' AND WITHOUT ANY EXPRESS OR IMPLIED\n"
                      "WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF\n"
                      "MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.\n"
-                     "Question/comments/bug reports please send to ... \n\n"
-              << std::endl;
+                     "Question/comments/bug reports please send to ... \n\n");
 
     if (parse_strings(argc, argv, glob_param, short_options, long_options))
         return 1;
     if (!glob_param.no_estimation && glob_param.target_ppn > 0 && glob_param.target_numa_pp == 0) { // PTP::propagate() needs both to place the ranks
-        std::cerr << "Error: --target-ppn " << glob_param.target_ppn << " gives no NUMA processes per node; both are required.\n"
-                  << "Rerun with --target-ppn <PPN>:<NUMA PPN>, e.g. --target-ppn " << glob_param.target_ppn << ":" << glob_param.target_ppn << ".\n";
+        peat_print(stderr, "Error: --target-ppn {} gives no NUMA processes per node; both are required.\nRerun with --target-ppn <PPN>:<NUMA PPN>, e.g. --target-ppn {}:{}.\n", glob_param.target_ppn, glob_param.target_ppn, glob_param.target_ppn);
         return 1;
     }
     if (!glob_param.target_map_file.empty()) {
         if (glob_param.no_estimation) { // the ranks stay on the traced nodes
-            std::cerr << "--no-estimation is specified together with --target-map. The target map is ignored\n";
+            peat_print(stderr, "--no-estimation is specified together with --target-map. The target map is ignored\n");
             glob_param.target_map_file.clear();
         } else if (glob_param.target_ppn > 0) {
-            std::cerr << "Error: --target-map and --target-ppn both place the ranks; give one of them.\n";
+            peat_print(stderr, "Error: --target-map and --target-ppn both place the ranks; give one of them.\n");
             return 1;
         }
     }
     if (func_id_print) {
         if (0 == glob_param.comm_rank) {
             // func_id *func_id = new func_id(glob_param.verbose);
-            std::cout << &global_func_id << std::endl;
+            fputs((global_func_id.to_string() + "\n").c_str(), stdout);
             // delete func_id;
         }
     } else {
@@ -438,9 +436,6 @@ int main(int argc, char **argv)
                 group = i / chunk;
             }
         }
-        //        ostringstream tmp;
-        //        tmp << glob_param.comm_rank << ": Model files " << model_files_num << " chunk " << chunk << " files " << glob_param.pe_files_in_rank_pe << "\nModel2PE " << glob_param.pe_Model_2_PE << "\n";
-        //        printf("%s", tmp.str().c_str());
         MPI_Comm_split(MPI_COMM_WORLD, !glob_param.pe_files_in_rank_pe.empty(), glob_param.comm_rank, &glob_param.pe_communicator);
         MPI_Comm_size(glob_param.pe_communicator, &glob_param.comm_size);
         MPI_Comm_rank(glob_param.pe_communicator, &glob_param.comm_rank);
@@ -449,11 +444,13 @@ int main(int argc, char **argv)
             PE estimator(glob_param, model_id_storage);
             try {
                 if (0 == glob_param.comm_rank) {
-                    std::cout << "Start estimation." << endl;
+                    peat_print(stdout, "Start estimation.\n");
+                    fflush(stdout);
                 }
                 estimator.estimate();
                 if (0 == glob_param.comm_rank) {
-                    std::cout << "End estimation." << endl;
+                    peat_print(stdout, "End estimation.\n");
+                    fflush(stdout);
                 }
                 estimator.collect_stat_data();
                 estimator.collect_perevent_data();
@@ -462,7 +459,7 @@ int main(int argc, char **argv)
                 if (0 == glob_param.comm_rank) {
                     // cerr << p2p_msg;
                     double rate = estimator.analyze(glob_param.path + "0.profile");
-                    cout << "Estimation done. Ratio (original/estimated): " << rate << endl;
+                    peat_print(stdout, "Estimation done. Ratio (original/estimated): {:.6g}\n", rate);
                     //        if(verbose_flag){
                     //            cout << "Test: Example rate for 0 bytes is " << idelizer_msg.get_ideal_message_rate(0) << endl;
                     //            cout << "Test: Example rate for 4 bytes is " << idelizer_msg.get_ideal_message_rate(4) << endl;
@@ -489,9 +486,9 @@ int main(int argc, char **argv)
                         MPI_Recv(msg_buf, msg_size, MPI_CHAR, i, pect_rank_events, glob_param.pe_communicator, &status);
                         messages_from_world[i] = msg_buf;
                     }
-                    cerr << glob_param.comm_rank << ": We have an Error in the estimator. Exception caught: " << exc.what() << "\n";
+                    peat_print(stderr, "{}: We have an Error in the estimator. Exception caught: {}\n", glob_param.comm_rank, exc.what());
                     for (map<PEAT_Rank, string>::iterator it = messages_from_world.begin(); it != messages_from_world.end(); ++it) {
-                        cerr << it->second;
+                        peat_print(stderr, "{}", it->second);
                     }
 
                 } else {
@@ -512,7 +509,7 @@ int main(int argc, char **argv)
                 MPI_Gather(&msg_size, sizeof(int), MPI_CHAR, recv_counts, sizeof(int), MPI_CHAR, 0, glob_param.pe_communicator);
                 if (0 == glob_param.comm_rank)
                     for (PEAT_Rank i = 0; i < glob_param.comm_size; ++i) {
-                        cerr << i << "-" << recv_counts[i] << '\n';
+                        peat_print(stderr, "{}-{}\n", i, recv_counts[i]);
                     }
                 int displs[glob_param.comm_size];
                 displs[0] = 0;
@@ -522,21 +519,20 @@ int main(int argc, char **argv)
                     displs[i] = displs[i - 1] + recv_counts[i - 1];
                 }
                 char recv_buf_msg[common_len];
-                cerr << "asdasd " << common_len << endl;
+                peat_print(stderr, "asdasd {}\n", common_len);
                 MPI_Gatherv(msg_to_main_rank.str().c_str(), msg_size, MPI_CHAR, recv_buf_msg, recv_counts, displs, MPI_CHAR, 0, glob_param.pe_communicator);
 
                 if (0 == glob_param.comm_rank) {
-                    cerr << glob_param.comm_rank << ": We have an Error in the estimator. Exception caught: " << exc.what() << "\n";
+                    peat_print(stderr, "{}: We have an Error in the estimator. Exception caught: {}\n", glob_param.comm_rank, exc.what());
                     for (PEAT_Rank i = 0; i < glob_param.comm_size; ++i) {
-                        cerr << recv_buf_msg[displs[i]];
+                        peat_print(stderr, "{}", recv_buf_msg[displs[i]]);
                     }
                 }
 #endif
             }
             if (0 == glob_param.comm_rank) {
                 time_t tend = time(0) - tbegin;
-                cout << "\n"
-                     << final_string << " Processing took " << tend << " seconds" << endl;
+                peat_print(stdout, "\n{} Processing took {} seconds\n", final_string, tend);
             }
         }
 #else

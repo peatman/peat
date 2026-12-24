@@ -27,7 +27,6 @@
 #include <QProgressDialog>
 #include <algorithm>
 #include <cmath>
-#include <sstream>
 #include <stdexcept>
 
 #include "../common/common_types.h"
@@ -1620,11 +1619,8 @@ void Elements::get_functions_in_region(QTableWidget *mpi_tw, QTableWidget *omp_t
         QVariantMap userData;
         for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
             const PEAT_UID addr = e->addrs->addr[addr_num];
-            std::ostringstream itemObjectAddress;
             User_Address_Info *addr_info = user_regions->get_addr_by_id(e->rank, addr);
-            itemObjectAddress << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                              << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-            tt = tt + itemObjectAddress.str().c_str();
+            tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
             source_file = QString::fromStdString(addr_info->source);
             source_line = addr_info->line;
             QString file_key = "src_file" + QString::number(addr_num);
@@ -1835,11 +1831,8 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
 
                         for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                             const PEAT_UID addr = evt_it->second->addrs->addr[addr_num];
-                            std::ostringstream item_object_address;
                             User_Address_Info *addr_info = user_regions->get_addr_by_id(evt_it->second->rank, addr);
-                            item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                                              << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-                            tt = tt + item_object_address.str().c_str();
+                            tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
                             source_file = QString::fromStdString(addr_info->source);
                             source_line = addr_info->line;
                             QString file_key = "src_file" + QString::number(addr_num);
@@ -1852,14 +1845,10 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                         userData["func_name"] = global_func_id.name_by_idx(evt_it->second->func_id);
                         func_prop->setData(2, Qt::UserRole, userData);
                         func_prop->setToolTip(2, tt);
-                        std::ostringstream coll_prop;
                         if (is_coll_evt) {
-                            coll_prop << "Root: " << evt_it->second->get_root() << "\nSend: ";
-                            static_cast<TV_Collective_Event *>(evt_it->second)->print_tx_bytes(coll_prop);
-                            coll_prop << "Recv: ";
-                            static_cast<TV_Collective_Event *>(evt_it->second)->print_rx_bytes(coll_prop);
+                            const TV_Collective_Event *coll_evt = static_cast<TV_Collective_Event *>(evt_it->second);
+                            ttf = peat_format("Root: {}\nSend: {}Recv: {}", coll_evt->get_root(), coll_evt->tx_bytes_string(), coll_evt->rx_bytes_string()).c_str();
                         }
-                        ttf = coll_prop.str().c_str();
                         // Word-wrap ttf to make tooltip more square
                         {
                             int target_width = (int)sqrt((double)ttf.length());
@@ -1959,11 +1948,8 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
 
                     for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                         const PEAT_UID addr = from->addrs->addr[addr_num];
-                        std::ostringstream item_object_address;
                         User_Address_Info *addr_info = user_regions->get_addr_by_id(from->rank, addr);
-                        item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                                            << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-                        tt = tt + item_object_address.str().c_str();
+                        tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
                         source_file = QString::fromStdString(addr_info->source);
                         source_line = addr_info->line;
                         QString file_key = "src_file" + QString::number(addr_num);
@@ -1980,11 +1966,8 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                     userData.clear();
                     for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                         const PEAT_UID addr = to->addrs->addr[addr_num];
-                        std::ostringstream item_object_address;
                         User_Address_Info *addr_info = user_regions->get_addr_by_id(to->rank, addr);
-                        item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                                            << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-                        tt = tt + item_object_address.str().c_str();
+                        tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
                         source_file = QString::fromStdString(addr_info->source);
                         source_line = addr_info->line;
                         QString file_key = "src_file" + QString::number(addr_num);
@@ -2099,30 +2082,24 @@ void Elements::get_user_addresses_in_region(QTreeWidget *tw, const PEAT_Clock st
             if (user_regions) {
                 for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                     const PEAT_UID addr = cur_func_prev->addrs->addr[addr_num];
-                    std::ostringstream item_object_address, item_source_line;
                     User_Address_Info *addr_info = user_regions->get_addr_by_id(cur_func_prev->rank, addr);
-                    item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset;
-                    item_source_line << addr_info->source << ":" << std::dec << addr_info->line;
                     QStringList qItemChild1;
                     qItemChild1.append("");
                     qItemChild1.append(addr_info->func.c_str());
-                    qItemChild1.append(item_source_line.str().c_str());
-                    qItemChild1.append(item_object_address.str().c_str());
+                    qItemChild1.append(peat_format("{}:{}", addr_info->source, addr_info->line).c_str());
+                    qItemChild1.append(peat_format("{}+0x{:x}", addr_info->full_path, (unsigned long long)addr_info->addr_offset).c_str());
                     QTreeWidgetItem *i_child = new TV_Tree_Item((QTreeWidget *)0, qItemChild1);
                     func_name_prev->addChild(i_child);
                 }
                 func_name_prev->addChild(func_name_next);
                 for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                     const PEAT_UID addr = cur_func_next->addrs->addr[addr_num];
-                    std::ostringstream item_object_address, item_source_line;
                     User_Address_Info *addr_info = user_regions->get_addr_by_id(cur_func_next->rank, addr);
-                    item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset;
-                    item_source_line << addr_info->source << ":" << std::dec << addr_info->line;
                     QStringList qItemChild1;
                     qItemChild1.append("");
                     qItemChild1.append(addr_info->func.c_str());
-                    qItemChild1.append(item_source_line.str().c_str());
-                    qItemChild1.append(item_object_address.str().c_str());
+                    qItemChild1.append(peat_format("{}:{}", addr_info->source, addr_info->line).c_str());
+                    qItemChild1.append(peat_format("{}+0x{:x}", addr_info->full_path, (unsigned long long)addr_info->addr_offset).c_str());
                     QTreeWidgetItem *i_child = new TV_Tree_Item((QTreeWidget *)0, qItemChild1);
                     func_name_prev->addChild(i_child);
                 }
@@ -2200,15 +2177,11 @@ PEAT_Bool Elements::get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, 
     if (!input_MPI->read_record(trace_line_MPI, trace_line_TRC, rank, ':', ';'))
         return false;
     if (trace_line_TRC.size() < 2) {
-        char tmp[256];
-        sprintf(tmp, "Not enough fields(%lu) on rank:%d\n", trace_line_TRC.size(), rank);
-        peat_warning(tmp);
+        peat_warning(peat_format("Not enough fields({}) on rank:{}\n", trace_line_TRC.size(), rank).c_str());
         return false;
     }
     if (trace_line_MPI.empty()) { // the function-specific line may hold just the function name
-        char tmp[256];
-        sprintf(tmp, "Not enough fields(%lu) on rank:%d\n", trace_line_MPI.size(), rank);
-        peat_warning(tmp);
+        peat_warning(peat_format("Not enough fields({}) on rank:{}\n", trace_line_MPI.size(), rank).c_str());
         return false;
     }
     PEAT_Record_Header hdr; // ids, thread and nesting of the record

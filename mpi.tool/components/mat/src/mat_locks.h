@@ -28,19 +28,6 @@
    In serial mat (no PEAT_OMP) none of this exists and MAT_STORE_GUARD is empty. */
 #include "common_types.h"
 
-#include <cstdio>
-#include <sstream>
-#include <string>
-
-/* one stderr line written with a single call: stdio locks the stream for it, while each << of std::cerr is a write of
-   its own, so lines of several threads came out interleaved. Usage: MAT_CERR("Rank " << r << " ..." << std::endl); */
-#define MAT_CERR(stream_expr)                                                                                      \
-    do {                                                                                                           \
-        std::ostringstream mat_cerr_line;                                                                          \
-        mat_cerr_line << stream_expr;                                                                              \
-        fputs(mat_cerr_line.str().c_str(), stderr);                                                               \
-    } while (0)
-
 #ifdef PEAT_OMP
 #include <atomic>
 #include <mutex>
