@@ -145,16 +145,13 @@ class P2PAL : public Outputs
        posting order) until all wildcard receives ahead of it are resolved; then they enter the matching queues in
        posting order and are paired with the sends already waiting. Sends are never held. */
     void drop_wildcard_barrier(const PEAT_Rank rank, MAT_P2P_Record *record); // freed before it completed
-    /* MPI_Cancel only marks the request: the call that completes it tells whether the cancel succeeded. The trace has no flag
-       for it, but a cancelled receive completes with 0 bytes. withdraw_receive() takes such a receive out of the matching and
-       binds it to its MPI_Cancel; false: not cancelled, or paired already. A cancelled send can't be recognized.
-       A send may be read before the completion of the receive it meets, so a rank that calls MPI_Cancel at all has its
-       nonblocking receives paired only after they complete (awaits_completion()), what is left at the end of the trace. */
+    /* MPI_Cancel only marks the request: the completion tells whether the cancel succeeded, its size is PEAT_SIZE_CANCELLED then.
+       withdraw_request() takes the cancelled operation out of the matching and binds it to its MPI_Cancel; false: not cancelled,
+       or paired already. One freed after MPI_Cancel, or never seen completed, is taken as cancelled.
+       A peer may be read before that completion, so a rank that calls MPI_Cancel at all has its nonblocking operations
+       paired only after they complete (awaits_completion()), what is left at the end of the trace. */
     void cancel_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &cancel);
-    PEAT_Bool withdraw_receive(const PEAT_Rank rank, MAT_P2P_Record *record, PEAT_Bool is_remote);
-    /* A cancelled receive with MPI_ANY_SOURCE and MPI_ANY_TAG completes with an empty status, which the tractor writes as "not
-       completed": it is withdrawn when its request is in use again, or at the end of the trace. */
-    void withdraw_reused(const PEAT_Rank rank, const PEAT_MPI_Request request);
+    PEAT_Bool withdraw_request(const PEAT_Rank rank, MAT_P2P_Record *record, PEAT_Bool is_remote);
 
   private:
 #ifdef PEAT_OMP
@@ -224,6 +221,7 @@ class P2PAL : public Outputs
     void release_receives(const PEAT_Rank rank, const PEAT_MPI_Comm comm);
     void release_all_receives(); // end of the trace: whatever is still held goes to the queues as it is
     void match_waiting_sends(const PEAT_Rank recv_rank, const MAT_P2P_Record &recv);
+    void match_waiting(const MAT_P2P_Record &record); // the same for a completed (or withdrawn) operation of either kind
     void bind_pair(std::list<MAT_P2P_Record *>::iterator send_it, std::list<MAT_P2P_Record *>::iterator recv_it);
 
   public:

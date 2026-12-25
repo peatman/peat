@@ -229,7 +229,7 @@ if ($properties=~/MSTATUSES/) {
             TSC[i*4+0]=indx[i];
             TSC[i*4+1]=statuses[i].MPI_TAG;
             TSC[i*4+2]=${mpi_internal}get_rank_from_comm(local_comms[indx[i]],statuses[i].MPI_SOURCE); ;
-            TSC[i*4+3]=MPI_STATUS_GET_COUNT_R(statuses[i]);
+            TSC[i*4+3]=completed_bytes(&statuses[i]);
         }
         __msl_write_records(tid,level,TSC,(*onum)*4);
     }";
@@ -242,7 +242,7 @@ if ($properties=~/MSTATUSES/) {
             TSC[i*4+0]=i;
             TSC[i*4+1]=statuses[i].MPI_TAG;
             TSC[i*4+2]=${mpi_internal}get_rank_from_comm(local_comms[i],statuses[i].MPI_SOURCE);
-            TSC[i*4+3]=MPI_STATUS_GET_COUNT_R(statuses[i]);
+            TSC[i*4+3]=completed_bytes(&statuses[i]);
         }
         __msl_write_records(tid,level,TSC,inum*4);
     }";
@@ -260,7 +260,7 @@ if ($properties=~/MSTATUSES/) {
             TSC[0]=temp_index;
             TSC[1]=status->MPI_TAG;
             TSC[2]=${mpi_internal}get_rank_from_comm($lcomm,status->MPI_SOURCE);
-            TSC[3]=MPI_STATUS_GET_COUNT_P(status);
+            TSC[3]=completed_bytes(status);
            __msl_write_records(tid,level,TSC,4);
         }";
         $event_status="
@@ -281,7 +281,7 @@ if ($properties=~/MSTATUSES/) {
                 TSC[0]=0;
                 TSC[1]=status.MPI_TAG;
                 TSC[2]=${mpi_internal}get_rank_from_comm(local_comm,status.MPI_SOURCE); ;
-                TSC[3]=MPI_STATUS_GET_COUNT_R(status);
+                TSC[3]=completed_bytes(&status);
             } else {
                 TSC[0]=0;
                 TSC[1]=-1;

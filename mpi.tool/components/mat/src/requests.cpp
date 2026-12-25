@@ -69,7 +69,7 @@ PEAT_Bool Requests::discard_P2P_event(const PEAT_Rank rank, const PEAT_MPI_Reque
     const PEAT_Bool removed = req_store->remove_request(rank, request, REQUEST_TYPE_USER_P2P, &dummy);
     if (removed && dummy.record && dummy.record->record_type() == 1) {
         MAT_P2P_Record *record = static_cast<MAT_P2P_Record *>(dummy.record);
-        if (!p2p_func_store->withdraw_receive(rank, record, is_remote)) // cancelled and freed: taken as cancelled successfully
+        if (!p2p_func_store->withdraw_request(rank, record, is_remote)) // cancelled and freed: taken as cancelled successfully
             p2p_func_store->drop_wildcard_barrier(rank, record); // a wildcard receive that will never resolve
     }
     return removed;
@@ -425,7 +425,6 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
         }
 #endif
         if (request != comm_store->get_MPI_REQUEST_NULL() && request != 0) { //ignore MPI_REQUEST_NULL and lightweight requests 
-            p2p_func_store->withdraw_reused(rank, request);
             switch (select_event(rank, request, is_internal, is_remote)) {
             case REQUEST_TYPE_USER_P2P:
                 parse_P2P_completion_phase(rank, REQUEST_TYPE_USER_P2P, request, tag, source, size, ph_cn, event.PControl.ctl, is_remote);

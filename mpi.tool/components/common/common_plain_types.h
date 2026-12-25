@@ -85,6 +85,7 @@ enum PEAT_DIRECTION {
 #define PEAT_INVALID_INDEX (-1) // an id, an index, a line, a node, a thread; the root of a collective without one, as in the trace
 #define PEAT_INVALID_CLOCK (-1) // a time, a duration, a frequency
 #define PEAT_INVALID_SIZE (-1)  // a size or a number of something
+#define PEAT_SIZE_CANCELLED (-2) // in the trace: the size of a completed request that MPI_Cancel has cancelled
 #define PEAT_CONTROL_SIZE (-1)  // the message size that stands for RTS, CTS and ACK in the profiles
 #define PEAT_ANY_RANK (-1)      // of a file storage: a file that belongs to no rank, or any of the files
 /****************************   Common MPI related scalar types ****************************/

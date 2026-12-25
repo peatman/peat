@@ -261,7 +261,7 @@ PEAT_Bool P2PAL::match_peer(matching_event_type &queues, std::list<MAT_P2P_Recor
     const PEAT_MPI_Tag tag = input_record.tag;
     const PEAT_MPI_Message message = input_record.message;
     const PEAT_MPI_Request req = input_record.request;
-    if (req > 0 && !input_record.is_send) {
+    if (req > 0 && (!input_record.is_send || awaits_completion(input_record))) {
         return false;
     }
 
@@ -285,7 +285,7 @@ PEAT_Bool P2PAL::match_peer(matching_event_type &queues, std::list<MAT_P2P_Recor
     if (!queue.empty()) {
         std::list<MAT_P2P_Record *>::iterator it = queues[peer_rank][key].begin();
         if (it != queues[peer_rank][key].end()) {
-            if (input_record.is_send && awaits_completion(**it))
+            if (awaits_completion(**it))
                 return false;
             // sanity check
             ret_it = it;
@@ -317,7 +317,7 @@ PEAT_Bool P2PAL::update_request(const PEAT_Rank rank, const Request_Store_Record
             assert(0);
             return true;
         }
-        if (size <= 0 && withdraw_receive(rank, record, is_remote))
+        if (size == PEAT_SIZE_CANCELLED && withdraw_request(rank, record, is_remote))
             return true;
         const PEAT_Bool was_wildcard = unresolved_wildcard(*record);
         { // a record in the matching queues can be paired by its peer's thread meanwhile; a held wildcard receive can't
@@ -345,9 +345,9 @@ PEAT_Bool P2PAL::update_request(const PEAT_Rank rank, const Request_Store_Record
         }
         if (was_wildcard) // resolved now: it and the receives held behind it may enter the matching queues
             release_receives(rank, record->comm);
-        if (!record->is_send && comm_store->cancelling_ranks.count(rank)) { // the sends have waited for it
+        if (comm_store->cancelling_ranks.count(rank)) { // its peers have waited for it
             Rank_Guard guard(*this, rank, record->peer_rank);
-            match_waiting_sends(rank, *record);
+            match_waiting(*record);
             return true;
         }
 
@@ -433,13 +433,13 @@ void P2PAL::cancel_request(const PEAT_Rank rank, const PEAT_MPI_Request request,
     if (req_store->find_request(rank, request, REQUEST_TYPE_USER_P2P, &found, false))
         static_cast<MAT_P2P_Record *>(found.record)->cancel_ids = cancel.ids;
 }
-PEAT_Bool P2PAL::withdraw_receive(const PEAT_Rank rank, MAT_P2P_Record *record, PEAT_Bool is_remote)
+PEAT_Bool P2PAL::withdraw_request(const PEAT_Rank rank, MAT_P2P_Record *record, PEAT_Bool is_remote)
 {
-    if (record->is_send || record->cancel_ids.empty())
+    if (record->cancel_ids.empty())
         return false;
     PEAT_Bool was_held = false;
     std::map<PEAT_MPI_Comm, std::list<MAT_P2P_Record *>>::iterator held = held_receives[rank].find(record->comm);
-    if (held != held_receives[rank].end()) {
+    if (!record->is_send && held != held_receives[rank].end()) {
         const size_t before = held->second.size();
         held->second.remove(record);
         was_held = held->second.size() != before;
@@ -448,7 +448,7 @@ PEAT_Bool P2PAL::withdraw_receive(const PEAT_Rank rank, MAT_P2P_Record *record, 
         Rank_Guard guard(*this, rank, record->peer_rank);
         if (record->peer_assigned)
             return false;
-        matching_queues[qt_recv][rank][P2P_Event_Key(*record)].remove(record);
+        matching_queues[record->is_send ? qt_send : qt_recv][rank][P2P_Event_Key(*record)].remove(record);
     }
     Phase cancel(record->ph);
     cancel.func_id = MPI_CANCEL_ID;
@@ -462,20 +462,8 @@ PEAT_Bool P2PAL::withdraw_receive(const PEAT_Rank rank, MAT_P2P_Record *record, 
         return true;
     }
     Rank_Guard guard(*this, rank, envelope.peer_rank);
-    match_waiting_sends(rank, envelope);
+    match_waiting(envelope);
     return true;
-}
-void P2PAL::withdraw_reused(const PEAT_Rank rank, const PEAT_MPI_Request request)
-{
-    MAT_Request_Store_Record found;
-    while (req_store->is_reused(rank, request) && req_store->find_request(rank, request, REQUEST_TYPE_ANY_NOT_PERSISTENT, &found, false) &&
-           found.request_type == REQUEST_TYPE_USER_P2P) {
-        MAT_P2P_Record *record = static_cast<MAT_P2P_Record *>(found.record);
-        if (record->is_send || record->cancel_ids.empty())
-            return;
-        req_store->remove_request(rank, request, REQUEST_TYPE_USER_P2P, &found);
-        withdraw_receive(rank, record, false);
-    }
 }
 void P2PAL::withdraw_cancelled()
 {
@@ -489,18 +477,32 @@ void P2PAL::withdraw_cancelled()
                     cancelled.push_back(*it);
             }
         }
-        for (std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>::iterator q = matching_queues[qt_recv][*r].begin(); q != matching_queues[qt_recv][*r].end(); ++q) {
-            for (std::list<MAT_P2P_Record *>::iterator it = q->second.begin(); it != q->second.end(); ++it) {
-                if (!(*it)->cancel_ids.empty() && !(*it)->completed)
-                    cancelled.push_back(*it);
+        const PEAT_Num queues[] = {qt_send, qt_recv};
+        for (int i = 0; i < 2; i++) {
+            std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>> &rank_queues = matching_queues[queues[i]][*r];
+            for (std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>::iterator q = rank_queues.begin(); q != rank_queues.end(); ++q) {
+                for (std::list<MAT_P2P_Record *>::iterator it = q->second.begin(); it != q->second.end(); ++it) {
+                    if (!(*it)->cancel_ids.empty() && !(*it)->completed)
+                        cancelled.push_back(*it);
+                }
             }
         }
         for (std::vector<MAT_P2P_Record *>::iterator it = cancelled.begin(); it != cancelled.end(); ++it) {
             MAT_Request_Store_Record found;
             req_store->remove_request(*r, (*it)->request, REQUEST_TYPE_USER_P2P, &found);
-            withdraw_receive(*r, *it, false);
+            withdraw_request(*r, *it, false);
         }
     }
+}
+void P2PAL::match_waiting(const MAT_P2P_Record &record)
+{
+    if (!record.is_send) {
+        match_waiting_sends(record.rank, record);
+        return;
+    }
+    MAT_P2P_Record recv(record); // the envelope as its receiver has it
+    recv.peer_rank = record.rank;
+    match_waiting_sends(record.peer_rank, recv);
 }
 /* recv has just entered the matching queues: pair the sends waiting for its envelope (any message handle) in order.
    Its envelope is copied first: pairing deletes the records without a request, recv possibly among them. */
