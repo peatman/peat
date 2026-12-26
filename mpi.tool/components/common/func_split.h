@@ -32,7 +32,8 @@
        size:number of calls:prolog:epilog (min):prolog:epilog (avg):prolog:epilog (median):prolog:epilog (max)
      PEAT_RT_Record_Cost:freq of the clocks:function:parent:inner:outer
        the tracer's cost of a record of the function inside a call of the parent (itself: a call of the application) that the stamps
-       of the record miss, in clocks of the CPU it was measured on (freq is its cpu_freq); * is any function.
+       of the record miss, in clocks of the CPU it was measured on (freq is its cpu_freq); * is any function but the transport ones,
+       which are named, with * for the parent: both parts of their cost are in the time of the call around them.
        inner: within the window of the call, by halves after its beginning and before its end (the clock is read there).
        outer: before the first and after the last stamp, it is in the time of the enclosing call.
        Measured apart, by comparing traced and untraced runs; pet -g copies these lines from the file it reads. A file may have

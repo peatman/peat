@@ -92,7 +92,8 @@ struct Tractor_Event : public Phase {
     int level;                    // nesting depth (0: top-level record)
     PEAT_Bool second_line = false; // the receive part of a send-receive: a function-specific line sharing the trace-specific line of the send part
     std::string header_str() const /* header of the trace-specific line */ { return peat_record_header_string(ids, thread_id, num_children); }
-    void write_trace_line(File_Storage_GZ *out) const; // the trace-specific line of the record, as mat writes it (its own timing)
+    void write_trace_line(File_Storage_GZ *out) const;
+    void write_params_line(File_Storage_GZ *out) const; // the function-specific line of the GPU layout (GPU and llama.cpp records) // the trace-specific line of the record, as mat writes it (its own timing)
     std::vector<PEAT_ULNum> params, out_params, extra_params;
     std::vector<PEAT_MPI_Request> requests;
     std::vector<PEAT_MPI_R4Status> statuses;

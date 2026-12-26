@@ -411,6 +411,7 @@ class PET_Core
     }
     void build_transport_events_list(PET_Event *event);
     PEAT_Bool read_transport_events(PET_Event *event);
+    void take_out_transport_cost(PET_Event *event); // reads the transport records down to its end, then moves its times
     // the rank has a transport file: the transport layer was traced
     PEAT_Bool has_transport_records(PEAT_Rank rank) const { return globals.pe_transport_files_in_rank.count(rank) != 0; }
     PEAT_Bool update_time_predictor(PEAT_Clock &, PET_Time_Event *, PET_Event *);

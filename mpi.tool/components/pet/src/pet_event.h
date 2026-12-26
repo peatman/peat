@@ -502,6 +502,12 @@ struct PET_Event : public PET_Time_Event {
         return 0;
     }
     PEAT_Num handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check);
+#ifdef PET_QUEUE_HANDLING
+    PEAT_Bool polls() const; // this call drives the progress of its rank
+    PEAT_Bool rank_polls();  // a call that does is being estimated on this rank
+    PEAT_Bool is_running() const { return estimation_started && !is_estimated(); }
+    void release_held_copies(PEAT_Clock clk);
+#endif
     PEAT_Num ping_progress(Estimation_Event *evt);
     PEAT_Bool put_transport_event_stat();
     virtual PEAT_Clock get_centre_code(Event_Set_Stat::t_stat_type t); // a compound call: mean cpu code between its records, else 0
@@ -943,6 +949,11 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_MPI_Func_ID translate_func_id() const { return translate_func_id(func_id); }
     static PEAT_MPI_Func_ID translate_func_id(PEAT_MPI_Func_ID func_id);
     PEAT_Clock queue_copy(PEAT_Clock clk_start, const TE_Event &message);
+#ifdef PET_QUEUE_HANDLING
+    PEAT_Bool is_handled = false; // the short message received: it had its turn on the processor
+    void handle_arrived(PEAT_Clock clk);
+    PEAT_Clock handling_cost(PEAT_Transports t, PEAT_Message_Size bytes) const;
+#endif
     PEAT_MPI_Func_ID translate_parent_func_id() const;
 
     virtual PEAT_Transports get_msg_transport_id() const;

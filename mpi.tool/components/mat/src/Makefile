@@ -28,6 +28,11 @@ MAT_INDEXED_COLLECTIVES=on
 ifeq "$(MAT_INDEXED_COLLECTIVES)" "on"
 DEFINES+=-DMAT_INDEXED_COLLECTIVES
 endif
+# on: the statistics of the collectives (--full) also tell their bytes, a line for each function, communicator and bytes
+PROCESS_WHOLE_EVENT=off
+ifeq "$(PROCESS_WHOLE_EVENT)" "on"
+DEFINES+=-DPROCESS_WHOLE_EVENT
+endif
 
 INCLUDES=-I../../common -I. $(ZLIBINCLUDE)
 TARGET=serial

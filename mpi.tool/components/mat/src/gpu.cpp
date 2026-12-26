@@ -53,18 +53,7 @@ GPU::~GPU()
 void GPU::print_GPU_out(const Tractor_Event &event)
 {
 #ifdef MAT_PROCESS_MPI_OUTPUT
-    output_MPI->printf(event.rank, "%s", global_func_id.name_by_idx(event.func_id));
-    size_t num_params = event.params.size();
-    size_t num_out_params = event.out_params.size();
-    output_MPI->printf(event.rank, ":%zu", num_params);
-    output_MPI->printf(event.rank, ":%zu", num_out_params);
-    for (size_t p = 0; p < num_params; p++) {
-        output_MPI->printf(event.rank, ":%llx", event.params[p]);
-    }
-    for (size_t p = 0; p < num_out_params; p++) {
-        output_MPI->printf(event.rank, ":%llx", event.out_params[p]);
-    }
-    output_MPI->printf(event.rank, "\n");
+    event.write_params_line(output_MPI);
     event.write_trace_line(output_MPI);
 #endif
     print_GPU_bind(event);
@@ -390,6 +379,7 @@ void GPU::parse_GPU(const PEAT_Rank rank, const Tractor_Event &event)
 {
     if (peat_is_cuda_func_id(event.func_id)) {
         parse_cuda(rank, event);
+        print_GPU_out(event);
         return;
     }
     const size_t np = event.params.size();

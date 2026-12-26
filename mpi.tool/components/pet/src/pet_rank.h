@@ -122,6 +122,16 @@ class PET_Rank
     int verbose; // if true, add algo debug output
     std::map<Completion_Entry, Completion_Chain> completion_chains;
     std::map<PEAT_MPI_Request, PET_Event *> pers_store; // persistent request -> a copy of its MPI_*_init (owned), copied again by every start
+    struct Transport_Record_Cost { // of one end of a record: before its call or after it
+        PEAT_Clock in;     // as traced
+        PEAT_Clock cost;   // the tracer's time from there on
+        PEAT_Clock before; // the sum of those before it
+    };
+    PEAT_Clock transport_read_till = -1; // as traced
+    std::map<PEAT_Thread, std::deque<Transport_Record_Cost>> transport_costs; // in the order of their begin
+    void add_transport_cost(PEAT_Thread thread, PEAT_Clock in, PEAT_Clock cost);
+    PEAT_Clock without_transport_cost(PEAT_Thread thread, PEAT_Clock clk) const; // the time as traced -> without the tracer's time
+    void drop_transport_costs(PEAT_Thread thread, PEAT_Clock clk);               // nothing before clk is asked for any more
     std::deque<PET_Transport_Event> transport_events; // of the trace, in the order of their begin
     static PEAT_LNum total_transport_events;
     static PEAT_LNum total_transport_events_added;
@@ -242,6 +252,10 @@ class PET_Rank
     }
     void collect_garbage();
     PEAT_Clock copy_free = 0; // the processor copies rendezvous messages one by one (PEAT_Copied_By): busy until then
+#ifdef PET_QUEUE_HANDLING
+    std::vector<PET_ToR_Event *> held_copies; // started by MPI_Start(all): their copies wait for a call that polls
+#endif
+    std::map<std::pair<PEAT_MPI_Func_ID, PEAT_Num>, PEAT_Clock> shortest_wait; // by the function and its requests: the shortest time to the first cell
     friend PET_Core;
     PEAT_Bool add_request_to_chain(Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event, PEAT_Bool completed, PEAT_Bool kept)
     {

@@ -47,12 +47,14 @@ struct Collective_Event { // tsc_u_time is for debugging purposes only!
     Collective_Event() : request(0), permanent_request(0), comm(0), root(PEAT_INVALID_INDEX) {}
     Collective_Event(const Tractor_Event& s);
     std::string to_string() const { return peat_format("{},{}", tsc_time.func.in, tsc_time.func.out); }
-    // PEAT_Collective_Bytes send_bytes,recv_bytes;
     //  std::vector<PEAT_Addr> addrs;
     std::vector<PEAT_UID> addrs;
     PEAT_Time tsc_time, tsc_u_time;
     PEAT_MPI_Request request, permanent_request;
     PEAT_MPI_Comm comm;
+#ifdef PROCESS_WHOLE_EVENT
+    PEAT_Message_Size send_bytes = 0, recv_bytes = 0; // of this rank, as in the trace; the sum where it has one for each rank
+#endif
     PEAT_Rank root; // as the rank passed it: a rank of comm, MPI_ROOT or MPI_PROC_NULL of an intercommunicator
     Phase ph;
 };
@@ -64,7 +66,6 @@ struct Collective_Entry {
     PEAT_Rank size; // Number of ranks in collective
     int pc_level;
     std::map<PEAT_Rank, Collective_Event*> coll_events_list; // map<source_rank, destination_properties>
-    PEAT_Collective_Bytes send_bytes, recv_bytes;
 };
 #if 0
 typedef std::map<PEAT_Rank, PEAT_Rank> Collective_Ranks;
@@ -73,7 +74,6 @@ typedef std::set<PEAT_Rank> Collective_Ranks;
 #endif
 struct MAT_Collective : public Collective_Entry {
     Collective_Ranks expected_ranks;
-    Collective_Ranks init_ranks;
 };
 struct collective_key {
     PEAT_MPI_Comm comm;
@@ -100,7 +100,7 @@ struct collective_key {
 
 struct MAT_Collective_Record {
     PEAT_MPI_Func_ID func_id;
-    PEAT_Collective_Bytes send_bytes, recv_bytes;
+    PEAT_Collective_Bytes send_bytes, recv_bytes; // by the rank that sends or receives them; empty without PROCESS_WHOLE_EVENT
     // std::map<PEAT_Rank, std::string> comp_funcs;//map<source_rank, destination_properties>
     std::string comp_func;
     PEAT_Rank root, size;
@@ -109,6 +109,15 @@ struct MAT_Collective_Record {
     {
         func_id = TMPI_FUNC_ID_NONE;
     };
+    std::string bytes_string(PEAT_Rank rank) const // of this rank, for the statistics; a space without PROCESS_WHOLE_EVENT
+    {
+        std::string ret;
+        if (!send_bytes.empty())
+            ret += peat_format(" Send:{}", send_bytes.get(rank));
+        if (!recv_bytes.empty())
+            ret += peat_format(" Recv:{}", recv_bytes.get(rank));
+        return ret.empty() ? " " : ret;
+    }
     PEAT_Bool operator<(const MAT_Collective_Record &right) const
     {
         if (size < right.size)

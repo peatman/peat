@@ -75,7 +75,12 @@ Options list:
   The last field of line 80 tells whose CPU copies the data of rendezvous messages, one message after another: 0 nobody's (the network
   adapter moves them), 1 the receiver's (it copies as soon as it knows of the message: one latency, not three), 2 the sender's. -g writes 1 for memory and 0 for a network. Set it by hand for a network that is
   shared memory in fact: with libfabric shm it is 1, also for MPIR_CVAR_CH4_OFI_RNDV_PROTOCOL=write and direct of MPICH, and 2 for
-  read (the side fi_read addresses copies). These protocols work only from MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD on, by default never.
+  read (the side fi_read addresses copies).
+  These protocols work only from MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD on, by default never.
+  With 1 or 2 the processor also handles the short messages one after another, each for the time
+  of the epilog of MPI_Recv in the function split file (-f; without it they take no time). The receiver spends it on the RTS of a
+  rendezvous message too when that finds it busy (an idle one does it within the latency), and a copy of the receiver begins only when a
+  call of its rank polls, not in MPI_Start(all) (off: PET_QUEUE_HANDLING in src/pet_defines.h).
   On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty (pet tells it)
 --no-pe-split= (-p) [prolog,meat,epilog] the part that gets the whole time of a call without transport-API records
   (default epilog: CPU time; meat: transfer time)
@@ -84,14 +89,17 @@ Options list:
 --function-split-file= (-f) - name of function split file: prolog and epilog of the MPI calls, for traces without
   transport records; a call measured in the trace itself keeps its own split, a function the file does not have falls
   back to --no-pe-split. --transport-selection selects min, avg, median or max of it. -g writes it as 0.function_split_stat.trc.txt in the current
-  directory, from a trace with transport records, in clocks of the CPU. It is valid only for the CPU, memory, NIC, transport and MPI it was
+  directory, from a trace with transport records, in clocks of the CPU. The shm layer records only the cells found, so what a wait or
+  test spends before its first cell beyond the shortest such time of the rank is waiting, not prolog. It is valid only for the CPU, memory, NIC, transport and MPI it was
   measured on: check the 84: lines at its beginning (tractor records the CPU, the MPI
   and InfiniBand adapters, fill the rest) and tell them in its name, e.g.
   8260-2993-ddr4_2933-ib_200-verbs-mpich_5.0.1.split. cpu_freq is used, so keep it right.
   Lines 85:cpu_freq:function:parent:inner:outer (clocks of the CPU it was measured on) are the tracer's cost of a record that
   its stamps miss; * is any function, the most exact line applies, the parent of a call of the application is the call itself.
   inner is taken out of the window of every call, a half at each end; outer out of the enclosing call after each nested
-  record. They are measured apart, by comparing traced and untraced runs; a file may have nothing else (with 84:cpu_freq).
+  record. The functions of the transport layer (mpi_internal_shm_send_cell, process_vm_readv, ...) have to be named, * does not mean
+  them: the time of the tracer on their records, stamps and the sum of inner and outer, is taken out of the trace when it is read.
+  They are measured apart, by comparing traced and untraced runs; a file may have nothing else (with 84:cpu_freq).
   -g together with -f copies them to the new file
 --CPI-scale= (-a) user_scale[,mpi_scale] - speedup of the user code and of the CPU code of the MPI functions against the
   traced CPU at the same frequency (a single value: the user code only): the time is divided by it, so a value > 1 makes the code FASTER, < 1 slower (it is

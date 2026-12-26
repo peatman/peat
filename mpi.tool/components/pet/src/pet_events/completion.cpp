@@ -47,6 +47,12 @@ PEAT_Bool PET_Completion_Event::get_bounds()
             PEAT_Clock d = transport_event_it->ut_time.mpi.in - ut_time.mpi.in;
             if (d < 0)
                 d = 0;
+            if (transport_event_it->func_id == MPI_INTERNAL_SHM_RECV_CELL_ID) {
+                // only the cells found are recorded, not the polls before them: what is longer than the shortest time to a cell is waiting
+                PEAT_Clock &shortest = get_rank()->shortest_wait.emplace(std::make_pair(func_id, input_request_num), d).first->second;
+                shortest = __min__(shortest, d);
+                d = shortest;
+            }
             t_time.pe.in = t_time.func.in + d;
             e_time.pe.in = e_time.func.in + d;
         }
@@ -356,6 +362,16 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
     if (override_children()) {
         PEAT_Clock max_finish = 0;
         PEAT_Clock min_start = LLONG_MAX;
+#ifdef PET_QUEUE_HANDLING
+        const PEAT_Clock first_poll = e_time.mpi.in + event_parts.prolog;
+        const PEAT_Clock first_turn = get_core()->get_pe_type() == 0 ? first_poll : 0; // else the progress did not wait for this call
+        find_started([first_turn](PET_Event *evt) { // the short messages that have come before this call
+            if (evt->get_event_type() == PET_EVENT_TYPE_TOR)
+                static_cast<PET_ToR_Event *>(evt)->handle_arrived(first_turn);
+            return false;
+        });
+        release_held_copies(__max__(first_poll, event_start));
+#endif
         PET_Event *unfinished = find_started([&min_start, &max_finish](PET_Event *evt) { // all requests' transfers through
             PEAT_Clock start = evt->get_transfer_start();
             PEAT_Clock finish = evt->get_transfer_finish();

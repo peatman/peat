@@ -83,6 +83,34 @@ void PET_Rank::register_parallel_region(PET_Event *event)
         region_list.push_back(t_region);
     }
 }
+void PET_Rank::add_transport_cost(PEAT_Thread thread, PEAT_Clock in, PEAT_Clock cost)
+{
+    std::deque<Transport_Record_Cost> &costs = transport_costs[thread];
+    size_t i = costs.size();
+    while (i > 0 && costs[i - 1].in > in) // the end of a record is known before the records inside it
+        i--;
+    costs.insert(costs.begin() + i, {in, cost, 0});
+    for (; i < costs.size(); i++)
+        costs[i].before = i > 0 ? costs[i - 1].before + costs[i - 1].cost : 0;
+}
+PEAT_Clock PET_Rank::without_transport_cost(PEAT_Thread thread, PEAT_Clock clk) const
+{
+    const std::map<PEAT_Thread, std::deque<Transport_Record_Cost>>::const_iterator costs = transport_costs.find(thread);
+    if (costs == transport_costs.end())
+        return clk;
+    std::deque<Transport_Record_Cost>::const_iterator it = std::upper_bound(costs->second.begin(), costs->second.end(), clk,
+                                                                          [](PEAT_Clock c, const Transport_Record_Cost &r) { return c < r.in; });
+    if (it == costs->second.begin())
+        return it == costs->second.end() ? clk : clk - it->before;
+    --it;
+    return clk - it->before - __min__(clk - it->in, it->cost);
+}
+void PET_Rank::drop_transport_costs(PEAT_Thread thread, PEAT_Clock clk)
+{
+    std::deque<Transport_Record_Cost> &costs = transport_costs[thread];
+    while (costs.size() > 1 && costs[1].in < clk) // the last one before clk has the sum
+        costs.pop_front();
+}
 PEAT_Bool PET_Rank::insert_transport_event(PET_Transport_Event &event)
 {
     event.latest_out = event.ut_time.func.out;

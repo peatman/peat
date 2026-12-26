@@ -81,6 +81,12 @@ if(MAT_INDEXED_COLLECTIVES)
   add_compile_definitions(MAT_INDEXED_COLLECTIVES)
 endif()
 
+# ON: the statistics of the collectives (--full) also tell their bytes, a line for each function, communicator and bytes
+option(PROCESS_WHOLE_EVENT "Bytes of the collectives in the statistics" OFF)
+if(PROCESS_WHOLE_EVENT)
+  add_compile_definitions(PROCESS_WHOLE_EVENT)
+endif()
+
 find_package(ZLIB REQUIRED)
 
 set(MAT_COMMON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../common)

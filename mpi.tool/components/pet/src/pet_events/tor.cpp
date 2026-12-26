@@ -200,6 +200,29 @@ PEAT_Bool PET_ToR_Event::place_rts(PEAT_Clock clk_start)
     }
     return false;
 }
+#ifdef PET_QUEUE_HANDLING
+/* What the processor of this rank spends on an arrived message besides the copy of a rendezvous one: the epilog of MPI_Recv */
+PEAT_Clock PET_ToR_Event::handling_cost(PEAT_Transports t, PEAT_Message_Size bytes) const
+{
+    PEAT_Time_Parts parts;
+    if (get_core()->get_func_split()->get_func_split(t, PEAT_Func_ID_Pair(MPI_RECV_ID, MPI_RECV_ID), 2, bytes, parts))
+        return (PEAT_Clock)(parts.epilog * get_core()->get_mpi_cpu_ratio(rank));
+    return 0;
+}
+/* The turn of an arrived short message on the processor of this rank (see PET_QUEUE_HANDLING), clk: not before. The message counts as
+   received when its turn comes: the time to handle the last one is in the epilog of the waiting call */
+void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
+{
+    const PEAT_Transports t = rx_message.tr_env.t_id;
+    if (is_handled || rx_message.finish <= 0 || !check_real_rx() || is_rdv(PEAT_DIRECTION_RX) || get_core()->copied_by(t) == PEAT_COPIED_BY_ADAPTER ||
+        global_func_id.check_property(func_id, PEAT_PROP_MPI_INTERNAL))
+        return;
+    is_handled = true;
+    PEAT_Clock &copy_free = get_rank()->copy_free;
+    rx_message.finish = __max__(__max__(copy_free, clk), rx_message.finish);
+    copy_free = rx_message.finish + handling_cost(t, get_rx_bytes());
+}
+#endif
 /* The processor of this rank copies the data of rendezvous messages (PEAT_Copied_By), one message after another: the next one waits
    until the copy before it and its cost are over. Returns when the turn of this message comes */
 PEAT_Clock PET_ToR_Event::queue_copy(PEAT_Clock clk_start, const TE_Event &message)
@@ -228,6 +251,11 @@ PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
             message.owner = this;
             const PEAT_MPI_Func_ID send_func_id = translate_func_id(p_rts.tr_env.func_id);
             get_core()->assign_transport(message, send_func_id, send_func_id);
+#ifdef PET_QUEUE_HANDLING
+            // the latency of the RTS has its handling by an idle processor in it, a busy one gets to it only now
+            if (!global_func_id.check_property(func_id, PEAT_PROP_MPI_INTERNAL))
+                clk_start = __max__(clk_start, get_rank()->copy_free + handling_cost(cts_evt.tr_env.t_id, PEAT_CONTROL_SIZE));
+#endif
             clk_start = queue_copy(clk_start, message);
             cts_evt.tr_env.general_lat = 1; // nothing is asked for: the receiver copies as soon as it knows of the message (a tick: an event can't be due at once on another node)
         }
@@ -978,6 +1006,12 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         if (is_persistent_init()) {
             pet_throw_error(pet_core, this, event, "Persistent requests inits handled other way.\n");
         }
+#ifdef PET_QUEUE_HANDLING
+        if (pe_type == 0 && driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START && get_core()->copied_by(p_rts.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER && !rank_polls()) {
+            get_rank()->held_copies.push_back(this); // the call that polls sends this event again
+            break;
+        }
+#endif
         {
             PEAT_Clock start = event->start;
 #if 0
@@ -1232,9 +1266,13 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
         if (!te_event->last_part) // the receive is complete with the last part of a partitioned send
             break;
         rx_message = *te_event;
+#ifdef PET_QUEUE_HANDLING
+        if (driver_event ? driver_event->get_event_type() == PET_EVENT_TYPE_COMPLETION && driver_event->is_running() : estimation_started && !is_non_block())
+            handle_arrived(0);
+#endif
         get_core()->repeat_last_ee_entry(this);
         if (estimation_started) {
-            submit(te_event->finish + te_event->tr_env.post_delay, EET_MSG_RECV, this, this, te_event);
+            submit(rx_message.finish + te_event->tr_env.post_delay, EET_MSG_RECV, this, this, te_event);
         }
         break;
     case TE_Event_RTS:

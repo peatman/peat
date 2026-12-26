@@ -41,6 +41,21 @@ void Tractor_Event::write_trace_line(File_Storage_GZ *out) const
     out->printf(rank, "\n");
 }
 
+void Tractor_Event::write_params_line(File_Storage_GZ *out) const
+{
+    out->printf(rank, "%s:%zu:%zu:%zu", global_func_id.name_by_idx(func_id), params.size(), out_params.size(), extra_params.size());
+    for (size_t p = 0; p < params.size(); p++) {
+        out->printf(rank, ":%llx", params[p]);
+    }
+    for (size_t p = 0; p < out_params.size(); p++) {
+        out->printf(rank, ":%llx", out_params[p]);
+    }
+    for (size_t p = 0; p < extra_params.size(); p++) {
+        out->printf(rank, ":%llx", extra_params[p]);
+    }
+    out->printf(rank, "\n");
+}
+
 void Tractor_Event::get_extra_txrx(const String_Split &/*line*/, const Communicators * /*comm_store*/)
 {
 

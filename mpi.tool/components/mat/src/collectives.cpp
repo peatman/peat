@@ -50,6 +50,36 @@ MAT_Collectives_Record::~MAT_Collectives_Record()
 {
     delete coll_event;
 }
+#ifdef PROCESS_WHOLE_EVENT
+// one number, or one for each rank (the v and w collectives)
+static PEAT_Message_Size total_bytes(const std::vector<PEAT_Message_Size> &bytes)
+{
+    PEAT_Message_Size total = 0;
+    for (size_t i = 0; i < bytes.size(); i++) {
+        if (bytes[i] > 0)
+            total += bytes[i];
+    }
+    return total;
+}
+// the bytes of all the ranks: a single number if it is the same for all of them
+static PEAT_Collective_Bytes ranks_bytes(const std::map<PEAT_Rank, Collective_Event *> &events, PEAT_Message_Size Collective_Event::*bytes)
+{
+    PEAT_Collective_Bytes ret;
+    PEAT_Bool same = true;
+    for (std::map<PEAT_Rank, Collective_Event *>::const_iterator it = events.begin(); it != events.end(); ++it) {
+        same = same && it->second->*bytes == events.begin()->second->*bytes;
+    }
+    if (same) {
+        if (!events.empty() && events.begin()->second->*bytes > 0)
+            ret.set_scalar(events.begin()->second->*bytes);
+        return ret;
+    }
+    for (std::map<PEAT_Rank, Collective_Event *>::const_iterator it = events.begin(); it != events.end(); ++it) {
+        ret.set_vector(it->second->*bytes, it->first);
+    }
+    return ret;
+}
+#endif
 Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc_time(s.tsc_time), tsc_u_time(s.tsc_u_time), root(PEAT_INVALID_INDEX)
 {
     switch(s.func_class) {
@@ -61,6 +91,10 @@ Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc
         request = permanent_request = s.Collective.request;
         comm = s.Collective.comm;
         root = s.Collective.root;
+#ifdef PROCESS_WHOLE_EVENT
+        send_bytes = total_bytes(s.send_bytes);
+        recv_bytes = total_bytes(s.recv_bytes);
+#endif
         break;
     case PEAT_PROP_CLASS_COMM:
         request = permanent_request = s.Comms.request;
@@ -209,8 +243,10 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
         // col_file->put_records(record);
         MAT_Collective_Record r_col;
         r_col.func_id = record.func_id;
-        r_col.send_bytes = record.send_bytes;
-        r_col.recv_bytes = record.recv_bytes;
+#ifdef PROCESS_WHOLE_EVENT
+        r_col.send_bytes = ranks_bytes(record.coll_events_list, &Collective_Event::send_bytes);
+        r_col.recv_bytes = ranks_bytes(record.coll_events_list, &Collective_Event::recv_bytes);
+#endif
 
         r_col.comp_func = global_func_id.name_by_idx(record.func_id); // ???
         for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
@@ -380,35 +416,10 @@ void Collectives::process_collective(const PEAT_Rank rank, MAT_Collectives_Recor
 #endif // MAT_INDEXED_COLLECTIVES
     if(matched_collective_exists) {
         Collective_Ranks& expected_ranks = coll_get_value(matched_record, expected_ranks);
-#if defined PROCESS_WHOLE_EVENT
-        Collective_Ranks& init_ranks = matched_record->init_ranks;
-#endif
         std::map<PEAT_Rank, Collective_Event*>& properties_list = coll_get_value(matched_record, coll_events_list);
         assert(!expected_ranks.empty());
         if(expected_ranks.count(rank)) {
             expected_ranks.erase(rank);
-#if defined PROCESS_WHOLE_EVENT
-            if(event->func_class == PEAT_PROP_CLASS_COLLECTIVE) {
-                if(event->Collective.rw_fields0 > 0 && matched_record->send_bytes.empty()) {
-                    if(event->send_bytes.size() == 1) {
-                        matched_record->send_bytes.set_scalar(event.send_bytes.at(0));
-                    } else {
-                        for(Collective_Ranks::const_iterator it = init_ranks.begin(); it != init_ranks.end(); ++it) {
-                            matched_record->send_bytes.set_vector(event.send_bytes.at(it->second), it->first);
-                        }
-                    }
-                }
-                if(event.Collective.rw_fields1 > 0 && matched_record->send_bytes.empty()) {
-                    if(event.recv_bytes.size() == 1) {
-                        matched_record->recv_bytes.set_scalar(event.recv_bytes.at(0));
-                    } else {
-                        for(Collective_Ranks::const_iterator it = init_ranks.begin(); it != init_ranks.end(); ++it) {
-                            matched_record->recv_bytes.set_vector(event.recv_bytes.at(it->second), it->first);
-                        }
-                    }
-                }
-            }
-#endif
             properties_list[rank] = event->coll_event;
         } else {
             // matched_collective_exists = match_collective(coll_queues.at(collective_key), matched_record, rank); //check againg with exclusive right
@@ -427,35 +438,11 @@ void Collectives::process_collective(const PEAT_Rank rank, MAT_Collectives_Recor
         // add_new_collective://push collective into collective queue
         std::map<PEAT_Rank, Collective_Event *> properties_list;
         Collective_Ranks expected_ranks = comm_store->get_ranks_set_from_comm(event->coll_event->comm, rank);
-        Collective_Ranks init_ranks = expected_ranks;
         long ranks = static_cast<long>(expected_ranks.size());
         expected_ranks.erase(rank); // delete self from waiting ranks
         MAT_Collective collective_entry;
-#if defined PROCESS_WHOLE_EVENT
-        if(event.func_class == PEAT_PROP_CLASS_COLLECTIVE) {
-            if(event.Collective.rw_fields0 > 0) {
-                if(event.send_bytes.size() == 1) {
-                    collective_entry.send_bytes.set_scalar(event.send_bytes.at(0));
-                } else {
-                    for(Collective_Ranks::const_iterator it = init_ranks.begin(); it != init_ranks.end(); ++it) {
-                        collective_entry.send_bytes.set_vector(event.send_bytes.at(it->second), it->first);
-                    }
-                }
-            }
-            if(event.Collective.rw_fields1 > 0) {
-                if(event.recv_bytes.size() == 1) {
-                    collective_entry.recv_bytes.set_scalar(event.recv_bytes.at(0));
-                } else {
-                    for(Collective_Ranks::const_iterator it = init_ranks.begin(); it != init_ranks.end(); ++it) {
-                        collective_entry.recv_bytes.set_vector(event.recv_bytes.at(it->second), it->first);
-                    }
-                }
-            }
-        }
-#endif
         properties_list[rank] = event->coll_event;
         collective_entry.expected_ranks = expected_ranks;
-        collective_entry.init_ranks = init_ranks;
         collective_entry.coll_events_list = properties_list;
         collective_entry.comm = event->coll_event->comm;
         collective_entry.size = ranks;

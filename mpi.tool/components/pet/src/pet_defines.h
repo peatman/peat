@@ -34,11 +34,22 @@
    the inner one from both ends of the window of every call, the outer one from the code after a nested record; at most what
    is there. Off: only the stamps are removed. */
 #define PET_RECORD_COST
+/* The time the tracer spends on the transport records is taken out of the trace: the clock of a thread runs without it, for its calls and
+   for the transport records alike, so prologs, epilogs, the latency and the bandwidth of pet -g have none of it. Besides the stamps it is
+   the PEAT_RT_Record_Cost of the transport function, both parts of it. Off: it counts as work of the MPI call. */
+#define PET_TRANSPORT_RECORD_COST
 /* pet -g, transfer and CPU time of the blocking sends: the bandwidth and the CPU time come from a line through the shortest times
    of all eager sizes, and the CPU time stays the same for the larger ones. The two latencies the model itself adds to a rendezvous
    (RTS, then CTS or the news that the receiver has copied) are taken out of its time. Off: both come from the one size with the
    best bandwidth, the CPU time of the larger ones is a constant share of their time, the latencies stay in it. */
 #define PET_FIT_EAGER_SENDS
+/* A processor that copies the data of rendezvous messages (PEAT_Copied_By) handles the short ones too, everything one after another: an
+   arrived short message takes the time of the epilog of MPI_Recv (function split profile; none: no time) before the next message or
+   copy gets its turn. So does the RTS of a rendezvous message that finds the processor busy, before its copy: an idle one handles it
+   within the latency. Inside a collective this time is in the trace already, between the nested records. And the receiver copies only
+   when a call of the rank polls: MPI_Start(all) does not (--progress-engine 0). Off: neither takes time, a copy may start in
+   MPI_Start(all). */
+#define PET_QUEUE_HANDLING
 /* Sanity check, off by default (-DPET_CHECK_REFS): a transfer in a TE timeline is counted in the events it names
    as an estimation event is, and pet aborts where an event is destroyed that a transfer or an estimation event still
    names or whose transfer is not over. Without it nothing is counted for the transfers: check_completion() (a transfer

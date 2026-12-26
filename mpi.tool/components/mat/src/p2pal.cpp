@@ -22,6 +22,7 @@
 
 #include <assert.h>
 #include <iterator>
+#include <limits>
 
 MAT_P2P_Record::MAT_P2P_Record(const Tractor_Event& s): MAT_Record()
 {
@@ -188,7 +189,7 @@ void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
         pc_level = right.pc_level;
         PEAT_P2P_Record r_right;
         r_right.func_id = right.ph.func_id;
-        r_right.bytes = right.size;
+        r_right.bytes = left.size; // of the message: right.size is the one of the buffer until the request completes
         r_right.peer = right.peer_rank;
         r_right.rank = right.rank;
 
@@ -244,6 +245,8 @@ void P2PAL::print_Local(const Tractor_Event &event)
     if (event.func_class == PEAT_PROP_CLASS_OMPT) { // the union holds OMPT, not landbuf
         output_MPI->printf(event.rank, "%s:%d:%d:%lld:%lld:%lld\n", global_func_id.name_by_idx(event.func_id),
                            event.OMPT.kind, event.OMPT.endpoint, event.OMPT.task_data, event.OMPT.parallel_data, event.OMPT.addr_id);
+    } else if (peat_is_llama_func_id(event.func_id)) {
+        event.write_params_line(output_MPI);
     } else if (event.landbuf.buf_size >= 0 || event.landbuf.buf_count >= 0) {
         output_MPI->printf(event.rank, "%s:%lld:%lld\n", global_func_id.name_by_idx(event.func_id), (long long)event.landbuf.buf_count, (long long)event.landbuf.buf_size);
     } else {
@@ -515,8 +518,12 @@ void P2PAL::match_waiting_sends(const PEAT_Rank recv_rank, const MAT_P2P_Record 
     if (send_rank < 0 || send_rank >= static_cast<PEAT_Rank>(matching_queues[qt_send].size()))
         return;
     std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>> &sends = matching_queues[qt_send][send_rank];
-    for (std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>::iterator q = sends.begin(); q != sends.end(); ++q) {
-        if (q->first.tag != tag || q->first.peer != recv_rank || q->first.comm != comm || q->first.internal != internal)
+    // the queues of an envelope lie side by side (P2P_Event_Key::operator<), one for each message handle
+    const P2P_Event_Key first(tag, recv_rank, std::numeric_limits<PEAT_MPI_Message>::min(), comm, false);
+    for (std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>::iterator q = sends.lower_bound(first); q != sends.end(); ++q) {
+        if (q->first.tag != tag || q->first.peer != recv_rank || q->first.comm != comm)
+            break;
+        if (q->first.internal != internal)
             continue;
         std::list<MAT_P2P_Record *>::iterator recv_it;
         while (!q->second.empty() && match_peer(matching_queues[qt_recv], recv_it, *q->second.front()))

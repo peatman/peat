@@ -715,8 +715,6 @@ TE_Event *PAR_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                 }
             }
         }
-        if (evt->start > max_allowed_clock)
-            break;
     }
     if (ret_evt) {
         tuw_event = *ret_evt;
@@ -759,8 +757,6 @@ TE_Event *PAR_Timeline::update_read(PEAT_Clock clk, PEAT_Bool write)
                 }
             }
         }
-        if (evt->start > max_allowed_clock)
-            break;
     }
     if (ret_evt) {
         tur_event = *ret_evt;

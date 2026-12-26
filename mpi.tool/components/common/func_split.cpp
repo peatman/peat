@@ -182,6 +182,14 @@ PEAT_Ratio PEAT_Function_Splitter::get_ticks_ratio(PEAT_FREQ freq) const
     return (PEAT_Ratio)trace_timer_freq / (PEAT_Ratio)freq * ((PEAT_Ratio)get_cpu_freq(freq) / (PEAT_Ratio)trace_cpu_freq);
 }
 
+static PEAT_Bool is_transport_function(PEAT_MPI_Func_ID func_id)
+{
+    for (int c = PEAT_PROP_CLASS_PSM2; c <= PEAT_PROP_CLASS_OFI; c++)
+        if (global_func_id.check_property(func_id, static_cast<PEAT_Property>(c)))
+            return true;
+    return false;
+}
+
 PEAT_Bool PEAT_Function_Splitter::get_record_cost(const PEAT_Func_ID_Pair &func_id_pair, PEAT_Clock &inner, PEAT_Clock &outer) const
 {
     if (record_costs.empty())
@@ -189,9 +197,10 @@ PEAT_Bool PEAT_Function_Splitter::get_record_cost(const PEAT_Func_ID_Pair &func_
     std::map<PEAT_Func_ID_Pair, Record_Cost>::const_iterator it = record_costs.find(func_id_pair);
     if (it == record_costs.end())
         it = record_costs.find(PEAT_Func_ID_Pair(func_id_pair.id, TMPI_FUNC_ID_NONE));
-    if (it == record_costs.end())
+    const PEAT_Bool named_only = is_transport_function(func_id_pair.id); // * is any MPI function: the records of the transport are cheaper
+    if (it == record_costs.end() && !named_only)
         it = record_costs.find(PEAT_Func_ID_Pair(TMPI_FUNC_ID_NONE, func_id_pair.parent_id));
-    if (it == record_costs.end())
+    if (it == record_costs.end() && !named_only)
         it = record_costs.find(PEAT_Func_ID_Pair(TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE));
     if (it == record_costs.end())
         return false;

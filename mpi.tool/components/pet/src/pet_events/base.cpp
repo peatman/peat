@@ -1363,8 +1363,35 @@ PET_Event *PET_Event::get_prev_child_event()
     return kids.at(int_event_index);
 }
 
+#ifdef PET_QUEUE_HANDLING
+PEAT_Bool PET_Event::polls() const
+{
+    return get_event_type() != PET_EVENT_TYPE_START && !(driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) &&
+           !global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK);
+}
+PEAT_Bool PET_Event::rank_polls()
+{
+    for (const PET_Thread *thread : get_rank()->threads) {
+        const PET_Event *call = thread ? thread->event_being_estimated : NULL;
+        if (call && call != this && call->polls())
+            return true;
+    }
+    return false;
+}
+void PET_Event::release_held_copies(PEAT_Clock clk)
+{
+    std::vector<PET_ToR_Event *> held;
+    held.swap(get_rank()->held_copies);
+    for (PET_ToR_Event *evt : held)
+        submit(clk, EET_CTS, evt, this, NULL);
+}
+#endif
 PEAT_Num PET_Event::handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check)
 {
+#ifdef PET_QUEUE_HANDLING
+    if (!get_rank()->held_copies.empty() && polls())
+        release_held_copies(clk);
+#endif
     Estimation_Event *evt;
     PEAT_Num num_event_submitted = 0;
     PEAT_Bool can_handle_progress = !(driver_event ? driver_event->is_estimated() : is_estimated());

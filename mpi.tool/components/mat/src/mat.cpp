@@ -499,6 +499,9 @@ Mat::~Mat()
     delete user_region_store;
     delete gpu_func_store;
     delete request_func_store;
+    delete comm_func_store;
+    delete osc_func_store;
+    delete req_store;
     delete coll_func_store;
     delete p2p_func_store;
     delete comm_store;
@@ -738,35 +741,9 @@ void Mat::process()
                         PEAT_Rank o_rank = rIt->first;
                         MAT_Collective_Clock clock = rIt->second;
                         const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
+                        const std::string bytes = record.bytes_string(o_rank);
                         printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                               o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, " ");
-                        if (!record.send_bytes.empty()) {
-                            printf("Send:");
-                            if (record.send_bytes.is_vector) {
-                                for (std::map<PEAT_Rank, PEAT_Message_Size>::iterator mIt = record.send_bytes.bytes.begin(); mIt != record.send_bytes.bytes.end(); ++mIt) {
-                                    PEAT_Rank d_rank = mIt->first;
-                                    PEAT_Message_Size send = mIt->second;
-                                    printf("%d:%lld ",
-                                           d_rank, send);
-                                }
-                            } else {
-                                PEAT_Message_Size send = record.send_bytes.get(0);
-                                printf("%lld ", send);
-                            }
-                        }
-                        if (!record.recv_bytes.empty()) {
-                            printf("Recv:");
-                            if (record.recv_bytes.is_vector) {
-                                for (std::map<PEAT_Rank, PEAT_Message_Size>::iterator mIt = record.recv_bytes.bytes.begin(); mIt != record.recv_bytes.bytes.end(); ++mIt) {
-                                    PEAT_Rank d_rank = mIt->first;
-                                    PEAT_Message_Size recv = mIt->second;
-                                    printf("%d:%lld ", d_rank, recv);
-                                }
-                            } else {
-                                PEAT_Message_Size recv = record.recv_bytes.get(0);
-                                printf("%lld ", recv);
-                            }
-                        }
+                               o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, bytes.c_str());
                         printf("\n");
                     }
                 }
@@ -784,35 +761,9 @@ void Mat::process()
                 PEAT_Rank o_rank = rIt->first;
                 MAT_Collective_Clock clock = rIt->second;
                 const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
+                const std::string bytes = record.bytes_string(o_rank);
                 printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                       o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, " ");
-                if (!record.send_bytes.empty()) {
-                    printf("Send:");
-                    if (record.send_bytes.is_vector) {
-                        for (std::map<PEAT_Rank, PEAT_Message_Size>::iterator mIt = record.send_bytes.bytes.begin(); mIt != record.send_bytes.bytes.end(); ++mIt) {
-                            PEAT_Rank d_rank = mIt->first;
-                            PEAT_Message_Size send = mIt->second;
-                            printf("%d:%lld ",
-                                   d_rank, send);
-                        }
-                    } else {
-                        PEAT_Message_Size send = record.send_bytes.get(0);
-                        printf("%lld ", send);
-                    }
-                }
-                if (!record.recv_bytes.empty()) {
-                    printf("Recv:");
-                    if (record.recv_bytes.is_vector) {
-                        for (std::map<PEAT_Rank, PEAT_Message_Size>::iterator mIt = record.recv_bytes.bytes.begin(); mIt != record.recv_bytes.bytes.end(); ++mIt) {
-                            PEAT_Rank d_rank = mIt->first;
-                            PEAT_Message_Size recv = mIt->second;
-                            printf("%d:%lld ", d_rank, recv);
-                        }
-                    } else {
-                        PEAT_Message_Size recv = record.recv_bytes.get(0);
-                        printf("%lld ", recv);
-                    }
-                }
+                       o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, bytes.c_str());
                 // printf("\n");
             }
         }

@@ -374,6 +374,9 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     // event->assign_cache_pointers();
     // every record start is relative to the previous record at any level (the predictor follows every record)
     update_time_predictor(tsc_corrector[rank], event, NULL );
+#ifdef PET_TRANSPORT_RECORD_COST
+    take_out_transport_cost(event);
+#endif
     event->e_time.func.in = ptp->get_real_time(event->e_time.func.in, rank);
     event->e_time.mpi.in = ptp->get_real_time(event->e_time.mpi.in, rank);
     event->e_time.mpi.out = ptp->get_real_time(event->e_time.mpi.out, rank);
@@ -546,7 +549,9 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
             }
         }
 #endif
+#ifndef PET_TRANSPORT_RECORD_COST
         read_transport_events(event);
+#endif
         event->insert();
         // event->split_event();
         event->post_read_event();
@@ -699,9 +704,33 @@ PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
         extract(evt.total_clocks_bitween_calls, trace_line_f.at(7), 10);
         extract(evt.l_num_calls, trace_line_f.at(8), 10);
         update_time_predictor(transport_tsc_corrector[rank], &evt, NULL);
+#ifdef PET_TRANSPORT_RECORD_COST
+        PET_Rank &pet_rank = nodes.at(node).ranks.at(rank);
+        const PEAT_Clock in = evt.ut_time.func.in, out = evt.ut_time.func.out;
+        PEAT_Clock inner = 0, outer = 0;
+        get_record_cost(evt.func_id, evt.func_id, inner, outer);
+        const PEAT_Clock unstamped = evt.l_num_calls * (inner + outer);
+        const PEAT_Clock head = __min__(evt.ut_time.mpi.in - in + unstamped / 2, (out - in) / 2);
+        const PEAT_Clock tail = __min__(out - evt.ut_time.mpi.out + unstamped - unstamped / 2, out - in - head);
+        pet_rank.add_transport_cost(evt.thread, in, head);
+        pet_rank.add_transport_cost(evt.thread, out - tail, tail);
+        // the records around this one end earlier now
+        for (std::deque<PET_Transport_Event>::reverse_iterator it = pet_rank.transport_events.rbegin(); it != pet_rank.transport_events.rend() && it->traced_out > in; ++it)
+            if (it->thread == evt.thread) {
+                it->ut_time.func.out = it->ut_time.mpi.out = it->e_time.func.out = it->e_time.mpi.out = pet_rank.without_transport_cost(it->thread, it->traced_out);
+            }
+        evt.traced_out = out;
+        evt.e_time.func.in = evt.e_time.mpi.in = pet_rank.without_transport_cost(evt.thread, in);
+        evt.e_time.func.out = evt.e_time.mpi.out = pet_rank.without_transport_cost(evt.thread, out);
+        evt.ut_time = evt.e_time;
+        pet_rank.insert_transport_event(evt);
+        if (in >= event->ut_time.func.out) // both as traced
+            break;
+#else
         nodes.at(node).ranks.at(rank).insert_transport_event(evt);
         if (evt.ut_time.func.in >= event->ut_time.func.out)
             break;
+#endif
     };
     return true;
 }
@@ -790,6 +819,25 @@ PEAT_Bool PET_Core::update_time_predictor(PEAT_Clock &predictor, PET_Time_Event 
         event->e_time.pe.out += event->e_time.func.in;
     event->ut_time = event->e_time; // update unmodified time
     return true;
+}
+
+void PET_Core::take_out_transport_cost(PET_Event *event)
+{
+#ifdef PET_TRANSPORT_RECORD_COST
+    PET_Rank *r = get_pet_rank(event);
+    const PEAT_Thread thread = event->thread_id;
+    const PEAT_Clock begin = event->ut_time.func.in;
+    // a nested record ends within its container: the records down to there are read already
+    if (r->transport_read_till < event->ut_time.func.out) {
+        read_transport_events(event);
+        r->transport_read_till = event->ut_time.func.out;
+    }
+    r->drop_transport_costs(thread, begin); // the records of a rank come in the order of their begin
+    for (PEAT_Clock *clk : {&event->e_time.func.in, &event->e_time.mpi.in, &event->e_time.mpi.out, &event->e_time.func.out, &event->e_time.pe.in, &event->e_time.pe.out})
+        if (*clk > 0)
+            *clk = r->without_transport_cost(thread, *clk);
+    event->ut_time = event->e_time;
+#endif
 }
 
 void PET_Core::build_transport_events_list(PET_Event *event)
