@@ -46,9 +46,10 @@
 /* A processor that copies the data of rendezvous messages (PEAT_Copied_By) handles the short ones too, everything one after another: an
    arrived short message takes the time of the epilog of MPI_Recv (function split profile; none: no time) before the next message or
    copy gets its turn. So does the RTS of a rendezvous message that finds the processor busy, before its copy: an idle one handles it
-   within the latency. Inside a collective this time is in the trace already, between the nested records. And the receiver copies only
-   when a call of the rank polls: MPI_Start(all) does not (--progress-engine 0). Off: neither takes time, a copy may start in
-   MPI_Start(all). */
+   within the latency. The news that a copy is over takes the time of a short send from the receiver and, if the sender is busy, of the
+   same epilog from the sender. Inside a blocking collective all this is in the trace already, between the nested records. And a message
+   is copied or handled only when a call of the rank polls: MPI_Wait*, MPI_Test* and the blocking calls do, MPI_Start(all) and the
+   nonblocking calls do not (--progress-engine 0). Off: nothing of it takes time, a copy may start in any call. */
 #define PET_QUEUE_HANDLING
 /* Sanity check, off by default (-DPET_CHECK_REFS): a transfer in a TE timeline is counted in the events it names
    as an estimation event is, and pet aborts where an event is destroyed that a transfer or an estimation event still

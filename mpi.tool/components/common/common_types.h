@@ -938,13 +938,6 @@ struct PEAT_Event_Delivery {
 };
 #endif
 
-#define SEPARATOR(width)              \
-    printf("%2d", PEAT_RT_Remark);    \
-    for (int i = 0; i < width; ++i) { \
-        printf("%c", '-');            \
-    }                                 \
-    printf("\n")
-
 #define SEPARATORGZ(storage, rank, width)         \
     storage->printf(rank, "%d:", PEAT_RT_Remark); \
     for (int i = 0; i < width; ++i) {             \

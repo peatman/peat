@@ -212,9 +212,9 @@ void CTT::process()
                     if (globals.verbose) {
                         // print_elems_in_queue();
                     }
-                    fprintf(stderr, "%d%%. %lld of %lld events processed. ", cur_percent, events_processed, total_event_num);
+                    fprintf(stderr, "%3d%%. %lld of %lld events processed. ", cur_percent, events_processed, total_event_num);
                     fprintf(stderr, "Speed is %.2lf (%.2lf) events per second.", instant_bw, estimation_bw);
-                    fprintf(stderr, "Step Time %.2lf. Total Time %.2lf\n", cur_step - prev_step, cur_step - start_estimation);
+                    fprintf(stderr, " Step time %.2lf s, total %.2lf s\n", cur_step - prev_step, cur_step - start_estimation);
                     fflush(stderr);
                     prev_step = cur_step;
                     cur_percent++;
@@ -224,29 +224,29 @@ void CTT::process()
 #pragma omp critical
         {
             for (std::map<std::string, std::list<CTT_Event>>::iterator funcs_it = funcs_out[rank].begin(); funcs_it != funcs_out[rank].end(); ++funcs_it) {
-                printf("Function %s\n", funcs_it->first.c_str());
+                printf("\n%s\n", funcs_it->first.c_str());
                 // funcs_it->second.sort(&sort_comp);
                 funcs_it->second.sort();
                 if (funcs_it->second.size() > globals.max_list_size)
                     funcs_it->second.resize(globals.max_list_size);
                 for (std::list<CTT_Event>::iterator func_it = funcs_it->second.begin(); func_it != funcs_it->second.end(); ++func_it) {
                     double secs = static_cast<double>(func_it->duration) / static_cast<double>(ptp->get_trace_freq(func_it->rank));
-                    printf("\t Rank:%d Calls %lld Time %lld(clk) %lf(sec) ", func_it->rank, func_it->occurences, func_it->duration, secs);
+                    printf("  Rank %d: %lld calls, %lld clocks, %.6f s", func_it->rank, func_it->occurences, func_it->duration, secs);
                     switch (func_it->func_class) {
                     case PEAT_PROP_CLASS_P2P:
-                        printf("Message Size:%lld\n", func_it->p2p.size);
+                        printf(", message size %lld\n", func_it->p2p.size);
                         break;
                     case PEAT_PROP_CLASS_COLLECTIVE: {
                         std::map<PEAT_Rank, PEAT_Rank> comm = com_store->get_ranks_map_from_comm(func_it->coll.comm_id, func_it->rank);
-                        printf("\t\tComm: ID:%llx Ranks:%zu ", func_it->coll.comm_id, comm.size());
-                        printf("Message Sizes: %lld %lld\n\t\t", func_it->coll.aggr_send_size, func_it->coll.aggr_recv_size);
+                        printf(", communicator %llx of %zu ranks", func_it->coll.comm_id, comm.size());
+                        printf(", bytes sent %lld, received %lld\n    Ranks (in MPI_COMM_WORLD):", func_it->coll.aggr_send_size, func_it->coll.aggr_recv_size);
                         for (std::map<PEAT_Rank, PEAT_Rank>::const_iterator rank_it = comm.cbegin(); rank_it != comm.cend(); ++rank_it) {
-                            printf("%d:%d ", rank_it->second, rank_it->first);
+                            printf(" %d (%d)", rank_it->second, rank_it->first);
                         }
                         printf("\n");
                     } break;
                     case PEAT_PROP_CLASS_REQUEST:
-                        printf("Requests num:%zu\n", func_it->req.reqs.size());
+                        printf(", %zu requests\n", func_it->req.reqs.size());
                         break;
                     default:
                         printf("\n");
@@ -254,7 +254,7 @@ void CTT::process()
                     }
                     for (size_t i = 0; i < func_it->addrs.size(); i++) {
                         User_Address_Info *addr_info = user_region_store->get_addr_by_id(func_it->rank, func_it->addrs[i]);
-                        printf("\t\t %s %s %s:%d\n", addr_info->full_path.c_str(), addr_info->func.c_str(), addr_info->source.c_str(), addr_info->line);
+                        printf("    %s %s %s:%d\n", addr_info->full_path.c_str(), addr_info->func.c_str(), addr_info->source.c_str(), addr_info->line);
                     }
                 }
             }

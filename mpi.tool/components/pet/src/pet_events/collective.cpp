@@ -112,7 +112,6 @@ PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
         is_written = true;
     } else {
         pet_throw_error(pet_core, this, NULL, "Unknown collective.\n");
-        // assert(0);
     }
     if (request > 0 && get_completion() != NULL) { // a nonblocking or started collective: the call completing it on this rank
         gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,

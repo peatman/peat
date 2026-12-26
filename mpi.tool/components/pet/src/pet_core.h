@@ -298,9 +298,10 @@ class PET_Core
 
     PEAT_Bool find_ucr(const Event_Address_Info &c_addr, const Event_Address_Info &p_addr, PEAT_Ratio &r);
     PEAT_Ratio analyze(const std::string &output_msg_file);
-    PEAT_Ratio print_report(const Event_Set_Stat::t_stat_type type, const PEAT_Record_Type line_prefix);
+    PEAT_Ratio print_report(const Event_Set_Stat::t_stat_type type);
     void write_ompt_regions();
-    void print_parallel_region_report(const Event_Set_Stat::t_stat_type type, const PEAT_Record_Type line_prefix);
+    void print_channel_use(PEAT_Ratio run_time); // serial transports of the nodes; run_time in seconds
+    void print_parallel_region_report(const Event_Set_Stat::t_stat_type type);
     PEAT_FREQ get_trace_freq() const // of the ticks of the trace and of all timelines, estimated ones included
     {
         return freq;

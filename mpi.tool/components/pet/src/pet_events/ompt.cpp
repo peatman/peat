@@ -73,17 +73,10 @@ void PET_OMPT_Event::insert(PEAT_Bool skip_nested) // special version for childr
     if (func_id == OMPT_PARALLEL_END_ID) {
         // adjust event in case of timers errors
         PET_Event *last_event = get_last_event(); // get_prev_event(true);
-        if (last_event) {
-            if (last_event->thread_id == thread_id) {
-                if (last_event->e_time.func.out > e_time.func.in) {
-                    move_event(e_time.func.in - last_event->e_time.func.out - 1);
-                }
-            } else {
-                assert(0); // at least parallel begin has to be present
-            }
-        } else {
-            assert(0); // at least parallel begin has to be present
-        }
+        if (last_event == NULL || last_event->thread_id != thread_id)
+            pet_throw_error(pet_core, this, last_event, peat_format("Rank {}, record {}: the end of a parallel region without its begin.\n", rank, ids_str()).c_str());
+        if (last_event->e_time.func.out > e_time.func.in)
+            move_event(e_time.func.in - last_event->e_time.func.out - 1);
     }
     /*
     if (func_id == OMPT_PARALLEL_BEGIN_ID) {
@@ -137,17 +130,10 @@ void PET_OMPT_Event::insert()
     if (func_id == OMPT_PARALLEL_END_ID) {
         // adjust event in case of timers errors
         PET_Event *last_event = get_last_event(); // get_prev_event(true);
-        if (last_event) {
-            if (last_event->thread_id == thread_id) {
-                if (last_event->e_time.func.out > e_time.func.in) {
-                    move_event(e_time.func.in - last_event->e_time.func.out - 1);
-                }
-            } else {
-                assert(0); // at least parallel begin has to be present
-            }
-        } else {
-            assert(0); // at least parallel begin has to be present
-        }
+        if (last_event == NULL || last_event->thread_id != thread_id)
+            pet_throw_error(pet_core, this, last_event, peat_format("Rank {}, record {}: the end of a parallel region without its begin.\n", rank, ids_str()).c_str());
+        if (last_event->e_time.func.out > e_time.func.in)
+            move_event(e_time.func.in - last_event->e_time.func.out - 1);
     }
     /*
     if (func_id == OMPT_PARALLEL_BEGIN_ID) {
@@ -233,7 +219,6 @@ PEAT_Bool PET_OMPT_Event::estimate(Estimation_Event *event)
         break;
     default:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     }
     get_core()->delete_ee_entry(event);
@@ -259,7 +244,8 @@ PEAT_Bool PET_OMPT_Event::can_be_destroyed()
     PEAT_Bool answer = true;
     if (func_id == OMPT_PARALLEL_BEGIN_ID) {
         PET_OMPT_Event *pair = get_pair_event();
-        assert(pair);
+        if (pair == NULL)
+            pet_throw_error(pet_core, this, NULL, peat_format("Rank {}, record {}: the parallel region has no end.\n", rank, ids_str()).c_str());
         answer = pair->is_all_estimated;
     }
     return answer && PET_Event::can_be_destroyed();

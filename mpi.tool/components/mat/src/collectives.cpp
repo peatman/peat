@@ -800,13 +800,12 @@ void Collectives::report_unbound(PEAT_Rank my_rank)
 }
 void Collectives::print_sizes() const
 {
-    printf("Collective Queues");
     size_t num = 0;
     PEAT_Num keys = 0;
     for (std::map<collective_key, collective_list_struct>::const_iterator it = coll_queues.begin(); it != coll_queues.end(); ++it, keys++) {
         num += it->second.collectives.size();
     }
-    printf(":k%zd %zd\n", keys, num);
+    printf("  Collective queue: %zu collectives under %lld keys\n", num, static_cast<long long>(keys));
 }
 
 #ifdef PEAT_MPI

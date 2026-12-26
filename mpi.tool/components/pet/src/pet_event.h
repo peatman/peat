@@ -506,7 +506,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool polls() const; // this call drives the progress of its rank
     PEAT_Bool rank_polls();  // a call that does is being estimated on this rank
     PEAT_Bool is_running() const { return estimation_started && !is_estimated(); }
-    void release_held_copies(PEAT_Clock clk);
+    void release_held_arrivals(PEAT_Clock clk);
 #endif
     PEAT_Num ping_progress(Estimation_Event *evt);
     PEAT_Bool put_transport_event_stat();
@@ -952,6 +952,7 @@ struct PET_ToR_Event : public PET_Local_Event {
 #ifdef PET_QUEUE_HANDLING
     PEAT_Bool is_handled = false; // the short message received: it had its turn on the processor
     void handle_arrived(PEAT_Clock clk);
+    PEAT_Bool costs_handling() const;
     PEAT_Clock handling_cost(PEAT_Transports t, PEAT_Message_Size bytes) const;
 #endif
     PEAT_MPI_Func_ID translate_parent_func_id() const;
@@ -1360,7 +1361,7 @@ struct PET_Start_Event : public PET_Local_Event {
             evt = driven_by_request(req, false);
         if (evt)
             return evt;
-        assert(0);
+        pet_throw_error(pet_core, this, NULL, peat_format("Rank {}, record {}: request {:x} has no operation in the trace.\n", rank, ids_str(), req).c_str());
         return this;
     }
 

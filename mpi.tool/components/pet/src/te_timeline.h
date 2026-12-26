@@ -116,6 +116,10 @@ class SEQ_Timeline : public TE_Timeline
     std::list<TE_Event>::iterator active_events_it;
 
   public:
+    // use of the sending side, for the report
+    PEAT_Num messages = 0, bytes = 0;  // data only, a part of a partitioned message counts as one
+    PEAT_Float busy = 0, shared = 0;   // time with a transfer (RTS, CTS and ACK too), with more than one there or waiting
+    PEAT_Num max_transfers = 0;        // at once
     SEQ_Timeline(PEAT_Num max_c = MAX_NIC_CHAINS, PEAT_LNum l = PEAT_NIC_UNIT_LENGTH, PEAT_LNum p = PEAT_NIC_PACKET_LENGTH) : TE_Timeline(max_c, l, p)
     {
         active_events_it = active_events.begin();

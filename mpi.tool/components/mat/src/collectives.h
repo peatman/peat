@@ -154,32 +154,8 @@ struct MAT_Collective_Record {
     }
 };
 
-struct MAT_Collective_Clock {
-    PEAT_Clock total_c, imb_c, min_c, max_c;
-    PEAT_LNum occ;
-    MAT_Collective_Clock() : total_c(0), imb_c(0), min_c(0), max_c(0), occ(0) {};
-
-    MAT_Collective_Clock(const MAT_Collective_Clock &right)
-    {
-        total_c = right.total_c;
-        imb_c = right.imb_c;
-        min_c = right.min_c;
-        max_c = right.max_c;
-        occ = right.occ;
-    };
-
-    MAT_Collective_Clock &operator=(const MAT_Collective_Clock &right)
-    {
-        total_c = right.total_c;
-        imb_c = right.imb_c;
-        min_c = right.min_c;
-        max_c = right.max_c;
-        occ = right.occ;
-        return *this;
-    };
-};
 struct MAT_Collective_Clocks {
-    std::map<PEAT_Rank, MAT_Collective_Clock> clocks;
+    std::map<PEAT_Rank, PEAT_Single_Event_Clock> clocks;
 };
 /* Collective storage itself */
 class Requests;

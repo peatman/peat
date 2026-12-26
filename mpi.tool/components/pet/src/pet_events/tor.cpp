@@ -201,6 +201,16 @@ PEAT_Bool PET_ToR_Event::place_rts(PEAT_Clock clk_start)
     return false;
 }
 #ifdef PET_QUEUE_HANDLING
+/* Does the handling of this message take time of its own: inside a blocking collective it is in the trace already, between the nested records */
+PEAT_Bool PET_ToR_Event::costs_handling() const
+{
+    if (!global_func_id.check_property(func_id, PEAT_PROP_MPI_INTERNAL))
+        return true;
+    for (const PET_Event *c = container_event; c != NULL; c = c->get_container_event())
+        if (c->get_event_type() == PET_EVENT_TYPE_COLLECTIVE && !global_func_id.check_property(c->func_id, PEAT_PROP_NON_BLOCK) && c->init_ids.empty())
+            return false;
+    return true;
+}
 /* What the processor of this rank spends on an arrived message besides the copy of a rendezvous one: the epilog of MPI_Recv */
 PEAT_Clock PET_ToR_Event::handling_cost(PEAT_Transports t, PEAT_Message_Size bytes) const
 {
@@ -215,7 +225,7 @@ void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
 {
     const PEAT_Transports t = rx_message.tr_env.t_id;
     if (is_handled || rx_message.finish <= 0 || !check_real_rx() || is_rdv(PEAT_DIRECTION_RX) || get_core()->copied_by(t) == PEAT_COPIED_BY_ADAPTER ||
-        global_func_id.check_property(func_id, PEAT_PROP_MPI_INTERNAL))
+        !costs_handling())
         return;
     is_handled = true;
     PEAT_Clock &copy_free = get_rank()->copy_free;
@@ -253,10 +263,14 @@ PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
             get_core()->assign_transport(message, send_func_id, send_func_id);
 #ifdef PET_QUEUE_HANDLING
             // the latency of the RTS has its handling by an idle processor in it, a busy one gets to it only now
-            if (!global_func_id.check_property(func_id, PEAT_PROP_MPI_INTERNAL))
+            if (costs_handling())
                 clk_start = __max__(clk_start, get_rank()->copy_free + handling_cost(cts_evt.tr_env.t_id, PEAT_CONTROL_SIZE));
 #endif
             clk_start = queue_copy(clk_start, message);
+#ifdef PET_QUEUE_HANDLING
+            if (costs_handling())
+                get_rank()->copy_free += cts_evt.tr_env.get_cpu_times(); // the sender is told that the copy is over
+#endif
             cts_evt.tr_env.general_lat = 1; // nothing is asked for: the receiver copies as soon as it knows of the message (a tick: an event can't be due at once on another node)
         }
         cts_evt.start = clk_start + cts_evt.tr_env.pre_delay;
@@ -1007,8 +1021,9 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Persistent requests inits handled other way.\n");
         }
 #ifdef PET_QUEUE_HANDLING
-        if (pe_type == 0 && driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START && get_core()->copied_by(p_rts.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER && !rank_polls()) {
-            get_rank()->held_copies.push_back(this); // the call that polls sends this event again
+        if (pe_type == 0 && ((driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) || (is_non_block() && costs_handling())) &&
+            get_core()->copied_by(p_rts.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER && !rank_polls()) {
+            get_rank()->held_arrivals.push_back(this); // the call that polls sends this event again
             break;
         }
 #endif
@@ -1143,7 +1158,6 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         break;
     default:
         pet_throw_error(pet_core, this, event, "Wrong Code.\n");
-        // assert(0);
         break;
     }
     PET_Event *current_event = get_current_event();
@@ -1234,7 +1248,6 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event* te_event)
 		break;
 		default:
 			pet_throw_error(pet_core, this, te_event, "Wrong code.\n");
-			//assert(0);
 			break;
 	}
 	return false;
@@ -1250,8 +1263,19 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
             tx_message = *te_event;
         peer = (PET_ToR_Event *)get_peer_for_send();
         get_core()->repeat_last_ee_entry(this);
-        if (te_event->last_part && is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(te_event->tr_env.t_id) == PEAT_COPIED_BY_RECEIVER)
+        if (te_event->last_part && is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(te_event->tr_env.t_id) == PEAT_COPIED_BY_RECEIVER) {
             tx_message.finish += rts.tr_env.general_lat; // the receiver has copied the data, the sender has yet to hear of it
+            tx_message.ideal_finish += rts.tr_env.general_lat; // on a free channel too: no overlap
+#ifdef PET_QUEUE_HANDLING
+            PEAT_Clock &copy_free = get_rank()->copy_free;
+            if (copy_free > tx_message.finish && costs_handling()) { // a busy processor gets to the news only when its turn comes
+                const PEAT_Clock delay = copy_free + handling_cost(te_event->tr_env.t_id, PEAT_CONTROL_SIZE) - tx_message.finish;
+                tx_message.finish += delay;
+                tx_message.ideal_finish += delay;
+                copy_free = tx_message.finish;
+            }
+#endif
+        }
         submit(te_event->last_part ? tx_message.finish : te_event->finish, EET_NOTIFY, this, this, te_event);
         if (pe_type == 2) {
             if (peer->estimation_started) {
@@ -1269,6 +1293,12 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
 #ifdef PET_QUEUE_HANDLING
         if (driver_event ? driver_event->get_event_type() == PET_EVENT_TYPE_COMPLETION && driver_event->is_running() : estimation_started && !is_non_block())
             handle_arrived(0);
+        else if (!is_handled && container_event && costs_handling()) { // a nonblocking or persistent collective
+            if (rank_polls())
+                handle_arrived(0);
+            else
+                get_rank()->held_arrivals.push_back(this);
+        }
 #endif
         get_core()->repeat_last_ee_entry(this);
         if (estimation_started) {
@@ -1330,7 +1360,6 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
     } break;
     default:
         pet_throw_error(pet_core, this, te_event, "Wrong code.\n");
-        // assert(0);
         break;
     }
     return false;
@@ -1371,6 +1400,10 @@ PET_ToR_Event::~PET_ToR_Event()
         starter_event->notify_before_destroy(this);
     for (size_t i = 0; i < waiting_probes.size(); i++)
         waiting_probes[i]->recv_destroyed();
+#ifdef PET_QUEUE_HANDLING
+    if (get_rank()) // the record of a persistent init has none
+        std::erase(get_rank()->held_arrivals, this);
+#endif
 }
 
 void PET_Probe_Event::detach()

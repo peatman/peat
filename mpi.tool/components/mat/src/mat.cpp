@@ -525,6 +525,121 @@ PEAT_Rank Mat::get_soonest_event(Mat_Worker &w, PEAT_Clock &tsc)
     w.timeline.erase(it_rank);
     return rank;
 }
+static void print_progress([[maybe_unused]] PEAT_Rank process, PEAT_Num percent, PEAT_Ratio instant_bw, PEAT_Ratio average_bw, PEAT_Ratio step, PEAT_Ratio total)
+{
+#ifdef PEAT_MPI
+    printf("Process %d. ", process);
+#endif
+    printf("%3d%%. Speed is %.2f (%.2f) events per second. Step time %.2f s, total %.2f s\n", static_cast<int>(percent), instant_bw, average_bw, step, total);
+}
+static void print_rule(size_t width)
+{
+    printf("%s\n", std::string(width, '-').c_str());
+}
+static void print_table_title(const char *title, int region)
+{
+    if (region == 0)
+        printf("\n%s, out of the MPI_Pcontrol regions\n", title);
+    else
+        printf("\n%s, MPI_Pcontrol region %d\n", title, region);
+}
+static void print_clock_titles()
+{
+    printf("  %10s  %12s %12s %14s  %12s %7s\n", "Calls", "Min", "Max", "Total", "Imbalance", "%");
+}
+static void print_clock(const PEAT_Single_Event_Clock &clock)
+{
+    printf("  %10lld  %12lld %12lld %14lld  %12lld %7.2f", clock.occ, clock.min_c, clock.max_c, clock.total_c, clock.imb_c,
+           clock.total_c > 0 ? clock.imb_c * 100.0 / clock.total_c : 0.0);
+}
+static void print_p2p_statistics(int region, const std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock> &records)
+{
+    if (records.empty())
+        return;
+    const size_t width = 138;
+    print_table_title("Point-to-point", region);
+    print_rule(width);
+    printf("%-30s %12s %7s %7s", "Function", "Bytes", "Rank", "Peer");
+    print_clock_titles();
+    print_rule(width);
+    for (const auto &[record, clock] : records) {
+        printf("%-30s %12lld %7d %7d", global_func_id.name_by_idx(record.func_id), record.bytes, record.rank, record.peer);
+        print_clock(clock);
+        printf("\n");
+    }
+    print_rule(width);
+}
+static void print_collective_statistics(int region, const std::map<MAT_Collective_Record, MAT_Collective_Clocks> &records)
+{
+    if (records.empty())
+        return;
+    const size_t width = 120;
+    print_table_title("Collectives", region);
+    print_rule(width);
+    printf("%-36s %7s", "Function", "Rank");
+    print_clock_titles();
+    print_rule(width);
+    for (const auto &[record, by_rank] : records) {
+        printf("%s, communicator %llx of %d ranks", global_func_id.name_by_idx(record.func_id), record.comm, record.size);
+        if (record.root >= 0)
+            printf(", root %d", record.root);
+        printf("\n");
+        for (const auto &[rank, clock] : by_rank.clocks) {
+            printf("  %-34s %7d", record.comp_func.c_str(), rank);
+            print_clock(clock);
+            printf(" %s\n", record.bytes_string(rank).c_str());
+        }
+    }
+    print_rule(width);
+}
+static void print_class_statistics(int region, const std::map<PEAT_Property, Mat_Time> &times)
+{
+    if (times.empty())
+        return;
+    const size_t width = 60;
+    print_table_title("Calls by class", region);
+    print_rule(width);
+    printf("%-30s %12s %16s\n", "Class", "Calls", "Total");
+    print_rule(width);
+    for (const auto &[property, time] : times)
+        printf("%-30s %12lld %16lld\n", print_record_properties(property), time.occurences, time.durations);
+    print_rule(width);
+}
+static void print_gpu_transfers(int region, const std::map<PEAT_GPUT_Record, PEAT_Single_Event_Clock> &records)
+{
+    if (records.empty())
+        return;
+    const size_t width = 172;
+    print_table_title("GPU transfers", region);
+    print_rule(width);
+    printf("%-34s %-34s %18s %7s", "Function", "GPU function", "Bytes", "Rank");
+    print_clock_titles();
+    print_rule(width);
+    for (const auto &[record, clock] : records) {
+        printf("%-34s %-34s %18lld %7d", global_func_id.name_by_idx(record.func_id[0]), global_func_id.name_by_idx(record.func_id[1]), record.bytes, record.rank);
+        print_clock(clock);
+        printf("\n");
+    }
+    print_rule(width);
+}
+static void print_gpu_executions(int region, const std::map<PEAT_GPUE_Record, PEAT_Single_Event_Clock> &records)
+{
+    if (records.empty())
+        return;
+    const size_t width = 172;
+    print_table_title("GPU executions", region);
+    print_rule(width);
+    printf("%-34s %-34s %18s %7s", "Function", "GPU function", "Handle", "Rank");
+    print_clock_titles();
+    print_rule(width);
+    for (const auto &[record, clock] : records) {
+        printf("%-34s %-34s %18llx %7d", global_func_id.name_by_idx(record.func_id[0]), global_func_id.name_by_idx(record.func_id[1]), record.handle, record.rank);
+        print_clock(clock);
+        printf("\n");
+    }
+    print_rule(width);
+}
+
 #ifdef PEAT_OMP
 #define MAT_OMP_FLUSH_SIZE (256 * 1024) // compress a rank's pending output once it holds this much text
 /* The threads' walks over their ranks (rank % threads). Every output file is written deferred meanwhile: the text goes
@@ -580,7 +695,7 @@ void Mat::process_omp_ranks()
                     PEAT_Ratio estimation_bw = static_cast<PEAT_Ratio>(done) / (cur_step - start_estimation);
                     PEAT_Ratio instant_bw = static_cast<PEAT_Ratio>(done - prev_event_num) / (cur_step - prev_step);
                     prev_event_num = done;
-                    printf("%d:%d%% Speed is %.2lf (%.2lf) events per second. Step Time %.2lf. Total Time %.2lf\n", globals.comm_rank, cur_percent, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
+                    print_progress(globals.comm_rank, cur_percent, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
                     if (globals.verbose) {
                         MAT_STORE_GUARD(); // the P2P store locks its ranks itself
                         p2p_func_store->print_sizes();
@@ -652,7 +767,7 @@ void Mat::process()
                 PEAT_Ratio estimation_bw = (static_cast<PEAT_Ratio>(events_processed)) / (cur_step - start_estimation);
                 PEAT_Ratio instant_bw = (static_cast<PEAT_Ratio>(events_processed - prev_event_num)) / (cur_step - prev_step);
                 prev_event_num = events_processed;
-                printf("%d:%d%% Speed is %.2lf (%.2lf) events per second. Step Time %.2lf. Total Time %.2lf\n", globals.comm_rank, cur_percent, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
+                print_progress(globals.comm_rank, cur_percent, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
                 if (globals.verbose) {
                     // print_elems_in_queue();
                     p2p_func_store->print_sizes();
@@ -672,7 +787,7 @@ void Mat::process()
         PEAT_Ratio cur_step = Wtime();
         PEAT_Ratio estimation_bw = ((PEAT_Ratio)(events_processed)) / (cur_step - start_estimation);
         PEAT_Ratio instant_bw = ((PEAT_Ratio)(events_processed - prev_event_num)) / (cur_step - prev_step);
-        printf("%d:%d%% Speed is %.2lf (%.2lf) events per second. Step Time %.2lf. Total Time %.2lf\n", globals.comm_rank, 100, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
+        print_progress(globals.comm_rank, 100, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
         if (globals.verbose) {
             p2p_func_store->print_sizes();
             coll_func_store->print_sizes();
@@ -694,160 +809,26 @@ void Mat::process()
         MPI_Recv(&perm, 1, MPI_INT, globals.comm_rank - 1, PROFILE_WRITE_PERMISSION, globals.comm_compute, &status);
 #endif
     gpu_func_store->flush_pending();
-    printf("Statistic block begins on rank:%d\n", globals.comm_rank);
-    if (!pc_levels.empty()) {
-        for (std::map<int, int>::iterator tm_it = pc_levels.begin(); tm_it != pc_levels.end(); ++tm_it) {
-            if (!p2p_func_store->printed_p2p[tm_it->first].empty()) {
-                printf("%20s: %7d\n", "PC Region", tm_it->first);
-                printf("%17s %10s %10s<=>%10s %14s %14s %14s %20s %14s\n", "func_id", "Bytes", "Rank", "Peer", "Min", "Max", "Total", "Imbalance", "Calls");
-                for (std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>::iterator rIt = p2p_func_store->printed_p2p[tm_it->first].begin(); rIt != p2p_func_store->printed_p2p[tm_it->first].end(); ++rIt) {
-                    PEAT_P2P_Record record = rIt->first;
-                    PEAT_Single_Event_Clock clock = rIt->second;
-                    const std::string imbalance = peat_format("{} ({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
-                    printf("%15s %10lld %10d<=>%10d %14lld %14lld %14lld %20s %14lld\n",
-                           global_func_id.name_by_idx(record.func_id),
-                           record.bytes,
-                           record.rank, record.peer,
-                           clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ);
-                }
-            }
-        }
-    }
-    if (!p2p_func_store->printed_p2p[0].empty()) {
-        printf("%20s:\n", "Out of any PC region");
-        printf("%17s %10s %10s<=>%10s %14s %14s %14s %20s %14s\n", "func_id", "Bytes", "Rank", "Peer", "Min", "Max", "Total", "Imbalance", "Calls");
-        for (std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>::iterator rIt = p2p_func_store->printed_p2p[0].begin(); rIt != p2p_func_store->printed_p2p[0].end(); ++rIt) {
-            PEAT_P2P_Record record = rIt->first;
-            PEAT_Single_Event_Clock clock = rIt->second;
-            const std::string imbalance = peat_format("{} ({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
-            printf("%15s %10lld %10d<=>%10d %14lld %14lld %14lld %20s %14lld\n",
-                   global_func_id.name_by_idx(record.func_id),
-                   record.bytes,
-                   record.rank, record.peer,
-                   clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ);
-        }
-    }
-
-    if (!pc_levels.empty()) {
-        for (std::map<int, int>::iterator tm_it = pc_levels.begin(); tm_it != pc_levels.end(); ++tm_it) {
-            if (!coll_func_store->printed_collective[tm_it->first].empty()) {
-                printf("%20s: %7d\n", "PC Region", tm_it->first);
-                printf("%15s %10s %10s %10s %10s %14s %14s %14s %20s %14s %10s\n", "Function", "Comm", "Root", "Size", "Rank", "Min", "Max", "Total", "Imbalance", "Calls", "Parameters");
-                for (std::map<MAT_Collective_Record, MAT_Collective_Clocks>::iterator cIt = coll_func_store->printed_collective[tm_it->first].begin(); cIt != coll_func_store->printed_collective[tm_it->first].end(); ++cIt) {
-                    MAT_Collective_Record record = cIt->first;
-                    MAT_Collective_Clocks clocks = cIt->second;
-                    printf("%15s %10llx %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
-                    for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
-                        PEAT_Rank o_rank = rIt->first;
-                        MAT_Collective_Clock clock = rIt->second;
-                        const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
-                        const std::string bytes = record.bytes_string(o_rank);
-                        printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                               o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, bytes.c_str());
-                        printf("\n");
-                    }
-                }
-            }
-        }
-    }
-    if (!coll_func_store->printed_collective[0].empty()) {
-        printf("%20s:\n", "Out of any PC region");
-        printf("%15s %10s %10s %10s %10s %14s %14s %14s %20s %14s %10s\n", "Function", "Comm", "Root", "Size", "Rank", "Min", "Max", "Total", "Imbalance", "Calls", "Parameters");
-        for (std::map<MAT_Collective_Record, MAT_Collective_Clocks>::iterator cIt = coll_func_store->printed_collective[0].begin(); cIt != coll_func_store->printed_collective[0].end(); ++cIt) {
-            MAT_Collective_Record record = cIt->first;
-            MAT_Collective_Clocks clocks = cIt->second;
-            printf("%15s %10llx %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
-            for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
-                PEAT_Rank o_rank = rIt->first;
-                MAT_Collective_Clock clock = rIt->second;
-                const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, static_cast<double>(clock.imb_c) * 100.0 / static_cast<double>(clock.total_c));
-                const std::string bytes = record.bytes_string(o_rank);
-                printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                       o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, bytes.c_str());
-                // printf("\n");
-            }
-        }
-    }
-
-    if (!pc_levels.empty()) {
-        for (std::map<int, int>::iterator tm_it = pc_levels.begin(); tm_it != pc_levels.end(); ++tm_it) {
-            printf("%20s: %7d\n", "PC Region", tm_it->first);
-            std::map<PEAT_Property, Mat_Time> t_times = timings[tm_it->first];
-            for (std::map<PEAT_Property, Mat_Time>::iterator t_it = t_times.begin(); t_it != t_times.end(); ++t_it) {
-                printf("%20s: %10lld - %12lld\n", print_record_properties(t_it->first), t_it->second.occurences, t_it->second.durations);
-            }
-        }
-    }
-    printf("%20s:\n", "Out of any PC region");
-    std::map<PEAT_Property, Mat_Time> t_times = timings[0];
-    for (std::map<PEAT_Property, Mat_Time>::iterator t_it = t_times.begin(); t_it != t_times.end(); ++t_it) {
-        printf("%20s: %10lld - %12lld\n", print_record_properties(t_it->first), t_it->second.occurences, t_it->second.durations);
-    }
-
-    printf("%20s:\n", "Transfers");
-    if (!pc_levels.empty()) {
-        for (std::map<int, int>::iterator tm_it = pc_levels.begin(); tm_it != pc_levels.end(); ++tm_it) {
-            if (!gpu_func_store->printed_gpu_transfers[tm_it->first].empty()) {
-                printf("%20s: %7d\n", "PC Region", tm_it->first);
-                printf("%65s %10s %10s %14s %14s %14s %14s %14s\n", "func_ids", "Bytes", "Rank", "Min", "Max", "Total", "Imbalance", "Calls");
-                for (std::map<PEAT_GPUT_Record, PEAT_Single_Event_Clock>::iterator rIt = gpu_func_store->printed_gpu_transfers[tm_it->first].begin(); rIt != gpu_func_store->printed_gpu_transfers[tm_it->first].end(); ++rIt) {
-                    PEAT_GPUT_Record record = rIt->first;
-                    PEAT_Single_Event_Clock clock = rIt->second;
-                    printf("%32s %32s %10lld %10d %14lld %14lld %14lld %14lld %14lld\n",
-                           global_func_id.name_by_idx(record.func_id[0]),
-                           global_func_id.name_by_idx(record.func_id[1]),
-                           record.bytes,
-                           record.rank, clock.min_c, clock.max_c, clock.total_c, clock.imb_c, clock.occ);
-                }
-            }
-        }
-    }
-    if (!gpu_func_store->printed_gpu_transfers[0].empty()) {
-        printf("%20s:\n", "Out of any PC region");
-        printf("%65s %10s %10s %14s %14s %14s %14s %14s\n", "func_ids", "Bytes", "Rank", "Min", "Max", "Total", "Imbalance", "Calls");
-        for (std::map<PEAT_GPUT_Record, PEAT_Single_Event_Clock>::iterator rIt = gpu_func_store->printed_gpu_transfers[0].begin(); rIt != gpu_func_store->printed_gpu_transfers[0].end(); ++rIt) {
-            PEAT_GPUT_Record record = rIt->first;
-            PEAT_Single_Event_Clock clock = rIt->second;
-            printf("%32s %32s %10lld %10d %14lld %14lld %14lld %14lld %14lld\n",
-                   global_func_id.name_by_idx(record.func_id[0]),
-                   global_func_id.name_by_idx(record.func_id[1]),
-                   record.bytes,
-                   record.rank, clock.min_c, clock.max_c, clock.total_c, clock.imb_c, clock.occ);
-        }
-    }
-
-    printf("%20s:\n", "Executions");
-    if (!pc_levels.empty()) {
-        for (std::map<int, int>::iterator tm_it = pc_levels.begin(); tm_it != pc_levels.end(); ++tm_it) {
-            if (!gpu_func_store->printed_gpu_executions[tm_it->first].empty()) {
-                printf("%20s: %7d\n", "PC Region", tm_it->first);
-                printf("%65s %10s %10s %14s %14s %14s %14s %14s\n", "func_ids", "Handle", "Rank", "Min", "Max", "Total", "Imbalance", "Calls");
-                for (std::map<PEAT_GPUE_Record, PEAT_Single_Event_Clock>::iterator rIt = gpu_func_store->printed_gpu_executions[tm_it->first].begin(); rIt != gpu_func_store->printed_gpu_executions[tm_it->first].end(); ++rIt) {
-                    PEAT_GPUE_Record record = rIt->first;
-                    PEAT_Single_Event_Clock clock = rIt->second;
-                    printf("%32s %32s %10llx %10d %14lld %14lld %14lld %14lld %14lld\n",
-                           global_func_id.name_by_idx(record.func_id[0]),
-                           global_func_id.name_by_idx(record.func_id[1]),
-                           record.handle,
-                           record.rank, clock.min_c, clock.max_c, clock.total_c, clock.imb_c, clock.occ);
-                }
-            }
-        }
-    }
-    if (!gpu_func_store->printed_gpu_executions[0].empty()) {
-        printf("%20s:\n", "Out of any PC region");
-        printf("%65s %10s %10s %14s %14s %14s %14s %14s\n", "func_ids", "Handle", "Rank", "Min", "Max", "Total", "Imbalance", "Calls");
-        for (std::map<PEAT_GPUE_Record, PEAT_Single_Event_Clock>::iterator rIt = gpu_func_store->printed_gpu_executions[0].begin(); rIt != gpu_func_store->printed_gpu_executions[0].end(); ++rIt) {
-            PEAT_GPUE_Record record = rIt->first;
-            PEAT_Single_Event_Clock clock = rIt->second;
-            printf("%32s %32s %10llx %10d %14lld %14lld %14lld %14lld %14lld\n",
-                   global_func_id.name_by_idx(record.func_id[0]),
-                   global_func_id.name_by_idx(record.func_id[1]),
-                   record.handle,
-                   record.rank, clock.min_c, clock.max_c, clock.total_c, clock.imb_c, clock.occ);
-        }
-    }
-    printf("Statistic block ends on rank:%d\n", globals.comm_rank);
+#ifdef PEAT_MPI
+    printf("\nStatistics, process %d. Times are in clocks\n", globals.comm_rank);
+#else
+    printf("\nStatistics. Times are in clocks\n");
+#endif
+    std::vector<int> regions; // the MPI_Pcontrol ones, then what is out of them
+    for (std::map<int, int>::const_iterator it = pc_levels.begin(); it != pc_levels.end(); ++it)
+        if (it->first != 0)
+            regions.push_back(it->first);
+    regions.push_back(0);
+    for (const int region : regions)
+        print_p2p_statistics(region, p2p_func_store->printed_p2p[region]);
+    for (const int region : regions)
+        print_collective_statistics(region, coll_func_store->printed_collective[region]);
+    for (const int region : regions)
+        print_class_statistics(region, timings[region]);
+    for (const int region : regions)
+        print_gpu_transfers(region, gpu_func_store->printed_gpu_transfers[region]);
+    for (const int region : regions)
+        print_gpu_executions(region, gpu_func_store->printed_gpu_executions[region]);
 #ifdef PEAT_MPI
     if (globals.comm_rank < globals.comm_size - 1)
         MPI_Ssend(&perm, 1, MPI_INT, globals.comm_rank + 1, PROFILE_WRITE_PERMISSION, globals.comm_compute);

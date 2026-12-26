@@ -253,7 +253,7 @@ class PET_Rank
     void collect_garbage();
     PEAT_Clock copy_free = 0; // the processor copies rendezvous messages one by one (PEAT_Copied_By): busy until then
 #ifdef PET_QUEUE_HANDLING
-    std::vector<PET_ToR_Event *> held_copies; // started by MPI_Start(all): their copies wait for a call that polls
+    std::vector<PET_ToR_Event *> held_arrivals; // rendezvous copies, and short messages of nonblocking collectives, that wait for a call that polls
 #endif
     std::map<std::pair<PEAT_MPI_Func_ID, PEAT_Num>, PEAT_Clock> shortest_wait; // by the function and its requests: the shortest time to the first cell
     friend PET_Core;
@@ -263,30 +263,24 @@ class PET_Rank
         Completion_Chain &chain = completion_chains[entry];
         if (exist && index < (PEAT_Num)chain.entry.size() && chain.entry[index].completed && chain.entry[index].request == req)
             return true; // a persistent request completed earlier in this chain, passed again inactive
-        if (chain.is_completed()) {
-            assert(0);
-            return false;
-        }
-        if (chain.is_locked()) {
-            assert(0);
-            return false;
-        }
+        if (chain.is_completed())
+            pet_throw_error(event->get_core(), event, NULL, peat_format("Rank {}, record {}: all requests of this chain of MPI_Test*/MPI_Wait* calls are completed already.\n", event->rank, event->ids_str()).c_str());
+        if (chain.is_locked())
+            pet_throw_error(event->get_core(), event, NULL, peat_format("Rank {}, record {}: the chain of MPI_Test*/MPI_Wait* calls is being estimated already.\n", event->rank, event->ids_str()).c_str());
         if (!exist) {
             chain.resize(entry.num_reqs);
         }
         Extended_Request &e_req = chain.entry[index];
         if (exist) {
             // check it first
-            if (e_req.completed == true) {
-                assert(0);
-                return false;
-            }
+            if (e_req.completed == true)
+                pet_throw_error(event->get_core(), event, NULL, peat_format("Rank {}, record {}: the request is completed already by an earlier call of its chain.\n", event->rank, event->ids_str()).c_str());
             if (e_req.request != req) { // handle zombie request (buffer address has been changed unexpectively)
                 for (std::list<PET_Completion_Event *>::iterator evt_it = e_req.events.begin(); evt_it != e_req.events.end(); ++evt_it) {
                     if ((*evt_it)->can_be_destroyed()) {
                         delete *evt_it;
                     } else {
-                        assert(0);
+                        pet_throw_error(event->get_core(), event, NULL, peat_format("Rank {}, record {}: the array of requests has changed while earlier calls with it are not estimated.\n", event->rank, event->ids_str()).c_str());
                     }
                 }
                 e_req.events.clear();
@@ -403,7 +397,8 @@ class PET_Rank
     }
     PEAT_Bool add_persistent_request(PEAT_MPI_Request request, PET_Event *init) // takes ownership
     {
-        assert(pers_store.count(request) == 0);
+        if (pers_store.count(request) > 0)
+            pet_throw_error(init->get_core(), init, NULL, peat_format("Rank {}, record {}: persistent request {:x} exists already.\n", init->rank, init->ids_str(), request).c_str());
         pers_store.emplace(request, init);
         return true;
     };

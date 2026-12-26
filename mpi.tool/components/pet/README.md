@@ -79,8 +79,10 @@ Options list:
   These protocols work only from MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD on, by default never.
   With 1 or 2 the processor also handles the short messages one after another, each for the time
   of the epilog of MPI_Recv in the function split file (-f; without it they take no time). The receiver spends it on the RTS of a
-  rendezvous message too when that finds it busy (an idle one does it within the latency), and a copy of the receiver begins only when a
-  call of its rank polls, not in MPI_Start(all) (off: PET_QUEUE_HANDLING in src/pet_defines.h).
+  rendezvous message too when that finds it busy (an idle one does it within the latency), and the sender on the news that the
+  copy is over. A copy of the receiver begins only when a call of its rank polls (MPI_Wait*, MPI_Test*, blocking calls), not in
+  MPI_Start(all) or a nonblocking call. The messages of nonblocking and persistent collectives follow the same rules, in blocking
+  collectives the handling is in the trace already (off: PET_QUEUE_HANDLING in src/pet_defines.h).
   On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty (pet tells it)
 --no-pe-split= (-p) [prolog,meat,epilog] the part that gets the whole time of a call without transport-API records
   (default epilog: CPU time; meat: transfer time)
@@ -118,5 +120,6 @@ Options list:
   pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one
   makes it destroy them more often
 
-
-
+After the report of the estimated run pet prints how the sends of every node used its serial transports (parallel 0): Busy is the time (s) with
+at least one transfer, >1 the one with more than one there or waiting for its turn, Max the most at once; the percents are of the estimated run
+time. RTS, CTS and ACK are transfers too, Messages and Bytes have only the data (a part of a partitioned message is a message).

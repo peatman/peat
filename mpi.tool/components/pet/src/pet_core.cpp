@@ -318,7 +318,6 @@ PEAT_Bool PET_Core::handle_coll(PET_Collective_Event *event)
     coll_mutex.unlock();
 #endif
     pet_throw_error(this, event, NULL, "Collective not bound.\n");
-    // assert(0);
     return false;
 }
 
@@ -681,7 +680,6 @@ PEAT_Bool PET_Core::process_events()
 
                     if (!min_event->handle()) {
                         pet_throw_error(this, NULL, min_event, "Estimation Event not handled.\n");
-                        // assert(0);
                     }
                     min_event = NULL;
                 }
@@ -960,7 +958,7 @@ void PET_Core::estimate()
                 if (globals.verbose) {
                     // print_elems_in_queue();
                 }
-                printf("%d%% Speed is %.2lf (%.2lf) events per second.\n", cur_percent, instant_bw, estimation_bw);
+                printf("%3d%% Speed is %.2lf (%.2lf) events per second.\n", cur_percent, instant_bw, estimation_bw);
                 fflush(stdout);
                 cur_percent++;
             }
@@ -1198,24 +1196,30 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
     }
     return true;
 }
-PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type, const PEAT_Record_Type line_prefix)
+static const char *model_name(const Event_Set_Stat::t_stat_type type)
 {
-    PEAT_Record_Type line_prefix_total = PEAT_RT_Remark;
-    std::string model_type("<unknown>");
-    switch (line_prefix) {
-    case PEAT_RT_PET_Final_Stat_Orig:
-        line_prefix_total = PEAT_RT_PET_Final_Stat_Orig_Total;
-        model_type = "Original";
-        break;
-    case PEAT_RT_PET_Final_Stat_Tractor:
-        line_prefix_total = PEAT_RT_PET_Final_Stat_Tractor_Total;
-        model_type = "Tractor";
-        break;
-    case PEAT_RT_PET_Final_Stat_Estim:
-        line_prefix_total = PEAT_RT_PET_Final_Stat_Estim_Total;
-        model_type = "Estimated";
-        break;
+    switch (type) {
+    case Event_Set_Stat::tst_orig:
+        return "Original run, as traced";
+    case Event_Set_Stat::tst_trc:
+        return "Original run without the tracer's time";
+    case Event_Set_Stat::tst_post:
+        return "Estimated run";
+    default:
+        return "Unknown run";
     }
+}
+static void print_rule(size_t width)
+{
+    printf("%s\n", std::string(width, '-').c_str());
+}
+static PEAT_Ratio percent(const PEAT_Ratio part, const PEAT_Ratio whole)
+{
+    return whole > 0 ? 100 * part / whole : 0;
+}
+
+PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type)
+{
     PEAT_Clock total_start = LLONG_MAX, total_init_start = LLONG_MAX, total_fin_start = LLONG_MAX;
     PEAT_Clock total_stop = LLONG_MIN, total_init_stop = LLONG_MIN, total_fin_stop = LLONG_MIN;
     PEAT_Clock all_ranks_mpi_len = 0, all_ranks_user_len = 0, all_ranks_user_len_covered = 0, all_ranks_init_len = 0, all_ranks_fin_len = 0;
@@ -1228,61 +1232,14 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type, const 
     } else {
         assert(!"unknown Event_Set_Stat in PET_Core::print_report");
     }
-    std::string pcon_mode;
-    if (globals.pcontrol_mode) {
-        pcon_mode = "ON";
-    } else {
-        pcon_mode = "OFF";
-    }
-    std::string head_line = peat_format("{} model. CPU {}Hz. Pcontrol {}", model_type, local_freq, pcon_mode);
-    std::string bottom_line = model_type + " total";
-    std::string bottom_par_line = model_type + " Parallel total";
     assert(local_freq);
-#if 0
-    const int ratio_len = 5;
-    const int clock_len_min = 8;
-    const int clock_len_max = 14;
-#else
-    const int ratio_len = 6;
-    const int clock_len_min = 8;
-    const int clock_len_max = 14;
-#endif
-    const int separator_length = 4 * ratio_len + 7 * clock_len_min + 4 * clock_len_max + 15;
-    SEPARATOR(separator_length);
-    printf("%2d", PEAT_RT_Remark);
-    printf(":%-*s", ratio_len + 2 * clock_len_min + 2 * clock_len_max + 4, head_line.c_str());
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len + 5 * clock_len_min + 5, "MPI length"));
-    printf(":%*s%*s", PRINT_PARAMETERS(2 * ratio_len + 2 * clock_len_max + 4, "User regions length"));
-    printf("\n");
-    SEPARATOR(separator_length);
-    printf("%2d", PEAT_RT_Remark);
-    printf(":%*s", ratio_len, "");
-    printf(":%*s%*s", PRINT_PARAMETERS(2 * clock_len_min + 1, "Events number"));
-    printf(":%*s%*s", PRINT_PARAMETERS(2 * clock_len_max + 1, "Model time(sec)"));
-    printf(":%*s%*s", PRINT_PARAMETERS(2 * clock_len_min + 1, "Messages(sec)"));
-    printf(":%*s%*s", PRINT_PARAMETERS(3 * clock_len_min + ratio_len + 3, "Events (sec)"));
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len + clock_len_max + 1, "Covered "));
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len + clock_len_max + 1, "Non-covered "));
-    printf("\n");
-    SEPARATOR(separator_length);
-    printf("%2d", PEAT_RT_Remark);
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len, "Rank "));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_min, "MPI "));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_min, "Num URC"));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_max, "Start "));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_max, "End "));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_min, "Min "));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_min, "Max "));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_min, "transport%"));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_min, "cpu% "));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_min, "Total "));
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len, "%"));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_max, "Clocks "));
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len, "%"));
-    printf(":%*s%*s", PRINT_PARAMETERS(clock_len_max, "Clocks "));
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len, "%"));
-    printf("\n");
-    SEPARATOR(separator_length);
+    const size_t width = 144;
+    printf("\n%s. Clock %lld Hz, MPI_Pcontrol %s\n", model_name(type), (long long)local_freq, globals.pcontrol_mode ? "on" : "off");
+    print_rule(width);
+    printf("%6s  %21s  %21s  %19s  %36s  %29s\n", "", "Events        ", "Run time, s     ", "Message, s     ", "MPI                 ", "User code, clocks      ");
+    printf("%6s  %10s %10s  %10s %10s  %9s %9s  %11s %7s %9s %6s  %14s %14s\n", "Rank", "MPI", "user", "start", "end", "shortest", "longest",
+           "transport %", "cpu %", "total, s", "%", "covered", "not covered");
+    print_rule(width);
     const std::map<PEAT_Rank, Stat> &stat_local = stat.get_stat(type);
     for (std::map<PEAT_Rank, Stat>::const_iterator it = stat_local.begin(); it != stat_local.end(); ++it) {
         const Stat &st = it->second;
@@ -1308,76 +1265,28 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type, const 
             worst_covered_rank_covered = st.covered_UR_length;
             worst_covered_rank_non_covered = st.uncovered_UR_length;
         }
-        printf("%d", line_prefix);
-        printf(":%*d", ratio_len, it->first);
-        printf(":%*lld", clock_len_min, st.num_events);
-        printf(":%*lld", clock_len_min, st.changed_UR_num);
-        printf(":%*.3f", clock_len_max, (PEAT_Ratio)st.rank_start / (PEAT_Ratio)local_freq);
-        printf(":%*.3f", clock_len_max, (PEAT_Ratio)st.rank_end / (PEAT_Ratio)local_freq);
-        printf(":%*.2e", clock_len_min, (PEAT_Ratio)st.get_min_msg_length() / (PEAT_Ratio)local_freq);
-        printf(":%*.2e", clock_len_min, (PEAT_Ratio)st.get_max_msg_length() / (PEAT_Ratio)local_freq);
-        //        printf(":%*.2e", clock_len_min, st.getmin_event_length() / local_freq);
-        //        printf(":%*.2e", clock_len_min, st.getmax_event_length() / local_freq);
         if (min_transport_len > st.transport_len) {
             min_transport_len = st.transport_len;
             min_transport_len_rank = it->first;
             min_transport_rank_len = (PEAT_Clock)rank_len;
         }
-        printf(":%*.2f", clock_len_min, 100 * PEAT_Ratio(st.transport_len) / rank_len);
-        printf(":%*.2f", clock_len_min, 100 * PEAT_Ratio(st.cpu_len) / rank_len);
-
-        printf(":%*.2e", clock_len_min, (st.cpu_len + st.transport_len) / (PEAT_Ratio)local_freq);
-        printf(":%*.2f", ratio_len, 100 * PEAT_Ratio(st.cpu_len + st.transport_len) / rank_len);
-
-        PEAT_Ratio add = (st.covered_UR_length + st.uncovered_UR_length) == 0;
-
-        printf(":%*lld", clock_len_max, st.covered_UR_length);
-        printf(":%*.2f", ratio_len, 100 * PEAT_Ratio(st.covered_UR_length) / PEAT_Ratio(st.covered_UR_length + st.uncovered_UR_length + add)); // rank_len);
-        printf(":%*lld", clock_len_max, st.uncovered_UR_length);
-        printf(":%*.2f", ratio_len, 100 * PEAT_Ratio(st.uncovered_UR_length) / PEAT_Ratio(st.covered_UR_length + st.uncovered_UR_length + add)); // rank_len);
-        printf("\n");
+        const PEAT_Clock mpi_len = st.cpu_len + st.transport_len;
+        printf("%6d  %10lld %10lld  %10.3f %10.3f  %9.2e %9.2e  %11.2f %7.2f %9.2e %6.2f  %14lld %14lld\n", it->first, (long long)st.num_events, (long long)st.changed_UR_num,
+               (PEAT_Ratio)st.rank_start / local_freq, (PEAT_Ratio)st.rank_end / local_freq,
+               (PEAT_Ratio)st.get_min_msg_length() / local_freq, (PEAT_Ratio)st.get_max_msg_length() / local_freq,
+               percent((PEAT_Ratio)st.transport_len, rank_len), percent((PEAT_Ratio)st.cpu_len, rank_len), (PEAT_Ratio)mpi_len / local_freq, percent((PEAT_Ratio)mpi_len, rank_len),
+               (long long)st.covered_UR_length, (long long)st.uncovered_UR_length);
     }
-    SEPARATOR(separator_length);
+    print_rule(width);
     PEAT_Ratio model_total_length = (PEAT_Ratio)(total_stop - total_start);
-    // TOTAL
-    PEAT_Ratio add_u = (all_ranks_user_len == 0);
-    PEAT_Ratio add_l = (all_ranks_mpi_len + all_ranks_user_len == 0);
-
-    printf("%d", line_prefix_total);
-    printf(":%*s", ratio_len + 2 * clock_len_min + 2, bottom_line.c_str());
-    printf(":%*.3f", 2 * clock_len_max + 1, model_total_length / local_freq);
-    printf(":%*.2f", 5 * clock_len_min + 5 + ratio_len, 100 * PEAT_Ratio(all_ranks_mpi_len) / (all_ranks_mpi_len + all_ranks_user_len + add_l)); // MPI % of the application
-    printf(":%*lld", clock_len_max, all_ranks_user_len_covered);
-    printf(":%*.1f", ratio_len, 100 * (PEAT_Ratio)(all_ranks_user_len_covered) / (PEAT_Ratio)(all_ranks_user_len + add_u));
-    printf(":%*lld", clock_len_max, all_ranks_user_len - all_ranks_user_len_covered);
-    printf(":%*.1f", ratio_len, 100 * (PEAT_Ratio)(all_ranks_user_len - all_ranks_user_len_covered) / (PEAT_Ratio)(all_ranks_user_len + add_u));
-    printf("\n");
-    // Parallel info
-    printf("%d", line_prefix_total);
-    printf(":%*s", ratio_len + 2 * clock_len_min + 2, bottom_par_line.c_str());
-    printf(":%*.3f", 2 * clock_len_max + 1, (PEAT_Ratio)(total_fin_start - total_init_stop) / (PEAT_Ratio)local_freq); // parallel time
-    printf("\n");
-    // MPI_Init info
-    printf("%d", line_prefix_total);
-    printf(":%*s", ratio_len + 2 * clock_len_min + 2, "MPI_Init");
-    printf(":%*.3f", clock_len_max, (PEAT_Ratio)total_init_start / (PEAT_Ratio)local_freq);
-    printf(":%*.3f", clock_len_max, (PEAT_Ratio)total_init_stop / (PEAT_Ratio)local_freq);
-    printf(":%*.3f", 5 * clock_len_min + 4, (PEAT_Ratio)all_ranks_init_len / (PEAT_Ratio)local_freq);
-    printf(":%*.2f", ratio_len, 100 * PEAT_Ratio(all_ranks_init_len) / (all_ranks_mpi_len + all_ranks_user_len + add_l));
-    // printf(":%*lld", ratio_len + 2 * clock_len_max + 2, all_ranks_init_len);
-    // printf(":%*.2f", ratio_len, 100 * PEAT_Ratio(all_ranks_init_len) / (all_ranks_mpi_len +  all_ranks_user_len));
-    printf("\n");
-    // MPI_Finalize info
-    printf("%d", line_prefix_total);
-    printf(":%*s", ratio_len + 2 * clock_len_min + 2, "MPI_Finalize");
-    printf(":%*.3f", clock_len_max, (PEAT_Ratio)total_fin_start / (PEAT_Ratio)local_freq);
-    printf(":%*.3f", clock_len_max, (PEAT_Ratio)total_fin_stop / (PEAT_Ratio)local_freq);
-    printf(":%*.3f", 5 * clock_len_min + 4, (PEAT_Ratio)all_ranks_fin_len / (PEAT_Ratio)local_freq);
-    printf(":%*.2f", ratio_len, 100 * PEAT_Ratio(all_ranks_fin_len) / (PEAT_Ratio)(all_ranks_mpi_len + all_ranks_user_len + add_l));
-    // printf(":%*lld", ratio_len + 2 * clock_len_max + 2, all_ranks_fin_len);
-    // printf(":%*.2f", ratio_len, 100 * PEAT_Ratio(all_ranks_fin_len) / (all_ranks_mpi_len +  all_ranks_user_len));
-    printf("\n");
-    SEPARATOR(separator_length);
+    const PEAT_Ratio all_len = (PEAT_Ratio)(all_ranks_mpi_len + all_ranks_user_len);
+    printf("Run time      %12.6f s, MPI %.2f%% of the time of all ranks, user code covered %.1f%%\n", model_total_length / local_freq,
+           percent((PEAT_Ratio)all_ranks_mpi_len, all_len), percent((PEAT_Ratio)all_ranks_user_len_covered, (PEAT_Ratio)all_ranks_user_len));
+    printf("Parallel part %12.6f s, from the end of MPI_Init to MPI_Finalize\n", (PEAT_Ratio)(total_fin_start - total_init_stop) / local_freq);
+    printf("MPI_Init      %12.6f s in all ranks (%.2f%%), from %.3f to %.3f\n", (PEAT_Ratio)all_ranks_init_len / local_freq, percent((PEAT_Ratio)all_ranks_init_len, all_len),
+           (PEAT_Ratio)total_init_start / local_freq, (PEAT_Ratio)total_init_stop / local_freq);
+    printf("MPI_Finalize  %12.6f s in all ranks (%.2f%%), from %.3f to %.3f\n", (PEAT_Ratio)all_ranks_fin_len / local_freq, percent((PEAT_Ratio)all_ranks_fin_len, all_len),
+           (PEAT_Ratio)total_fin_start / local_freq, (PEAT_Ratio)total_fin_stop / local_freq);
     if (type == Event_Set_Stat::tst_post) {
         PEAT_Ratio rank_non_covered_percent = worst_covered_rank_non_covered ? 100.0 * PEAT_Ratio(worst_covered_rank_non_covered) / PEAT_Ratio(worst_covered_rank_non_covered + worst_covered_rank_covered) : 0;
         printf("Worst covered rank: %d (%.2f%%)\n", worst_covered_rank, rank_non_covered_percent);
@@ -1386,22 +1295,36 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type, const 
     return model_total_length / local_freq;
 }
 
-void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type type, const PEAT_Record_Type line_prefix)
+void PET_Core::print_channel_use(PEAT_Ratio run_time)
+{
+    const char *const names[PEAT_TRANSPORT_MAX] = {"DDR", "HBM", "QPI", "NIC", "COLL"};
+    const PEAT_Ratio freq = (PEAT_Ratio)get_trace_freq();
+    const size_t width = 101;
+    PEAT_Bool is_empty = true;
+    for (size_t node = 0; node < nodes.size(); node++) {
+        for (int t = 0; t < PEAT_TRANSPORT_MAX; t++) {
+            const SEQ_Timeline *const channel = dynamic_cast<SEQ_Timeline *>(nodes[node].get_transenv((PEAT_Transports)t));
+            if (channel == NULL || channel->max_transfers == 0)
+                continue;
+            if (is_empty) {
+                printf("\nEstimated use of the serial transports by the sends of a node: with a transfer (Busy), with more than one (>1)\n");
+                print_rule(width);
+                printf("%6s  %-9s  %10s  %15s  %11s %6s  %11s %6s  %5s  %8s\n", "Node", "Transport", "Messages", "Bytes", "Busy, s", "%", ">1, s", "%", "Max", "Bytes/ns");
+                print_rule(width);
+                is_empty = false;
+            }
+            const PEAT_Ratio busy = channel->busy / freq, shared = channel->shared / freq;
+            printf("%6zu  %-9s  %10lld  %15lld  %11.6f %6.2f  %11.6f %6.2f  %5lld  %8.2f\n", node, names[t], (long long)channel->messages, (long long)channel->bytes,
+                   busy, percent(busy, run_time), shared, percent(shared, run_time), (long long)channel->max_transfers, busy > 0 ? (PEAT_Ratio)channel->bytes / busy / 1e9 : 0);
+        }
+    }
+    if (!is_empty)
+        print_rule(width);
+}
+
+void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type type)
 {
     assert(ptp);
-
-    std::string model_type("<unknown>");
-    switch (type) {
-    case Event_Set_Stat::tst_orig:
-        model_type = "Original";
-        break;
-    case Event_Set_Stat::tst_trc:
-        model_type = "Tractor";
-        break;
-    case Event_Set_Stat::tst_post:
-        model_type = "Estimated";
-        break;
-    }
 
     PEAT_Clock local_freq = 0; // get_trace_freq();//TODO add option to set it in 1 to show TSC instead second
     if (Event_Set_Stat::tst_post == type || Event_Set_Stat::tst_orig == type || Event_Set_Stat::tst_trc == type) {
@@ -1409,13 +1332,13 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
     } else {
         assert(!"unknow Event_Set_Stat in PET_Core::print_report");
     }
-    std::string head_line = model_type + " model MPI_Pcontrol sections(sec).";
+    std::string head_line = std::string(model_name(type)) + ". MPI_Pcontrol sections,";
     if (globals.pcontrol_mode_rank >= 0) {
-        head_line += " Rank:" + std::to_string(globals.pcontrol_mode_rank);
+        head_line += " rank " + std::to_string(globals.pcontrol_mode_rank);
     } else {
-        head_line += " Rank:all";
+        head_line += " all ranks";
     }
-    head_line += peat_format(" CPU:{}Hz. PPN:", local_freq);
+    head_line += peat_format(". Clock {} Hz, PPN ", local_freq);
     if (Event_Set_Stat::tst_post == type && globals.target_ppn > 0) {
         head_line += std::to_string(globals.target_ppn);
         const PEAT_Rank total_rank_count = (PEAT_Rank)ptp->get_rank_num();
@@ -1447,22 +1370,11 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
             previous = (PEAT_Rank)it->second;
         }
     }
-    // string bottom_line = string(model_type) + " total";
-    PEAT_Rank rank_count = 0;
-    const int ratio_len = 4;
-    const int clock_len_min = 14;
-    const int separator_length = 2 * ratio_len + 1 + 6 * clock_len_min + 7;
-    SEPARATOR(separator_length);
-    printf("%2d:%-*s\n", PEAT_RT_Remark, separator_length, head_line.c_str());
-    SEPARATOR(separator_length);
-    printf("%2d", PEAT_RT_Remark);
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len, "Rank"));
-    printf(":%*s%*s", PRINT_PARAMETERS(ratio_len, "Id"));
-    printf(":%*s%*s", PRINT_PARAMETERS(2 * (clock_len_min + 1), "Start Clk,Sec"));
-    printf(":%*s%*s", PRINT_PARAMETERS(2 * (clock_len_min + 1), "Stop Clk,Sec"));
-    printf(":%*s%*s", PRINT_PARAMETERS(2 * (clock_len_min + 1), "Duration Clk,Sec"));
-    printf("\n");
-    SEPARATOR(separator_length);
+    const size_t width = 106;
+    printf("\n%s\n", head_line.c_str());
+    print_rule(width);
+    printf("%6s %6s  %14s %14s  %14s %14s  %14s %14s\n", "Rank", "Id", "Start, clocks", "s", "Stop, clocks", "s", "Length, clocks", "s");
+    print_rule(width);
     for (std::vector<PET_Node>::iterator node_it = nodes.begin(); node_it != nodes.end(); ++node_it) {
         // PEAT_Clock clk;
         // PET_Event *evt;
@@ -1472,9 +1384,6 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
                 PEAT_Clock duration_total = 0;
                 for (std::list<PET_Region>::iterator region_it = region_list_it->second.begin(); region_it != region_list_it->second.end(); ++region_it) {
                     const PET_Region &elem = *region_it;
-                    printf("%d", line_prefix);
-                    printf(":%*d", ratio_len, rank_it->first);
-                    printf(":%*d", ratio_len, region_list_it->first);
                     PEAT_Clock start = 0, stop = 0;
                     switch (type) {
                     case Event_Set_Stat::tst_orig:
@@ -1495,29 +1404,16 @@ void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type ty
                     PEAT_Float stop_sec = (PEAT_Float)(stop) / (PEAT_Float)local_freq;
                     PEAT_Float duration_sec = (PEAT_Float)(duration) / (PEAT_Float)local_freq;
                     duration_total += duration;
-                    printf(":%*lld", clock_len_min, start);
-                    printf(",%*f", clock_len_min, start_sec);
-                    printf(":%*lld", clock_len_min, stop);
-                    printf(",%*f", clock_len_min, stop_sec);
-                    printf(":%*lld", clock_len_min, duration);
-                    printf(",%*f", clock_len_min, duration_sec);
-                    printf("\n");
+                    printf("%6d %6lld  %14lld %14.6f  %14lld %14.6f  %14lld %14.6f\n", rank_it->first, (long long)region_list_it->first, (long long)start, start_sec,
+                           (long long)stop, stop_sec, (long long)duration, duration_sec);
                 }
-                printf("%d", line_prefix);
-                printf(":%*d", ratio_len, rank_it->first);
-                printf(":%*d", ratio_len, region_list_it->first);
-                PEAT_Float duration_total_sec = (PEAT_Float)(duration_total) / (PEAT_Float)local_freq;
-                printf(":%*s", clock_len_min, "-");
-                printf(",%*s", clock_len_min, "-");
-                printf(":%*s", clock_len_min, "-");
-                printf(",%*s", clock_len_min, "-");
-                printf(":%*lld", clock_len_min, duration_total);
-                printf(",%*f", clock_len_min, duration_total_sec);
-                printf("\n");
+                if (region_list_it->second.size() > 1)
+                    printf("%6d %6lld  %-60s  %14lld %14.6f\n", rank_it->first, (long long)region_list_it->first, "all sections", (long long)duration_total,
+                           (PEAT_Float)duration_total / (PEAT_Float)local_freq);
             }
         }
     }
-    SEPARATOR(separator_length);
+    print_rule(width);
 }
 
 void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat::t_stat_type type)
@@ -1722,18 +1618,19 @@ void PET_Core::write_trace_info(const std::string &name)
 PEAT_Ratio PET_Core::analyze(const std::string &output_file)
 {
     assert(0 == globals.comm_rank);
-    PEAT_Ratio original = print_report(Event_Set_Stat::tst_orig, PEAT_RT_PET_Final_Stat_Orig);
-    PEAT_Ratio tractor = print_report(Event_Set_Stat::tst_trc, PEAT_RT_PET_Final_Stat_Tractor);
+    PEAT_Ratio original = print_report(Event_Set_Stat::tst_orig);
+    PEAT_Ratio tractor = print_report(Event_Set_Stat::tst_trc);
     PEAT_Ratio estimated;
     if (!no_estimation()) {
-        estimated = print_report(Event_Set_Stat::tst_post, PEAT_RT_PET_Final_Stat_Estim);
+        estimated = print_report(Event_Set_Stat::tst_post);
+        print_channel_use(estimated);
     } else {
         estimated = tractor;
     }
-    print_parallel_region_report(Event_Set_Stat::tst_orig, PEAT_RT_PET_MPI_PControl_Stat_Orig);
-    print_parallel_region_report(Event_Set_Stat::tst_trc, PEAT_RT_PET_MPI_PControl_Stat_Tractor);
+    print_parallel_region_report(Event_Set_Stat::tst_orig);
+    print_parallel_region_report(Event_Set_Stat::tst_trc);
     if (!no_estimation()) {
-        print_parallel_region_report(Event_Set_Stat::tst_post, PEAT_RT_PET_MPI_PControl_Stat_Estim);
+        print_parallel_region_report(Event_Set_Stat::tst_post);
     }
     // printf( "Approximation quality, average weighted u_st_dev: %f\n", user_region_file->get_overall_weighted() );
     write_event_profile(globals.input_path + DIR_DELIMITER + "0.event_stat.orig.txt", Event_Set_Stat::tst_orig);

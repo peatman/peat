@@ -818,7 +818,6 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
         } else {
             pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
         }
-        // assert(0);
         break;
     }
     if (from_records) { // what is running around it may proceed now
@@ -1366,8 +1365,10 @@ PET_Event *PET_Event::get_prev_child_event()
 #ifdef PET_QUEUE_HANDLING
 PEAT_Bool PET_Event::polls() const
 {
+    if (get_event_type() == PET_EVENT_TYPE_COMPLETION && !driver_event)
+        return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; // MPI_Test* too, though it does not block
     return get_event_type() != PET_EVENT_TYPE_START && !(driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) &&
-           !global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK);
+           !global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK) && init_ids.empty();
 }
 PEAT_Bool PET_Event::rank_polls()
 {
@@ -1378,19 +1379,23 @@ PEAT_Bool PET_Event::rank_polls()
     }
     return false;
 }
-void PET_Event::release_held_copies(PEAT_Clock clk)
+void PET_Event::release_held_arrivals(PEAT_Clock clk)
 {
     std::vector<PET_ToR_Event *> held;
-    held.swap(get_rank()->held_copies);
-    for (PET_ToR_Event *evt : held)
-        submit(clk, EET_CTS, evt, this, NULL);
+    held.swap(get_rank()->held_arrivals);
+    for (PET_ToR_Event *evt : held) {
+        if (evt->is_rdv(PEAT_DIRECTION_RX))
+            submit(clk, EET_CTS, evt, this, NULL);
+        else
+            evt->handle_arrived(clk);
+    }
 }
 #endif
 PEAT_Num PET_Event::handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check)
 {
 #ifdef PET_QUEUE_HANDLING
-    if (!get_rank()->held_copies.empty() && polls())
-        release_held_copies(clk);
+    if (!get_rank()->held_arrivals.empty() && polls() && (rank_polls() || get_thread()->event_being_estimated == this))
+        release_held_arrivals(clk);
 #endif
     Estimation_Event *evt;
     PEAT_Num num_event_submitted = 0;

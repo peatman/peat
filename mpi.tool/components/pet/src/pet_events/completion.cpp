@@ -100,12 +100,10 @@ PEAT_Bool PET_Completion_Event::override_children()
                 } break;
                 default:
                     pet_throw_error(pet_core, this, NULL, "Unknown Function Type.\n");
-                    // assert(0);
                     break;
                 }
             } else {
                 pet_throw_error(pet_core, this, NULL, "Event not found.\n");
-                // assert(0);
             }
         }
         is_children_overridden = true;
@@ -239,47 +237,36 @@ void PET_Completion_Event::handle_event(Estimation_Event *event)
         break;
     case EET_RTS:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_RTS_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_RTS_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_CTS:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_CTS_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_CTS_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_MSG_TX:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_MSG_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_MSG_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_ACK_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_ACK_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_PROGRESS_NOTIFY:
         if (!finish_calculations && estimation_started) {
@@ -307,7 +294,6 @@ void PET_Completion_Event::handle_event(Estimation_Event *event)
         break;
     default:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     }
 }
@@ -370,7 +356,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
                 static_cast<PET_ToR_Event *>(evt)->handle_arrived(first_turn);
             return false;
         });
-        release_held_copies(__max__(first_poll, event_start));
+        release_held_arrivals(__max__(first_poll, event_start));
 #endif
         PET_Event *unfinished = find_started([&min_start, &max_finish](PET_Event *evt) { // all requests' transfers through
             PEAT_Clock start = evt->get_transfer_start();

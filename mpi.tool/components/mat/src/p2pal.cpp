@@ -1047,10 +1047,9 @@ PEAT_Signed_Num P2PAL::check_unbound_events()
 
 void P2PAL::print_sizes() const
 {
-    printf("P2P Queues:");
-    printf("\nMatching");
     for (int q = 0; q < qt_size; q++) {
-        printf("\n%s", q_name_s[q].c_str());
+        printf("  %s queue:", q_name_s[q].c_str());
+        PEAT_Bool is_empty = true;
         PEAT_Rank rank = 0;
         for (matching_event_type::const_iterator matching_queues_it = matching_queues[q].cbegin(); matching_queues_it != matching_queues[q].cend(); ++matching_queues_it, rank++) {
             size_t size = 0;
@@ -1065,11 +1064,13 @@ void P2PAL::print_sizes() const
             if (rank < n_rank_locks)
                 rank_locks[rank].unlock();
 #endif
-            if (size > 0)
-                printf(":r%d-%zd", rank, size);
+            if (size > 0) {
+                printf("%s rank %d: %zu", is_empty ? "" : ",", rank, size);
+                is_empty = false;
+            }
         }
+        printf("%s\n", is_empty ? " empty" : "");
     }
-    printf("\n");
 }
 
 std::string MAT_P2P_Record::to_string() const

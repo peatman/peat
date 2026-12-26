@@ -201,47 +201,36 @@ void PET_Start_Event::handle_event(Estimation_Event *event)
 
     case EET_RTS:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_RTS_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_RTS_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_CTS:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_CTS_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_CTS_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_MSG_TX:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_MSG_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_MSG_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_ACK_RECV_NOTIFY:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     case EET_ACK_RECV:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
 
     case EET_PROGRESS_NOTIFY:
@@ -251,7 +240,6 @@ void PET_Start_Event::handle_event(Estimation_Event *event)
         break;
     default:
         pet_throw_error(pet_core, this, event, "Inappropriate  Code.\n");
-        // assert(0);
         break;
     }
     get_core()->delete_ee_entry(event);
@@ -420,7 +408,6 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                     break;
                 default:
                     pet_throw_error(pet_core, this, NULL, "Wrong Function.\n");
-                    // assert(0);
                     break;
                 }
                 evt->set_driver_event(this);
@@ -467,7 +454,7 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 get_core()->handle_coll(evt); // matched with the same start of the other members
             } break;
             default:
-                assert(0);
+                pet_throw_error(pet_core, this, event, peat_format("Rank {}, record {}: request {:x} is of an operation that can't be started.\n", rank, ids_str(), req).c_str());
                 break;
             }
         }
@@ -575,10 +562,12 @@ PEAT_Bool PET_Start_Event::get_bounds()
     for (std::list<PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it) {
         if ((transport_event_it->is_any_tx() && (check_tx() || pe_type == 2)) || (transport_event_it->is_any_rx() && (check_rx() || pe_type == 2))) {
             PEAT_Clock d2 = ut_time.mpi.out - transport_event_it->ut_time.mpi.out;
-            assert(d2 >= 0);
+            if (d2 < 0)
+                pet_throw_error(pet_core, this, NULL, peat_format("Rank {}, record {}: a transport record ends after its call.\n", rank, ids_str()).c_str());
             if (t_time.pe.in <= 0) {
                 PEAT_Clock d = transport_event_it->ut_time.mpi.in - ut_time.mpi.in;
-                assert(d >= 0);
+                if (d < 0)
+                    pet_throw_error(pet_core, this, NULL, peat_format("Rank {}, record {}: a transport record begins before its call.\n", rank, ids_str()).c_str());
                 t_time.pe.in = t_time.func.in + (PEAT_Clock)(d * r);
                 e_time.pe.in = e_time.func.in + (PEAT_Clock)(d * r);
             }

@@ -66,7 +66,6 @@ PET_Event *PET_Comm_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ 
         get_core()->leave_coll(collective, rank);
     } else {
         pet_throw_error(pet_core, this, NULL, "Unknown (comm) collective.\n");
-        // assert(0);
     }
     write_nested_records(gz_MPI, gz_bind); // trace order, nested records included
     return this;

@@ -37,6 +37,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
     }
     String_Split line;
     PEAT_Bool definitionsEnd = false;
+    std::vector<std::string> unknown_functions;
     PEAT_Bool hasMoreLines = true;
     while (hasMoreLines) {
         hasMoreLines = appFile.read_lines(line, 0, ':');
@@ -138,7 +139,10 @@ void Model_ID::initialize(const Global_Parameters &glob)
                 if (modelTagId > 0) {
                     const char *modelFunctionIdName = line.at(2);
                     assert(modelFunctionIdName);
-                    model_function_tags[modelTagId] = find_estimator_function_id(modelFunctionIdName);
+                    const PEAT_MPI_Func_ID func_id = find_estimator_function_id(modelFunctionIdName);
+                    model_function_tags[modelTagId] = func_id;
+                    if (func_id == TMPI_FUNC_ID_NONE)
+                        unknown_functions.push_back(modelFunctionIdName);
                 }
             } break;
             case PEAT_RT_Sync_Point:
@@ -155,6 +159,13 @@ void Model_ID::initialize(const Global_Parameters &glob)
             } break;
             }
         }
+    }
+    if (!unknown_functions.empty()) {
+        peat_print(stderr, "Warning: {} names in the function table of the trace are unknown, records of such functions can't be processed{}\n",
+                   unknown_functions.size(), glob.verbose ? ":" : " (--verbose lists them)");
+        if (glob.verbose)
+            for (const std::string &name : unknown_functions)
+                peat_print(stderr, "  {}\n", name);
     }
 }
 PEAT_Record_Type inc_frt(PEAT_Record_Type r)
@@ -196,7 +207,6 @@ PEAT_MPI_Func_ID Model_ID::find_estimator_function_id(const char *modelFunctionI
             }
         }
     }
-    peat_warning(peat_format("Model contains unsupported function name \"{}\" which can't be processed\n", modelFunctionId).c_str());
     return TMPI_FUNC_ID_NONE;
 }
 

@@ -373,6 +373,19 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
 
     std::list<TE_Event>::iterator e_it = active_events_wrk.begin();
     PEAT_Float cur_start = 0;
+    auto count_use = [&](PEAT_Float len) { // of the channel by the unit sent just now
+        if (!write)
+            return;
+        PEAT_Num present = active_events_wrk.size();
+        busy += len;
+        if (present > 1)
+            shared += len;
+        // those ready but not started: the second one shares the channel since it is ready
+        for (std::map<PEAT_UID, TE_Event>::const_iterator it = write_requests_wrk.begin(); it != write_requests_wrk.end() && it->second.start < last_start; ++it)
+            if (++present == 2)
+                shared += last_start - __max__((PEAT_Float)it->second.start, last_start - len);
+        max_transfers = __max__(max_transfers, present);
+    };
 
     if (active_events_it != active_events.end()) {
     reacquire:
@@ -406,6 +419,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                     if (write && estimate_read)
                         insert_req_chunk(evt, last_start);
                     last_start += time_mtu + mult_lat * (ae_size > 1);
+                    count_use(time_mtu + mult_lat * (ae_size > 1));
                     evt->num_units--;
                     evt->stage_finish = last_start;
                     ++e_it;
@@ -422,6 +436,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                         insert_req_chunk(evt, last_start); // last chunk is always inserted
                     PEAT_Float time_packet = ((PEAT_Float)(evt->remainder) / bw);
                     last_start += time_packet;
+                    count_use(time_packet);
                     evt->stage_finish = last_start;
                     evt->finish = evt->t_finish = (PEAT_Clock)ceil(last_start);
                     if (last_start > max_allowed_clock) {
@@ -465,13 +480,8 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                     e_it = active_events_wrk.begin();
             };
         }
-        assert(evt);
-        if (evt == NULL) {
-            // write_request is not empty - > get soonest event
+        if (evt == NULL)
             pet_throw_error(tuw_event.owner->pet_core, tuw_event.owner, &tuw_event, "Event wasn't read on time");
-            evt = &r_it->second;
-            cur_start = (PEAT_Float)evt->start;
-        }
         cur_start = __max__(cur_start, last_start);
         if (active_events_wrk.size() > get_max_chain_num())
             goto continue_filling;
@@ -485,6 +495,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                 insert_req_chunk(evt, last_start);
             evt->num_units--;
             last_start += time_mtu;
+            count_use(time_mtu);
             evt->stage_finish = last_start;
             if (last_start > max_allowed_clock) {
                 if (!write) {
@@ -501,6 +512,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                 insert_req_chunk(evt, last_start); // last chunk is always inserted
             PEAT_Float time_packet = (PEAT_Float)(evt->remainder) / bw_packet;
             last_start += time_packet;
+            count_use(time_packet);
             evt->stage_finish = last_start;
             evt->finish = evt->t_finish = (PEAT_Clock)ceil(last_start);
             if (last_start > max_allowed_clock) {
@@ -688,6 +700,10 @@ TE_Event *SEQ_Timeline::update_completed_event(PEAT_Bool isread)
 {
     //  if (isread) tr_event = empty_event; else tw_event = empty_event; // clear cache
     SEQ_Timeline::clear_cache(isread);
+    if (!isread && tuw_event.type == TE_Event_Message_TX) {
+        messages++;
+        bytes += __max__(tuw_event.size, 0);
+    }
     return TE_Timeline::update_completed_event(isread);
 }
 
