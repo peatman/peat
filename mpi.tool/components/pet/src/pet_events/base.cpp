@@ -250,6 +250,8 @@ PEAT_Bool PET_Event::handle_nested_completed(Estimation_Event *event)
 PEAT_Clock PET_Event::clamp_sub_t_to_nested(PEAT_Clock sub_t, PEAT_Clock f_out) const
 {
     PEAT_Clock finish = get_nested_finish();
+    if (finish > 0)
+        finish += get_pass_before_end();
     if (finish > 0 && f_out - sub_t < finish) {
         sub_t = f_out - finish; // the thread was busy with nested records till then
     }
@@ -270,7 +272,9 @@ void PET_Event::grow_to(PEAT_Clock finish)
 }
 void PET_Event::fit_meat_to_nested()
 {
-    const PEAT_Clock finish = get_nested_finish();
+    PEAT_Clock finish = get_nested_finish();
+    if (finish > 0)
+        finish += get_pass_before_end();
     if (finish > e_time.mpi.in + event_parts.prolog + event_parts.meat)
         event_parts.meat = finish - e_time.mpi.in - event_parts.prolog;
 }
@@ -358,7 +362,7 @@ PEAT_Bool PET_Event::split_from_records()
 }
 PEAT_Bool PET_Event::nested_is_own_work() const
 {
-    return is_compound() || get_event_type() == PET_EVENT_TYPE_START || get_event_type() == PET_EVENT_TYPE_COMPLETION;
+    return is_compound();
 }
 PEAT_Bool PET_Event::drop_transport_of_nested()
 {
@@ -732,6 +736,12 @@ PEAT_Bool PET_Event::initiate()
     if (is_initiated || is_estimated()) {
         return true;
     }
+#ifdef PET_QUEUE_HANDLING
+    if (func_id == MPIC_IRECV_ID)
+        get_rank()->schedule_transfers[{get_comm(), get_recv_tag()}]++;
+    if (func_id == MPIC_ISEND_ID && static_cast<PET_ToR_Event *>(this)->request != 0) // one without a request is over at once
+        get_rank()->schedule_transfers[{get_comm(), get_send_tag()}]++;
+#endif
     // place func start into estmation queue
     submit(e_time.mpi.in, EET_FUNC_START, this, this, NULL);
     is_initiated = true;
@@ -902,12 +912,11 @@ PEAT_Bool PET_Event::can_be_destroyed()
         return false;
     if (nested_ee_pending())
         return false; // a record inside it (of any kind of call) is still named by an estimation or progress event
-    if (is_compound()) {
-        const std::vector<PET_Event *> &kids = child_iteration_list();
-        for (size_t i = 0; i < kids.size(); i++) {
-            if (kids[i] && kids[i]->can_be_destroyed() == false)
-                return false;
-        }
+    // its records go with it: the transfer of a nonblocking one may run on after the call around it, and so may its completion
+    const std::vector<PET_Event *> &kids = child_iteration_list();
+    for (size_t i = 0; i < kids.size(); i++) {
+        if (kids[i] && kids[i]->can_be_destroyed() == false)
+            return false;
     }
     return true;
 }

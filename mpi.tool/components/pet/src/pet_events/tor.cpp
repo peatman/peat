@@ -221,10 +221,11 @@ PEAT_Bool PET_ToR_Event::place_rts(PEAT_Clock clk_start)
     return false;
 }
 #ifdef PET_QUEUE_HANDLING
-/* Does the handling of this message take time of its own: inside a blocking collective it is in the trace already, between the nested records */
+/* Does the handling of this message take time of its own: that of the blocking calls inside a blocking collective is in the trace already,
+   between the nested records. MPIC_Isend and MPIC_Irecv are waited for by MPIC_Waitall, and the profile of a wait has no message in it */
 PEAT_Bool PET_ToR_Event::costs_handling() const
 {
-    if (!global_func_id.check_property(func_id, PEAT_PROP_MPI_INTERNAL))
+    if (!global_func_id.check_property(func_id, PEAT_PROP_MPI_INTERNAL) || global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK))
         return true;
     for (const PET_Event *c = container_event; c != NULL; c = c->get_container_event())
         if (c->get_event_type() == PET_EVENT_TYPE_COLLECTIVE && !global_func_id.check_property(c->func_id, PEAT_PROP_NON_BLOCK) && c->init_ids.empty())
@@ -238,6 +239,27 @@ PEAT_Clock PET_ToR_Event::handling_cost(PET_Transports t, PEAT_Message_Size byte
     if (get_core()->get_func_split()->get_func_split(t, PET_Func_ID_Pair(MPI_RECV_ID, MPI_RECV_ID), 2, bytes, parts))
         return (PEAT_Clock)(parts.epilog * get_core()->get_mpi_cpu_ratio(rank));
     return 0;
+}
+/* What the processor of this rank spends on the send of this blocking call before it polls: the send of the same size alone, without its transfer */
+PEAT_Clock PET_ToR_Event::send_cost()
+{
+    if (is_non_block() || !check_real_tx())
+        return 0;
+    for (PEAT_MPI_Func_ID func : {MPIC_SEND_ID, MPI_SEND_ID}) {
+        PET_Time_Parts parts;
+        if (get_core()->get_func_split()->get_func_split(get_pre_transport()->t_id, PET_Func_ID_Pair(func, func), 2, get_tx_bytes(), parts))
+            return (PEAT_Clock)(parts.cpu_duration() * get_core()->get_mpi_cpu_ratio(rank));
+    }
+    return 0;
+}
+/* The last nested record of a blocking receive has ended a nonblocking collective: one more pass before the message of the call itself is
+   handled (see PET_Completion_Event::get_pass_before_message()), no more than the trace has there */
+PEAT_Clock PET_ToR_Event::get_pass_before_end() const
+{
+    if (nested_events.empty() || is_non_block() || !check_real_rx() || get_rank()->schedule_over_in != ids[0] || get_core()->get_pe_type() != 0)
+        return 0;
+    const PEAT_Clock gap = t_time.func.out - nested_events.back()->t_time.func.out - event_parts.epilog;
+    return __max__(__min__(handling_cost(rx_message.tr_env.t_id, get_rx_bytes()), gap), (PEAT_Clock)0);
 }
 /* The turn of an arrived short message on the processor of this rank (see PET_QUEUE_HANDLING), clk: not before. The message counts as
    received when its turn comes: the time to handle the last one is in the epilog of the waiting call */
@@ -253,13 +275,17 @@ void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
     copy_free = rx_message.finish + handling_cost(t, get_rx_bytes());
 }
 #endif
+PEAT_Clock PET_ToR_Event::copy_time(const TE_Event &message)
+{
+    return message.tr_env.get_cpu_times() + (PEAT_Clock)(message.size / message.tr_env.general_bw);
+}
 /* The processor of this rank copies the data of rendezvous messages (PET_Copied_By), one message after another: the next one waits
    until the copy before it and its cost are over. Returns when the turn of this message comes */
 PEAT_Clock PET_ToR_Event::queue_copy(PEAT_Clock clk_start, const TE_Event &message)
 {
     PEAT_Clock &copy_free = get_rank()->copy_free;
     clk_start = __max__(clk_start, copy_free);
-    copy_free = clk_start + message.tr_env.get_cpu_times() + (PEAT_Clock)(message.size / message.tr_env.general_bw);
+    copy_free = clk_start + copy_time(message);
     return clk_start;
 }
 PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
@@ -967,6 +993,10 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Estimation not started.\n");
         }
         set_estimated();
+#ifdef PET_QUEUE_HANDLING
+        if (get_pass_before_end() > 0) // the pass is in this call
+            get_rank()->schedule_over_in = PEAT_INVALID_INDEX;
+#endif
         if (!is_persistent_init())
             put_transport_event_stat();
         if (container_event && is_non_block()) { // issued by the progress inside of another call: the processor does not copy meanwhile

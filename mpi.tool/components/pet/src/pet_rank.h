@@ -252,6 +252,8 @@ class PET_Rank
     }
     void collect_garbage();
     PEAT_Clock copy_free = 0; // the processor copies rendezvous messages one by one (PET_Copied_By): busy until then
+    std::map<std::pair<PEAT_MPI_Comm, PEAT_MPI_Tag>, PEAT_Signed_Num> schedule_transfers; // MPIC_Isend, MPIC_Irecv of a collective: started and not released yet
+    PEAT_UID schedule_over_in = PEAT_INVALID_INDEX;                                      // the call whose last handled message has ended a nonblocking collective
 #ifdef PET_QUEUE_HANDLING
     std::vector<PET_ToR_Event *> held_arrivals; // messages that have come and wait for a call that polls: rendezvous copies, short messages of nonblocking collectives, data to be answered (is_answered())
 #endif

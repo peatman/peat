@@ -210,7 +210,7 @@ PEAT_Bool PET_Function_Splitter::get_record_cost(const PET_Func_ID_Pair &func_id
     return true;
 }
 
-/* the pair, else the function called by itself, else by any other one; else the same on the memory of the node */
+/* the pair, else the function called by itself, else by any other one; else MPI_Waitall for MPIC_Waitall; else the same on the memory of the node */
 const PET_Function_Splitter::Ranks *PET_Function_Splitter::find_function(PET_Transports t, const PET_Func_ID_Pair &func_id_pair) const
 {
     const std::map<PET_Func_ID_Pair, Ranks> &functions = func_split_env[t];
@@ -224,6 +224,8 @@ const PET_Function_Splitter::Ranks *PET_Function_Splitter::find_function(PET_Tra
     }
     if (it != functions.end())
         return &it->second;
+    if (func_id_pair.id == MPIC_WAITALL_ID) // MPIR_Waitall does the work of both
+        return find_function(t, PET_Func_ID_Pair(MPI_WAITALL_ID, MPI_WAITALL_ID));
     if (t == PET_TRANSPORT_HBM || t == PET_TRANSPORT_QPI)
         return find_function(PET_TRANSPORT_DDR, func_id_pair);
     return NULL;

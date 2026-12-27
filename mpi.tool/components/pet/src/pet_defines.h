@@ -47,9 +47,14 @@
    arrived short message takes the time of the epilog of MPI_Recv (function split profile; none: no time) before the next message or
    copy gets its turn. So does the RTS of a rendezvous message that finds the processor busy, before its copy: an idle one handles it
    within the latency. The news that a copy is over takes the time of a short send from the receiver and, if the sender is busy, of the
-   same epilog from the sender. Inside a blocking collective all this is in the trace already, between the nested records. And a message
-   is copied or handled only when a call of the rank polls: MPI_Wait*, MPI_Test* and the blocking calls do, MPI_Start(all) and the
-   nonblocking calls do not (--progress-engine 0). Off: nothing of it takes time, a copy may start in any call. */
+   same epilog from the sender. For the blocking calls inside a blocking collective all this is in the trace already, between the nested
+   records; for MPIC_Isend and MPIC_Irecv, which MPIC_Waitall waits for, it is not. A message handled after one that has ended a
+   nonblocking collective (its last receive or rendezvous send) in the same call costs one more epilog: MPICH leaves such a pass of its
+   progress engine without a look at the queue of messages (PET_Completion_Event::get_pass_before_message(), for the message of the call
+   itself PET_ToR_Event::get_pass_before_end()). A call that sends handles the messages of others after its own send
+   (PET_ToR_Event::send_cost()). And a message is copied or handled only when a call of the rank polls: MPI_Wait*, MPI_Test* and the
+   blocking calls do, MPI_Start(all) and the nonblocking calls do not (--progress-engine 0). Off: nothing of it takes time, a copy may
+   start in any call. */
 #define PET_QUEUE_HANDLING
 /* Sanity check, off by default (-DPET_CHECK_REFS): a transfer in a TE timeline is counted in the events it names
    as an estimation event is, and pet aborts where an event is destroyed that a transfer or an estimation event still

@@ -89,8 +89,11 @@ Options list:
   of the epilog of MPI_Recv in the function split file (-f; without it they take no time). The receiver spends it on the RTS of a
   rendezvous message too when that finds it busy (an idle one does it within the latency), and the sender on the news that the
   copy is over. A copy of the receiver begins only when a call of its rank polls (MPI_Wait*, MPI_Test*, blocking calls), not in
-  MPI_Start(all) or a nonblocking call. The messages of nonblocking and persistent collectives follow the same rules, in blocking
-  collectives the handling is in the trace already (off: PET_QUEUE_HANDLING in src/pet_defines.h).
+  MPI_Start(all) or a nonblocking call. The messages of nonblocking and persistent collectives follow the same rules, and so do
+  those that a blocking collective sends and receives with nonblocking calls inside (MPIC_Isend, MPIC_Irecv, MPIC_Waitall); for its
+  blocking calls the handling is in the trace already. When a message ends a nonblocking collective inside another call, the next one
+  handled in that call, its own one included, costs this time once more: MPICH leaves such a pass of its progress engine early. A
+  call that sends handles the messages of others after its own send (off: PET_QUEUE_HANDLING in src/pet_defines.h).
   On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty (pet tells it)
 --no-pe-split= (-p) [prolog,meat,epilog] the part that gets the whole time of a call without transport-API records
   (default epilog: CPU time; meat: transfer time)
