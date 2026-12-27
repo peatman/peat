@@ -42,45 +42,65 @@ PEAT_Num PET_ToR_Event::check_for_outstanding_progress_messages(PEAT_Clock clk)
     return 0;
 }
 
-PEAT_Bool PET_ToR_Event::is_rdv(PEAT_DIRECTION direction) const
+PEAT_Bool PET_ToR_Event::waits_for_receiver(PET_DIRECTION direction) const
 {
     // assert( !(check_rx() && !check_tx()) ); //mpi_recv must not call this
     PEAT_Bool r;
-    if (direction == PEAT_DIRECTION_TX && check_tx()) {
+    if (direction == PET_DIRECTION_TX && check_tx()) {
         r = (t_bytes >= get_core()->get_eager_threshold(is_smp(direction), global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK))) || global_func_id.check_property(func_id, PEAT_PROP_DATA_SYNC);
         return r;
     }
-    if (direction == PEAT_DIRECTION_RX && check_rx()) {
+    if (direction == PET_DIRECTION_RX && check_rx()) {
         r = (t_bytes >= get_core()->get_eager_threshold(is_smp(direction), global_func_id.check_property(peer_func_id, PEAT_PROP_NON_BLOCK))) || global_func_id.check_property(peer_func_id, PEAT_PROP_DATA_SYNC);
         return r;
     }
     // warning(pet_core, this, NULL, "Wrong rdv direction selector.\n");
     return false;
 }
-PEAT_Bool PET_ToR_Event::is_smp(PEAT_DIRECTION direction) const
+PEAT_Bool PET_ToR_Event::is_rdv(PET_DIRECTION direction) const
+{
+    return waits_for_receiver(direction) && !is_answered(direction);
+}
+PEAT_Bool PET_ToR_Event::is_answered(PET_DIRECTION direction) const
+{
+    return get_core()->network_data_at_once() && !is_smp(direction) && waits_for_receiver(direction);
+}
+/* A message sent at once has come: the progress engine of this rank answers it, the receive may begin later. A rank outside of MPI
+   answers with its next call that polls */
+void PET_ToR_Event::answer_arrived(PEAT_Clock clk)
+{
+#ifdef PET_QUEUE_HANDLING
+    if (get_core()->get_pe_type() == 0 && !rank_in_call()) {
+        get_rank()->held_arrivals.push_back(this);
+        return;
+    }
+#endif
+    submit(clk, EET_ACK, this, this, NULL);
+}
+PEAT_Bool PET_ToR_Event::is_smp(PET_DIRECTION direction) const
 {
     return get_core()->get_ptp()->is_SMP_tgt(rank, peer_rank);
 };
 
-PEAT_Bool PET_ToR_Event::get_up_status(PEAT_DIRECTION direction) const
+PEAT_Bool PET_ToR_Event::get_up_status(PET_DIRECTION direction) const
 {
     if (is_smp(direction))
         return is_rdv(direction); // smp transfers are acked
-    return get_core()->get_up_status();
+    return get_core()->get_up_status() || is_answered(direction);
 }
 PEAT_Bool PET_ToR_Event::check_up_status() const
 {
     if (check_tx()) {
-        if (is_smp(PEAT_DIRECTION_TX))
-            return is_rdv(PEAT_DIRECTION_TX); // smp transfers are acked
+        if (is_smp(PET_DIRECTION_TX))
+            return is_rdv(PET_DIRECTION_TX); // smp transfers are acked
         for (std::list<PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it) {
             if (transport_event_it->is_any_rx() && !transport_event_it->is_peek() && !transport_event_it->is_poll())
                 return true;
         }
     }
     if (check_rx()) {
-        if (is_smp(PEAT_DIRECTION_RX))
-            return is_rdv(PEAT_DIRECTION_RX); // smp transfers are acked
+        if (is_smp(PET_DIRECTION_RX))
+            return is_rdv(PET_DIRECTION_RX); // smp transfers are acked
         for (std::list<PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it) {
             if (transport_event_it->is_any_tx() && !transport_event_it->is_peek() && !transport_event_it->is_poll())
                 return true;
@@ -89,7 +109,7 @@ PEAT_Bool PET_ToR_Event::check_up_status() const
     return false;
 }
 
-PEAT_Bool PET_ToR_Event::is_short(PEAT_Transports t) const
+PEAT_Bool PET_ToR_Event::is_short(PET_Transports t) const
 {
     PEAT_Bool r = t_bytes < get_core()->get_short_threshold(t);
     return r;
@@ -191,7 +211,7 @@ PEAT_Bool PET_ToR_Event::place_rts(PEAT_Clock clk_start)
         rts_evt.src = rank;
         rts_evt.type = TE_Event_RTS;
         rts_evt.owner = this;
-        rts_evt.size = PEAT_CONTROL_SIZE; // special transport for rts
+        rts_evt.size = PET_CONTROL_SIZE; // special transport for rts
         get_core()->assign_transport(rts_evt, func_id, parent_func_id);
         rts_evt.size = 0;
         rts_evt.start = clk_start + rts_evt.tr_env.pre_delay;
@@ -212,10 +232,10 @@ PEAT_Bool PET_ToR_Event::costs_handling() const
     return true;
 }
 /* What the processor of this rank spends on an arrived message besides the copy of a rendezvous one: the epilog of MPI_Recv */
-PEAT_Clock PET_ToR_Event::handling_cost(PEAT_Transports t, PEAT_Message_Size bytes) const
+PEAT_Clock PET_ToR_Event::handling_cost(PET_Transports t, PEAT_Message_Size bytes) const
 {
-    PEAT_Time_Parts parts;
-    if (get_core()->get_func_split()->get_func_split(t, PEAT_Func_ID_Pair(MPI_RECV_ID, MPI_RECV_ID), 2, bytes, parts))
+    PET_Time_Parts parts;
+    if (get_core()->get_func_split()->get_func_split(t, PET_Func_ID_Pair(MPI_RECV_ID, MPI_RECV_ID), 2, bytes, parts))
         return (PEAT_Clock)(parts.epilog * get_core()->get_mpi_cpu_ratio(rank));
     return 0;
 }
@@ -223,8 +243,8 @@ PEAT_Clock PET_ToR_Event::handling_cost(PEAT_Transports t, PEAT_Message_Size byt
    received when its turn comes: the time to handle the last one is in the epilog of the waiting call */
 void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
 {
-    const PEAT_Transports t = rx_message.tr_env.t_id;
-    if (is_handled || rx_message.finish <= 0 || !check_real_rx() || is_rdv(PEAT_DIRECTION_RX) || get_core()->copied_by(t) == PEAT_COPIED_BY_ADAPTER ||
+    const PET_Transports t = rx_message.tr_env.t_id;
+    if (is_handled || rx_message.finish <= 0 || !check_real_rx() || is_rdv(PET_DIRECTION_RX) || get_core()->copied_by(t) == PET_COPIED_BY_ADAPTER ||
         !costs_handling())
         return;
     is_handled = true;
@@ -233,7 +253,7 @@ void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
     copy_free = rx_message.finish + handling_cost(t, get_rx_bytes());
 }
 #endif
-/* The processor of this rank copies the data of rendezvous messages (PEAT_Copied_By), one message after another: the next one waits
+/* The processor of this rank copies the data of rendezvous messages (PET_Copied_By), one message after another: the next one waits
    until the copy before it and its cost are over. Returns when the turn of this message comes */
 PEAT_Clock PET_ToR_Event::queue_copy(PEAT_Clock clk_start, const TE_Event &message)
 {
@@ -249,11 +269,11 @@ PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
         cts_evt.dst = get_rx_peer_rank();
         cts_evt.src = rank;
         cts_evt.owner = this;
-        cts_evt.size = PEAT_CONTROL_SIZE; // special transport for cts
+        cts_evt.size = PET_CONTROL_SIZE; // special transport for cts
         cts_evt.type = TE_Event_CTS;
         get_core()->assign_transport(cts_evt, func_id, parent_func_id);
         cts_evt.size = 0;
-        if (get_core()->copied_by(cts_evt.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER && partitions <= 0) { // the parts of a partitioned one come when they are ready
+        if (get_core()->copied_by(cts_evt.tr_env.t_id) == PET_COPIED_BY_RECEIVER && partitions <= 0) { // the parts of a partitioned one come when they are ready
             TE_Event message; // the one this CTS asks for, with the transport of its send
             message.src = get_rx_peer_rank();
             message.dst = rank;
@@ -264,7 +284,7 @@ PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
 #ifdef PET_QUEUE_HANDLING
             // the latency of the RTS has its handling by an idle processor in it, a busy one gets to it only now
             if (costs_handling())
-                clk_start = __max__(clk_start, get_rank()->copy_free + handling_cost(cts_evt.tr_env.t_id, PEAT_CONTROL_SIZE));
+                clk_start = __max__(clk_start, get_rank()->copy_free + handling_cost(cts_evt.tr_env.t_id, PET_CONTROL_SIZE));
 #endif
             clk_start = queue_copy(clk_start, message);
 #ifdef PET_QUEUE_HANDLING
@@ -289,13 +309,13 @@ PEAT_Bool PET_ToR_Event::place_message(PEAT_Clock clk_start)
         send_evt.owner = this;
         send_evt.type = TE_Event_Message_TX;
         get_core()->assign_transport(send_evt, translate_func_id(), translate_parent_func_id());
-        if (is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PEAT_COPIED_BY_SENDER)
+        if (is_rdv(PET_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PET_COPIED_BY_SENDER)
             clk_start = queue_copy(clk_start, send_evt);
-        if (is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER)
+        if (is_rdv(PET_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PET_COPIED_BY_RECEIVER)
             send_evt.tr_env.general_lat = 1; // the receiver has the data when its copy is over
         send_evt.start = clk_start + send_evt.tr_env.pre_delay;
         send_evt.is_blocking = guess_blocking();
-        if (get_core()->gathers_transport_stat() && get_event_type() == PET_EVENT_TYPE_TOR && !is_non_block() && !is_rdv(PEAT_DIRECTION_TX) && init_ids.empty())
+        if (get_core()->gathers_transport_stat() && get_event_type() == PET_EVENT_TYPE_TOR && !is_non_block() && !waits_for_receiver(PET_DIRECTION_TX) && init_ids.empty())
             send_evt.o_sent = o_time.pe.out;
         tx_message = *(get_core()->insert_te_event(&send_evt));
     }
@@ -303,7 +323,7 @@ PEAT_Bool PET_ToR_Event::place_message(PEAT_Clock clk_start)
 }
 PEAT_Bool PET_ToR_Event::is_partitioned_send() const
 {
-    return partitions > 0 && !is_persistent_init() && check_tx() && get_core()->get_partitioned_mode() != PEAT_PARTITIONED_START;
+    return partitions > 0 && !is_persistent_init() && check_tx() && get_core()->get_partitioned_mode() != PET_PARTITIONED_START;
 }
 void PET_ToR_Event::partitions_ready(PEAT_Num count, PEAT_Clock clk)
 {
@@ -313,12 +333,12 @@ void PET_ToR_Event::partitions_ready(PEAT_Num count, PEAT_Clock clk)
 }
 void PET_ToR_Event::place_partitions(PEAT_Clock clk_start)
 {
-    if (is_rdv(PEAT_DIRECTION_TX) && !part_cts)
+    if (is_rdv(PET_DIRECTION_TX) && !part_cts)
         return; // the receiver is not there yet: its CTS sends what is ready by then
     const PEAT_Num parts = part_ready - part_sent;
     if (parts <= 0)
         return;
-    if (get_core()->get_partitioned_mode() == PEAT_PARTITIONED_LAST && part_ready < partitions)
+    if (get_core()->get_partitioned_mode() == PET_PARTITIONED_LAST && part_ready < partitions)
         return;
     const PEAT_Bool last = part_sent + parts >= partitions;
     TE_Event send_evt;
@@ -329,7 +349,7 @@ void PET_ToR_Event::place_partitions(PEAT_Clock clk_start)
     send_evt.type = TE_Event_Message_TX;
     send_evt.last_part = last;
     get_core()->assign_transport(send_evt, translate_func_id(), translate_parent_func_id());
-    if (is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PEAT_COPIED_BY_SENDER)
+    if (is_rdv(PET_DIRECTION_TX) && get_core()->copied_by(send_evt.tr_env.t_id) == PET_COPIED_BY_SENDER)
         clk_start = queue_copy(clk_start, send_evt);
     send_evt.start = clk_start + send_evt.tr_env.pre_delay;
     send_evt.is_blocking = guess_blocking();
@@ -345,7 +365,7 @@ PEAT_Bool PET_ToR_Event::place_ack(PEAT_Clock clk_start)
         TE_Event ack_evt;
         ack_evt.dst = get_rx_peer_rank();
         ack_evt.src = rank;
-        ack_evt.size = PEAT_CONTROL_SIZE;
+        ack_evt.size = PET_CONTROL_SIZE;
         ack_evt.owner = this;
         ack_evt.type = TE_Event_ACK;
         get_core()->assign_transport(ack_evt, func_id, parent_func_id);
@@ -436,11 +456,11 @@ PEAT_Bool PET_ToR_Event::estimate_blocked()
         if (estimation_started) {
             PEAT_Clock sub_t = 0;
             PEAT_Clock f_in = e_time.mpi.in + event_parts.prolog;
-            // PEAT_Clock m_in = get_message_start(PEAT_DIRECTION_TX);
+            // PEAT_Clock m_in = get_message_start(PET_DIRECTION_TX);
             PEAT_Clock f_out = f_in + event_parts.meat;
-            PEAT_Clock m_out = get_ack_finish(PEAT_DIRECTION_TX);
+            PEAT_Clock m_out = get_ack_finish(PET_DIRECTION_TX);
             PEAT_Bool is_blocking = guess_blocking(); //! is_short(tx_message.tr_env.t_id);
-            if (!(is_blocking || is_rdv(PEAT_DIRECTION_TX))) {
+            if (!(is_blocking || waits_for_receiver(PET_DIRECTION_TX))) {
                 PEAT_Clock cpu_times = get_pre_transport()->get_cpu_times();
                 sub_t = f_out - f_in - cpu_times;
                 sub_t = clamp_sub_t_to_nested(sub_t, f_out);
@@ -480,9 +500,9 @@ PEAT_Bool PET_ToR_Event::estimate_blocked()
     if (check_rx()) {
         if (estimation_started) {
             PEAT_Clock f_in = e_time.mpi.in + event_parts.prolog;
-            PEAT_Clock m_in = get_message_start(PEAT_DIRECTION_RX);
+            PEAT_Clock m_in = get_message_start(PET_DIRECTION_RX);
             PEAT_Clock f_out = f_in + event_parts.meat;
-            PEAT_Clock m_out = get_up_status(PEAT_DIRECTION_RX) ? get_ack_start() : get_message_finish(PEAT_DIRECTION_RX);
+            PEAT_Clock m_out = get_up_status(PET_DIRECTION_RX) ? get_ack_start() : get_message_finish(PET_DIRECTION_RX);
             PEAT_Clock sub_t = f_out - m_out;
             if (m_out > 0) {
                 // event_parts.stat.transport = m_out - m_in;
@@ -525,10 +545,10 @@ PEAT_Bool PET_ToR_Event::estimate_nonblocked()
     }
     if (check_tx() && estimation_started && !finish_calculations) {
         PEAT_Clock f_in = e_time.mpi.in + event_parts.prolog;
-        PEAT_Clock m_in = is_rdv(PEAT_DIRECTION_TX) ? get_rts_start() : get_message_start(PEAT_DIRECTION_TX);
+        PEAT_Clock m_in = is_rdv(PET_DIRECTION_TX) ? get_rts_start() : get_message_start(PET_DIRECTION_TX);
         PEAT_Clock f_out = f_in + event_parts.meat;
-        PEAT_Clock m_out = is_rdv(PEAT_DIRECTION_TX) ? get_rts_finish(PEAT_DIRECTION_TX) : get_message_finish(PEAT_DIRECTION_TX);
-        PEAT_Bool is_blocking = guess_blocking(); //  is_rdv( PEAT_DIRECTION_TX ) ? rts.is_blocking : tx_message.is_blocking;
+        PEAT_Clock m_out = is_rdv(PET_DIRECTION_TX) ? get_rts_finish(PET_DIRECTION_TX) : get_message_finish(PET_DIRECTION_TX);
+        PEAT_Bool is_blocking = guess_blocking(); //  is_rdv( PET_DIRECTION_TX ) ? rts.is_blocking : tx_message.is_blocking;
         // PEAT_Clock cpu_times = is_rdv() ? rts.get_cpu_times() : tx_message.get_cpu_times();
         if (m_out > 0 || (!(is_blocking) && m_in > 0)) {
             // warning( pet_core, this, "Abnormal path used...\n" );
@@ -561,9 +581,9 @@ PEAT_Bool PET_ToR_Event::estimate_nonblocked()
     }
     if (check_rx() && estimation_started && !finish_calculations) {
         PEAT_Clock f_in = e_time.mpi.in + event_parts.prolog;
-        PEAT_Clock m_in = get_message_start(PEAT_DIRECTION_RX) < 0 ? get_cts_start() : get_message_start(PEAT_DIRECTION_RX);
+        PEAT_Clock m_in = get_message_start(PET_DIRECTION_RX) < 0 ? get_cts_start() : get_message_start(PET_DIRECTION_RX);
         PEAT_Clock f_out = f_in + event_parts.meat;
-        PEAT_Clock m_out = get_message_finish(PEAT_DIRECTION_RX) < 0 ? get_cts_finish(PEAT_DIRECTION_RX) : get_message_finish(PEAT_DIRECTION_RX);
+        PEAT_Clock m_out = get_message_finish(PET_DIRECTION_RX) < 0 ? get_cts_finish(PET_DIRECTION_RX) : get_message_finish(PET_DIRECTION_RX);
         PEAT_Clock sub_t = f_out - m_out;
         if (m_out > 0) {
             // event_parts.stat.transport = m_out - m_in;
@@ -609,9 +629,9 @@ PEAT_Bool PET_ToR_Event::ready_to_estimate()
     return PET_Local_Event::ready_to_estimate() && completion_received();
 }
 
-PEAT_Clock PET_ToR_Event::get_message_finish(PEAT_DIRECTION direction) const
+PEAT_Clock PET_ToR_Event::get_message_finish(PET_DIRECTION direction) const
 {
-    if ((check_tx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_TX) {
+    if ((check_tx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_TX) {
         if (get_up_status(direction)) {
             if (p_ack.finish > 0) {
                 PEAT_Clock post_delay = p_ack.tr_env.post_delay;
@@ -624,7 +644,7 @@ PEAT_Clock PET_ToR_Event::get_message_finish(PEAT_DIRECTION direction) const
             }
         }
     }
-    if ((check_rx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_RX) {
+    if ((check_rx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_RX) {
         if (rx_message.finish > 0) {
             PEAT_Clock post_delay = rx_message.tr_env.post_delay;
             return rx_message.finish + post_delay;
@@ -633,7 +653,7 @@ PEAT_Clock PET_ToR_Event::get_message_finish(PEAT_DIRECTION direction) const
     return PEAT_INVALID_CLOCK;
 }
 
-PEAT_Clock PET_ToR_Event::get_ack_finish(PEAT_DIRECTION direction) const
+PEAT_Clock PET_ToR_Event::get_ack_finish(PET_DIRECTION direction) const
 {
     if (moves_nothing())
         return e_time.mpi.out;
@@ -659,14 +679,14 @@ PEAT_Clock PET_ToR_Event::get_ack_finish(PEAT_DIRECTION direction) const
     return PEAT_INVALID_CLOCK;
 }
 
-PEAT_Clock PET_ToR_Event::get_rts_finish(PEAT_DIRECTION direction) const
+PEAT_Clock PET_ToR_Event::get_rts_finish(PET_DIRECTION direction) const
 {
-    if ((check_tx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_TX) {
+    if ((check_tx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_TX) {
         if (rts.finish > 0) {
             return rts.finish + rts.tr_env.post_delay;
         }
     }
-    if ((check_rx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_RX) {
+    if ((check_rx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_RX) {
         if (p_rts.finish > 0) {
             return p_rts.finish + p_rts.tr_env.post_delay;
         }
@@ -674,14 +694,14 @@ PEAT_Clock PET_ToR_Event::get_rts_finish(PEAT_DIRECTION direction) const
     return PEAT_INVALID_CLOCK;
 }
 
-PEAT_Clock PET_ToR_Event::get_cts_finish(PEAT_DIRECTION direction) const
+PEAT_Clock PET_ToR_Event::get_cts_finish(PET_DIRECTION direction) const
 {
-    if ((check_rx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_RX) {
+    if ((check_rx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_RX) {
         if (cts.finish > 0) {
             return cts.finish + cts.tr_env.post_delay;
         }
     }
-    if ((check_tx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_TX) {
+    if ((check_tx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_TX) {
         if (p_cts.finish > 0) {
             return p_cts.finish + p_cts.tr_env.post_delay;
         }
@@ -689,11 +709,11 @@ PEAT_Clock PET_ToR_Event::get_cts_finish(PEAT_DIRECTION direction) const
     return PEAT_INVALID_CLOCK;
 }
 
-PEAT_Clock PET_ToR_Event::get_message_start(PEAT_DIRECTION direction) const
+PEAT_Clock PET_ToR_Event::get_message_start(PET_DIRECTION direction) const
 {
-    if ((check_tx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_TX)
+    if ((check_tx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_TX)
         return tx_message.start;
-    if ((check_rx() && direction == PEAT_DIRECTION_AUTO_SELECT) || direction == PEAT_DIRECTION_RX)
+    if ((check_rx() && direction == PET_DIRECTION_AUTO_SELECT) || direction == PET_DIRECTION_RX)
         return rx_message.start;
     return PEAT_INVALID_CLOCK;
 }
@@ -811,7 +831,7 @@ PEAT_MPI_Func_ID PET_ToR_Event::translate_parent_func_id() const
     }
 }
 
-PEAT_Transports PET_ToR_Event::get_msg_transport_id() const
+PET_Transports PET_ToR_Event::get_msg_transport_id() const
 {
     if (check_real_tx()) {
         if (tx_message.start > 0) {
@@ -820,7 +840,7 @@ PEAT_Transports PET_ToR_Event::get_msg_transport_id() const
         if (rts.start > 0) {
             return rts.tr_env.t_id;
         }
-        return PEAT_TRANSPORT_MAX; // No actual transmit occured yet.
+        return PET_TRANSPORT_MAX; // No actual transmit occured yet.
     }
     if (check_real_rx()) {
         if (rx_message.start > 0) {
@@ -829,14 +849,14 @@ PEAT_Transports PET_ToR_Event::get_msg_transport_id() const
         if (cts.start > 0) {
             return cts.tr_env.t_id;
         }
-        return PEAT_TRANSPORT_MAX; // No actual receive occured yet.
+        return PET_TRANSPORT_MAX; // No actual receive occured yet.
     }
     if (!is_persistent_init() && !moves_nothing()) {
         pet_throw_error(pet_core, this, NULL, "No assigned transport (Invalid function:Neither TX nor RX).\n");
     }
-    return PEAT_TRANSPORT_MAX;
+    return PET_TRANSPORT_MAX;
 }
-PEAT_Trasport_Environment *PET_ToR_Event::get_pre_transport()
+PET_Transport_Environment *PET_ToR_Event::get_pre_transport()
 {
     fake_evt.dst = check_tx() ? peer_rank : get_rx_peer_rank(); // a sendrecv may send to MPI_PROC_NULL
     fake_evt.src = rank;
@@ -910,14 +930,14 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             split_event();
             if (!is_persistent_init()) {
                 if (is_partitioned_send()) { // a rendezvous one asks for the CTS now, the data waits for its partitions
-                    if (is_rdv(PEAT_DIRECTION_TX)) {
+                    if (is_rdv(PET_DIRECTION_TX)) {
                         submit(__max__(e_time.mpi.in + event_parts.prolog, event->start), EET_RTS, this, this, NULL);
                     } else if (part_ready > 0) { // marked ready before this call was estimated (other threads)
                         submit(__max__(e_time.mpi.in + event_parts.prolog, event->start), EET_MSG_TX, this, this, NULL);
                     }
                 } else if (check_tx()) {
                     PEAT_Clock appx = 0; // is_non_block() ? event_parts.meat : 0;
-                    if (is_rdv(PEAT_DIRECTION_TX)) {
+                    if (is_rdv(PET_DIRECTION_TX)) {
                         submit(__max__(e_time.mpi.in + event_parts.prolog + appx, event->start), EET_RTS, this, this, NULL);
                     } else {
                         submit(__max__(e_time.mpi.in + event_parts.prolog + appx, event->start), EET_MSG_TX, this, this, NULL);
@@ -925,12 +945,12 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
                 }
                 if (check_rx()) {
                     if (p_rts.finish > 0) {
-                        PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, get_rts_finish(PEAT_DIRECTION_RX)), event->start);
+                        PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, get_rts_finish(PET_DIRECTION_RX)), event->start);
                         submit(start, EET_CTS, this, this, NULL);
                     }
                     if (rx_message.finish > 0) {
-                        if (get_up_status(PEAT_DIRECTION_RX)) {
-                            PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, get_message_finish(PEAT_DIRECTION_RX)), event->start);
+                        if (get_up_status(PET_DIRECTION_RX) && !is_answered(PET_DIRECTION_RX)) {
+                            PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, get_message_finish(PET_DIRECTION_RX)), event->start);
                             submit(start, EET_ACK, this, this, NULL);
                         }
                     }
@@ -1010,7 +1030,7 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         }
         p_rts = event->info;
         if (estimation_started) {
-            PEAT_Clock rts_finish = get_rts_finish(PEAT_DIRECTION_RX);
+            PEAT_Clock rts_finish = get_rts_finish(PET_DIRECTION_RX);
             PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, rts_finish), event->start);
             submit(start, EET_CTS, this, this, NULL);
         }
@@ -1022,7 +1042,7 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         }
 #ifdef PET_QUEUE_HANDLING
         if (pe_type == 0 && ((driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) || (is_non_block() && costs_handling())) &&
-            get_core()->copied_by(p_rts.tr_env.t_id) == PEAT_COPIED_BY_RECEIVER && !rank_polls()) {
+            get_core()->copied_by(p_rts.tr_env.t_id) == PET_COPIED_BY_RECEIVER && !rank_polls()) {
             get_rank()->held_arrivals.push_back(this); // the call that polls sends this event again
             break;
         }
@@ -1058,7 +1078,7 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         p_cts = event->info;
         part_cts = true;
         {
-            PEAT_Clock cts_finish = get_cts_finish(PEAT_DIRECTION_TX);
+            PEAT_Clock cts_finish = get_cts_finish(PET_DIRECTION_TX);
             PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, cts_finish), event->start);
             submit(start, EET_MSG_TX, this, this, NULL);
         }
@@ -1109,8 +1129,8 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         if ((!is_non_block() || pe_type > 0) && estimation_started && !finish_calculations) {
             handle_progress_messages(event->start, false);
         }
-        if (get_up_status(PEAT_DIRECTION_RX)) {
-            PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, get_message_finish(PEAT_DIRECTION_RX)), event->start);
+        if (get_up_status(PET_DIRECTION_RX) && !is_answered(PET_DIRECTION_RX)) {
+            PEAT_Clock start = __max__(__max__(e_time.mpi.in + event_parts.prolog, get_message_finish(PET_DIRECTION_RX)), event->start);
             submit(start, EET_ACK, this, this, NULL);
         }
         break;
@@ -1263,13 +1283,13 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
             tx_message = *te_event;
         peer = (PET_ToR_Event *)get_peer_for_send();
         get_core()->repeat_last_ee_entry(this);
-        if (te_event->last_part && is_rdv(PEAT_DIRECTION_TX) && get_core()->copied_by(te_event->tr_env.t_id) == PEAT_COPIED_BY_RECEIVER) {
+        if (te_event->last_part && is_rdv(PET_DIRECTION_TX) && get_core()->copied_by(te_event->tr_env.t_id) == PET_COPIED_BY_RECEIVER) {
             tx_message.finish += rts.tr_env.general_lat; // the receiver has copied the data, the sender has yet to hear of it
             tx_message.ideal_finish += rts.tr_env.general_lat; // on a free channel too: no overlap
 #ifdef PET_QUEUE_HANDLING
             PEAT_Clock &copy_free = get_rank()->copy_free;
             if (copy_free > tx_message.finish && costs_handling()) { // a busy processor gets to the news only when its turn comes
-                const PEAT_Clock delay = copy_free + handling_cost(te_event->tr_env.t_id, PEAT_CONTROL_SIZE) - tx_message.finish;
+                const PEAT_Clock delay = copy_free + handling_cost(te_event->tr_env.t_id, PET_CONTROL_SIZE) - tx_message.finish;
                 tx_message.finish += delay;
                 tx_message.ideal_finish += delay;
                 copy_free = tx_message.finish;
@@ -1304,6 +1324,8 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
         if (estimation_started) {
             submit(rx_message.finish + te_event->tr_env.post_delay, EET_MSG_RECV, this, this, te_event);
         }
+        if (is_answered(PET_DIRECTION_RX))
+            answer_arrived(rx_message.finish + te_event->tr_env.post_delay);
         break;
     case TE_Event_RTS:
         rts = *te_event;
@@ -1369,7 +1391,7 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
 PEAT_Bool PET_ToR_Event::check_completion()
 {
     if (check_real_tx()) {
-        if (is_rdv(PEAT_DIRECTION_TX) && get_up_status(PEAT_DIRECTION_TX)) {
+        if (waits_for_receiver(PET_DIRECTION_TX) && get_up_status(PET_DIRECTION_TX)) {
             if (p_ack.finish < 0)
                 return false;
         } else {
@@ -1378,7 +1400,7 @@ PEAT_Bool PET_ToR_Event::check_completion()
         }
     }
     if (check_real_rx()) {
-        if (is_rdv(PEAT_DIRECTION_RX) && get_up_status(PEAT_DIRECTION_RX)) {
+        if (waits_for_receiver(PET_DIRECTION_RX) && get_up_status(PET_DIRECTION_RX)) {
             if (ack.finish < 0)
                 return false;
         } else {
@@ -1443,9 +1465,10 @@ PEAT_Bool PET_Probe_Event::bind_own()
         return true;
     }
     const PEAT_Bool smp = get_core()->get_ptp()->is_SMP_tgt(send_key->rank, rank);
-    const PEAT_Bool rdv = size >= get_core()->get_eager_threshold(smp, global_func_id.check_property(send_func_id, PEAT_PROP_NON_BLOCK)) ||
-                          global_func_id.check_property(send_func_id, PEAT_PROP_DATA_SYNC);
-    if (!rdv) { // eager: the message is there as soon as it is sent - nothing to wait for
+    const PEAT_Bool rdv = (size >= get_core()->get_eager_threshold(smp, global_func_id.check_property(send_func_id, PEAT_PROP_NON_BLOCK)) ||
+                           global_func_id.check_property(send_func_id, PEAT_PROP_DATA_SYNC)) &&
+                          (smp || !get_core()->network_data_at_once());
+    if (!rdv) { // no RTS: the message is there as soon as it is sent - nothing to wait for
         set_treat_as_local();
         return true;
     }

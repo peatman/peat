@@ -31,49 +31,6 @@ struct Model_ID;
 #define USE_LOCAL_PARSE
 #endif
 
-struct PEAT_MPI_R4Status {
-    PEAT_Signed_Num index = 0;
-    PEAT_MPI_Tag tag = 0;
-    PEAT_Rank src = 0;
-    PEAT_Message_Size bytes = 0;
-    PEAT_MPI_R4Status() : index(0), tag(0), src(0), bytes(0) {}
-};
-struct PEAT_MPI_Memory_Buffer {
-    PEAT_Addr addr = NULL;
-    PEAT_Message_Size size = 0;
-};
-struct PEAT_Single_Event_Clock {
-    PEAT_Clock total_c, min_c, max_c;
-    PEAT_LNum occ;
-    PEAT_Single_Event_Clock() : total_c(0), min_c(LLONG_MAX), max_c(0), occ(0) {};
-
-    PEAT_Single_Event_Clock(const PEAT_Single_Event_Clock &right)
-    {
-        total_c = right.total_c;
-        min_c = right.min_c;
-        max_c = right.max_c;
-        occ = right.occ;
-    };
-
-    PEAT_Single_Event_Clock &operator=(const PEAT_Single_Event_Clock &right)
-    {
-        total_c = right.total_c;
-        min_c = right.min_c;
-        max_c = right.max_c;
-        occ = right.occ;
-        return *this;
-    };
-
-    PEAT_Single_Event_Clock &operator+=(const PEAT_Single_Event_Clock &right)
-    {
-        total_c += right.total_c;
-        min_c = right.min_c < min_c ? right.min_c : min_c;
-        max_c = right.max_c > max_c ? right.max_c : max_c;
-        occ += right.occ;
-        return *this;
-    };
-};
-
 struct Tractor_Event : public Phase {
     PEAT_Property func_class;
     PEAT_Rank rank;

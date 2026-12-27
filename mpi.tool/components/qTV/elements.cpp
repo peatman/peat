@@ -2354,7 +2354,7 @@ PEAT_Bool Elements::find_coll_most_imbalance()
                 max_end = max_end < event_it->second->e_time.func.out ? event_it->second->e_time.func.out : max_end;
                 max_coll_clock = max_coll_clock < event_it->second->e_time.func.duration() ? event_it->second->e_time.func.duration() : max_coll_clock;
             }
-            PEAT_Viewport v(min_start, max_end);
+            QTV_Viewport v(min_start, max_end);
             double coll_imb = max_end - min_end + max_start - min_start;
             while (candidates.count(max_coll_clock / coll_imb)) max_coll_clock++;
             candidates[max_coll_clock / coll_imb] = v;
@@ -2368,7 +2368,7 @@ PEAT_Bool Elements::find_coll_most_imbalance()
                 min_coll_clock = min_coll_clock > event_it->second->e_time.func.duration() ? event_it->second->e_time.func.duration() : min_coll_clock;
                 max_coll_clock = max_coll_clock < event_it->second->e_time.func.duration() ? event_it->second->e_time.func.duration() : max_coll_clock;
             }
-            PEAT_Viewport v(min_start, max_end);
+            QTV_Viewport v(min_start, max_end);
             while (candidates.count(min_coll_clock / max_coll_clock))
                 max_coll_clock++;
             candidates[min_coll_clock / max_coll_clock] = v;
@@ -2410,7 +2410,7 @@ PEAT_Bool Elements::find_coll_least_bw(PEAT_Message_Size cutoff)
             if (size < cutoff)
                 continue;
             double bw = (double)size / (double)(max_end - min_start);
-            PEAT_Viewport v(min_start, max_end);
+            QTV_Viewport v(min_start, max_end);
             candidates[bw] = v;
             if (candidates.size() > MAX_SIZE)
                 candidates.erase(prev(candidates.end()));
@@ -2443,7 +2443,7 @@ PEAT_Bool Elements::find_p2p_most_imbalance()
 
             lstart = std::min(mess_it->second.from->e_time.func.in, mess_it->second.to->e_time.func.in);
             lend = std::max(mess_it->second.from->e_time.func.out, mess_it->second.to->e_time.func.out);
-            PEAT_Viewport v(lstart, lend);
+            QTV_Viewport v(lstart, lend);
             candidates[1.0 / (double)diff] = v;
             if (candidates.size() > MAX_SIZE)
                 candidates.erase(prev(candidates.end()));
@@ -2477,7 +2477,7 @@ PEAT_Bool Elements::find_p2p_least_bw(PEAT_Message_Size cutoff)
 
             lstart = std::min(mess_it->second.from->e_time.func.in, mess_it->second.to->e_time.func.in);
             lend = std::max(mess_it->second.from->e_time.func.out, mess_it->second.to->e_time.func.out);
-            PEAT_Viewport v(lstart, lend);
+            QTV_Viewport v(lstart, lend);
             candidates[bw] = v;
             if (candidates.size() > MAX_SIZE)
                 candidates.erase(prev(candidates.end()));
@@ -2515,7 +2515,7 @@ PEAT_Bool Elements::find_p2p_late(bool sender)
                     continue;
                 wait = recv_in - send_in;
             }
-            PEAT_Viewport v(std::min(send_in, recv_in), std::max(m.from->e_time.func.out, m.to->e_time.func.out));
+            QTV_Viewport v(std::min(send_in, recv_in), std::max(m.from->e_time.func.out, m.to->e_time.func.out));
             candidates[1.0 / (double)wait] = v;
             if (candidates.size() > MAX_SIZE)
                 candidates.erase(prev(candidates.end()));

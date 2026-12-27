@@ -24,6 +24,14 @@
 #include <QFileInfo>
 #include <QString>
 
+struct QTV_Node_Desc {
+    PEAT_Node number = 0;
+    PEAT_FREQ freq = 0;
+    PEAT_Clock clocks = 0;
+    std::string name;
+    std::vector<PEAT_Rank> ranks;
+};
+
 class Trace_Info
 {
   public:
@@ -48,7 +56,7 @@ class Trace_Info
     std::vector<PEAT_UID> messages_in_rank;
     std::vector<PEAT_UID> events_in_rank;
     std::vector<PEAT_MPI_Time> mpi_times;
-    std::vector<PEAT_Node_Desc> nodes;
+    std::vector<QTV_Node_Desc> nodes;
     std::map<PEAT_Rank, Times_Sync> rank_times;
     QStringList src_dirs;
     QString trace_info_file;

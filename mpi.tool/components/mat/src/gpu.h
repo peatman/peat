@@ -42,17 +42,17 @@ struct GPU_Event { // tsc_u_time is for debugging purposes only!
     Phase completion;
 };
 
-struct PEAT_GPU_Record {
+struct MAT_GPU_Record {
     PEAT_MPI_Func_ID func_id;
     PEAT_Collective_Bytes send_bytes, recv_bytes;
     std::map<PEAT_Rank, std::string> comp_funcs; // map<source_rank, destination_properties>
     PEAT_Rank root, size;
     PEAT_MPI_Comm comm;
-    PEAT_GPU_Record() : root(PEAT_INVALID_INDEX), size(PEAT_INVALID_SIZE), comm(0)
+    MAT_GPU_Record() : root(PEAT_INVALID_INDEX), size(PEAT_INVALID_SIZE), comm(0)
     {
         func_id = TMPI_FUNC_ID_NONE;
     };
-    PEAT_Bool operator<(const PEAT_GPU_Record &right) const
+    PEAT_Bool operator<(const MAT_GPU_Record &right) const
     {
         if (size < right.size)
             return true;
@@ -93,7 +93,7 @@ struct Memory_Region {
     PEAT_Handle handle;
     PEAT_Message_Size size;
 };
-struct PEAT_Reduced_Event_Info {
+struct MAT_Reduced_Event_Info {
     PEAT_Time time;
     PEAT_MPI_Func_ID func_id;
     PEAT_Event_IDs ids;
@@ -103,12 +103,12 @@ struct Memory_Transfer {
     PEAT_Handle handle;
     Memory_Region from, to;
     PEAT_Message_Size size;
-    PEAT_Reduced_Event_Info init, completion;
+    MAT_Reduced_Event_Info init, completion;
 };
 
 struct Region_Exec {
     PEAT_Handle handle;
-    PEAT_Reduced_Event_Info init, completion;
+    MAT_Reduced_Event_Info init, completion;
 };
 
 // An OpenCL enqueue call waiting for the call that completes it (clWaitForEvents on its event or on an event that
@@ -119,7 +119,7 @@ struct CL_Command {
     PEAT_Message_Size bytes;
     bool is_transfer;
     std::vector<PEAT_Handle> waits;
-    PEAT_Reduced_Event_Info init;
+    MAT_Reduced_Event_Info init;
     int pc_ctl;
 };
 
@@ -151,11 +151,11 @@ class GPU : public Outputs
     // call time when the statistic is printed
     void flush_pending();
     void enqueue_cl(const PEAT_Rank rank, const Tractor_Event &event, bool is_transfer, PEAT_Message_Size bytes, PEAT_Handle kernel, bool blocking);
-    void finish_cl(const PEAT_Rank rank, const CL_Command &cmd, const PEAT_Reduced_Event_Info &completion, const Tractor_Event *by);
+    void finish_cl(const PEAT_Rank rank, const CL_Command &cmd, const MAT_Reduced_Event_Info &completion, const Tractor_Event *by);
     void complete_cl_event(const PEAT_Rank rank, const Tractor_Event &event, PEAT_Handle handle);
     void complete_cl_queue(const PEAT_Rank rank, const Tractor_Event &event, PEAT_Handle queue);
     bool cl_in_order(const PEAT_Rank rank, PEAT_Handle queue) const;
-    void finish_cl_before(const PEAT_Rank rank, const Tractor_Event &event, const PEAT_Reduced_Event_Info &completion, std::list<CL_Command> &pending,
+    void finish_cl_before(const PEAT_Rank rank, const Tractor_Event &event, const MAT_Reduced_Event_Info &completion, std::list<CL_Command> &pending,
                           std::list<CL_Command>::iterator upto, PEAT_Handle queue, std::vector<PEAT_Handle> &deps);
 
     // CUDA (tractor's t_cupti.cpp): a host CUDA call and the GPU records it caused have the same CUPTI correlation id
@@ -184,18 +184,18 @@ class GPU : public Outputs
     std::map<PEAT_Rank, std::list<CL_Command>> cl_pending;
     std::map<PEAT_Rank, std::map<PEAT_Handle, bool>> cl_out_of_order; // queue -> created with CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE
     struct Cuda_GPU_Record { // a GPU record (kernel, copy, ...) of a CUDA call
-        PEAT_Reduced_Event_Info info;
+        MAT_Reduced_Event_Info info;
         PEAT_Message_Size bytes;
         PEAT_Handle stream;
         int pc_ctl;
     };
-    std::map<PEAT_Rank, std::map<PEAT_ULNum, PEAT_Reduced_Event_Info>> cuda_calls;        // correlation -> host call
+    std::map<PEAT_Rank, std::map<PEAT_ULNum, MAT_Reduced_Event_Info>> cuda_calls;        // correlation -> host call
     std::map<PEAT_Rank, std::map<PEAT_ULNum, std::vector<Cuda_GPU_Record>>> cuda_waiting; // correlation -> GPU records read before their call
-    void bind_cuda(const PEAT_Rank rank, const PEAT_Reduced_Event_Info &call, const Cuda_GPU_Record &gpu);
+    void bind_cuda(const PEAT_Rank rank, const MAT_Reduced_Event_Info &call, const Cuda_GPU_Record &gpu);
 
   public:
-    std::map<int, std::map<PEAT_GPUT_Record, PEAT_Single_Event_Clock>> printed_gpu_transfers;
-    std::map<int, std::map<PEAT_GPUE_Record, PEAT_Single_Event_Clock>> printed_gpu_executions;
+    std::map<int, std::map<MAT_GPUT_Record, MAT_Clock_Stat>> printed_gpu_transfers;
+    std::map<int, std::map<MAT_GPUE_Record, MAT_Clock_Stat>> printed_gpu_executions;
 };
 
 #endif // __GPU_H__

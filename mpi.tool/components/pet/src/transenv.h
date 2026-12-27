@@ -18,25 +18,47 @@
 
 #ifndef __TRANSENV_H__
 #define __TRANSENV_H__
-#include "common_plain_types.h"
+#include "pet_types.h"
 #include "limits.h"
 
-// whose processor copies the data of a rendezvous message, one message after another (the last field of line 80 of a profile)
-enum PEAT_Copied_By {
-    PEAT_COPIED_BY_ADAPTER = 0, // nobody's
-    PEAT_COPIED_BY_RECEIVER = 1,
-    PEAT_COPIED_BY_SENDER = 2,
-    PEAT_COPIED_BY_MAX
+enum PET_Transports {
+    PET_TRANSPORT_DDR = 0,
+    PET_TRANSPORT_HBM,
+    PET_TRANSPORT_QPI,
+    PET_TRANSPORT_NIC,
+    PET_TRANSPORT_COLLECTIVE,
+    PET_TRANSPORT_MAX
 };
-struct PEAT_Trasport_Environment {
+inline PET_Transports t_inc(PET_Transports s)
+{
+    int s_inc = static_cast<int>(s);
+    s_inc++;
+    return static_cast<PET_Transports>(s_inc);
+}
+// which of the measured times of a profile is used
+enum PET_Transport_Selector {
+    PET_Transport_Selector_MIN,
+    PET_Transport_Selector_AVG,
+    PET_Transport_Selector_MEDIAN,
+    PET_Transport_Selector_MAX
+};
+
+// whose processor copies the data of a rendezvous message, one message after another (the last field of line 80 of a profile)
+enum PET_Copied_By {
+    PET_COPIED_BY_ADAPTER = 0, // nobody's
+    PET_COPIED_BY_RECEIVER = 1,
+    PET_COPIED_BY_SENDER = 2,
+    PET_COPIED_BY_MAX
+};
+struct PET_Transport_Environment {
     PEAT_FREQ frequency = PEAT_INVALID_CLOCK; //(in Hz) of the ticks
                               // all times below are in ticks
     PEAT_BW general_bw = 0.0;
-    PEAT_LAT general_lat = 0;
+    PET_LAT general_lat = 0;
     PEAT_Float cross_packet_delay = PEAT_INVALID_CLOCK;
-    PEAT_LAT pre_delay = 0;
-    PEAT_LAT post_delay = 0;
-    PEAT_Transports t_id = PEAT_TRANSPORT_MAX;
+    PET_LAT pre_delay = 0;
+    PET_LAT post_delay = 0;
+    PET_Transports t_id = PET_TRANSPORT_MAX;
     PEAT_MPI_Func_ID func_id = TMPI_FUNC_ID_NONE;
     PEAT_Bool initialized = false;
     PEAT_Signed_Num is_parallel = 0;
@@ -48,25 +70,27 @@ struct PEAT_Trasport_Environment {
         return (PEAT_Clock)(pre_delay + post_delay);
     };
 };
-struct PEAT_Ext_Trasport_Environment : public PEAT_Trasport_Environment {
+struct PET_Ext_Transport_Environment : public PET_Transport_Environment {
     PEAT_FREQ cpu_frequency = 0; // of the processor the profile was measured on, 0: the profile does not tell
     PEAT_Message_Size eager_threshold = 0; // messages of this size and longer go by rendezvous, 0: the profile does not tell
-    PEAT_Copied_By copied_by = PEAT_COPIED_BY_ADAPTER; // the data of a rendezvous message
+    PET_Copied_By copied_by = PET_COPIED_BY_ADAPTER; // the data of a rendezvous message
+    PEAT_Bool data_at_once = false; // the data of such a message goes without RTS and CTS, its send ends with the answer of the receiver
+    PEAT_Num pair_num = 0; // messages of one rank to another that share the channel at once, 0: any number, 1: they go one after another, as in one connection
     PEAT_MPI_Message message_size;
     PEAT_Ratio mult_lat = 0.0;
-    PEAT_LAT min_pre_delay = 0;
-    PEAT_LAT min_post_delay = 0;
-    PEAT_LAT max_pre_delay = 0;
-    PEAT_LAT max_post_delay = 0;
-    PEAT_LAT avg_pre_delay = 0;
-    PEAT_LAT avg_post_delay = 0;
-    PEAT_LAT median_pre_delay = 0;
-    PEAT_LAT median_post_delay = 0;
+    PET_LAT min_pre_delay = 0;
+    PET_LAT min_post_delay = 0;
+    PET_LAT max_pre_delay = 0;
+    PET_LAT max_post_delay = 0;
+    PET_LAT avg_pre_delay = 0;
+    PET_LAT avg_post_delay = 0;
+    PET_LAT median_pre_delay = 0;
+    PET_LAT median_post_delay = 0;
     PEAT_Ratio left_ratio = 1.00;
     PEAT_Ratio right_ratio = 1.00;
     PEAT_Num left_ratio_num = 0;
     PEAT_Num right_ratio_num = 1;
-    PEAT_Ext_Trasport_Environment &operator+=(PEAT_Ext_Trasport_Environment &r)
+    PET_Ext_Transport_Environment &operator+=(PET_Ext_Transport_Environment &r)
     {
         general_bw += r.general_bw;
         general_lat += r.general_lat;
@@ -81,24 +105,24 @@ struct PEAT_Ext_Trasport_Environment : public PEAT_Trasport_Environment {
         median_post_delay += r.median_post_delay;
         return *this;
     }
-    PEAT_Ext_Trasport_Environment &operator*=(PEAT_Ratio r)
+    PET_Ext_Transport_Environment &operator*=(PEAT_Ratio r)
     {
         general_bw = (PEAT_BW)(general_bw * r);
-        general_lat = (PEAT_LAT)(general_lat * r);
+        general_lat = (PET_LAT)(general_lat * r);
         cross_packet_delay = (PEAT_Float)(cross_packet_delay * r);
-        min_pre_delay = (PEAT_LAT)(min_pre_delay * r);
-        min_post_delay = (PEAT_LAT)(min_post_delay * r);
-        avg_pre_delay = (PEAT_LAT)(avg_pre_delay * r);
-        avg_post_delay = (PEAT_LAT)(avg_post_delay * r);
-        max_pre_delay = (PEAT_LAT)(max_pre_delay * r);
-        max_post_delay = (PEAT_LAT)(max_post_delay * r);
-        median_pre_delay = (PEAT_LAT)(median_pre_delay * r);
-        median_post_delay = (PEAT_LAT)(median_post_delay * r);
+        min_pre_delay = (PET_LAT)(min_pre_delay * r);
+        min_post_delay = (PET_LAT)(min_post_delay * r);
+        avg_pre_delay = (PET_LAT)(avg_pre_delay * r);
+        avg_post_delay = (PET_LAT)(avg_post_delay * r);
+        max_pre_delay = (PET_LAT)(max_pre_delay * r);
+        max_post_delay = (PET_LAT)(max_post_delay * r);
+        median_pre_delay = (PET_LAT)(median_pre_delay * r);
+        median_post_delay = (PET_LAT)(median_post_delay * r);
         return *this;
     }
 };
-struct Trasport_Corection_Environment {
-    std::map<PEAT_Func_ID_Pair, std::vector<PEAT_Ext_Trasport_Environment>> corrections;
+struct Transport_Correction_Environment {
+    std::map<PET_Func_ID_Pair, std::vector<PET_Ext_Transport_Environment>> corrections;
 };
 
 struct peat_func_env_stat {

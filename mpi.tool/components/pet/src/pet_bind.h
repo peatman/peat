@@ -19,7 +19,7 @@
 #ifndef __PET_BIND_H__
 #define __PET_BIND_H__
 
-#include "common_types.h"
+#include "pet_types.h"
 #include <map>
 #include <vector>
 

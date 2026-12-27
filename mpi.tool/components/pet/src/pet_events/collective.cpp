@@ -163,7 +163,7 @@ static PEAT_Clock record_finish(PET_Event *evt)
     PEAT_Clock finish = evt->e_time.func.out;
     if (evt->get_event_type() == PET_EVENT_TYPE_TOR || evt->get_event_type() == PET_EVENT_TYPE_TAR) {
         PET_ToR_Event *tor = static_cast<PET_ToR_Event *>(evt);
-        PEAT_Clock msg = tor->get_ack_finish(PEAT_DIRECTION_AUTO_SELECT);
+        PEAT_Clock msg = tor->get_ack_finish(PET_DIRECTION_AUTO_SELECT);
         if (msg > 0)
             finish = __max__(finish, msg);
     }

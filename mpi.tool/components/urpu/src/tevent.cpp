@@ -37,7 +37,7 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_trace, 
         addr_key.add(addr_id);
     }
     for (int i = 0; i < static_cast<int>(num_hwcs) * 2; i++) {
-        PEAT_HWC_Value hwc_value;
+        URPU_HWC_Value hwc_value;
         extract(hwc_value, line_trace.at(b + num_addrs + i));
         hwc_values.push_back(hwc_value);
     }

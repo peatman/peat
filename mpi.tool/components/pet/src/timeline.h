@@ -19,7 +19,7 @@
 #ifndef __TIMELINE_H__
 #define __TIMELINE_H__
 
-#include "common_types.h"
+#include "pet_types.h"
 #include "pet_defines.h"
 #include "te_event.h"
 #include <mutex>

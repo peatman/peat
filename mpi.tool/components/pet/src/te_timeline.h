@@ -21,8 +21,9 @@
 #include <map>
 #include <mutex>
 #include <stdexcept>
+#include <vector>
 
-#include "common_types.h"
+#include "pet_types.h"
 #include "ptp.h"
 #include "te_event.h"
 #include "transport.h"
@@ -36,20 +37,20 @@
 #endif
 /* Defines below are temporal solution*/
 
-#define PEAT_NIC_PACKET_LENGTH 64
-#define PEAT_NIC_UNIT_LENGTH 1492
+#define PET_NIC_PACKET_LENGTH 64
+#define PET_NIC_UNIT_LENGTH 1492
 #define MAX_NIC_CHAINS 1024
 
-#define PEAT_QPI_PACKET_LENGTH 64
-#define PEAT_QPI_UNIT_LENGTH 64
+#define PET_QPI_PACKET_LENGTH 64
+#define PET_QPI_UNIT_LENGTH 64
 #define MAX_QPI_CHAINS LLONG_MAX
 
-#define PEAT_MEM_PACKET_LENGTH 64
-#define PEAT_MEM_UNIT_LENGTH 64
+#define PET_MEM_PACKET_LENGTH 64
+#define PET_MEM_UNIT_LENGTH 64
 #define MAX_MEM_CHAINS LLONG_MAX
 
-#define PEAT_DDR_PACKET_LENGTH 64
-#define PEAT_DDR_UNIT_LENGTH 64
+#define PET_DDR_PACKET_LENGTH 64
+#define PET_DDR_UNIT_LENGTH 64
 #define MAX_DDR_CHAINS LLONG_MAX
 
 struct TE_Interval {
@@ -57,28 +58,37 @@ struct TE_Interval {
     PEAT_LNum t_units;
     TE_Event *evt;
 };
+/* A channel of one node: the transfers waiting for it or going through it, those being sent apart from those being received.
+
+   PET_Core::estimate() works with it in two steps:
+   1. update_write(clk, false), update_read(clk, false): which transfer ends first, if it ends by clk. This is a prediction, the
+      transfers stay as they are: an event estimated later may still insert a transfer that starts before this end.
+   2. complete(), that is update_...(LLONG_MAX, true): the same calculation once more, now its result is kept. The transfer
+      leaves the channel, its owner gets on_update(), and a sent one appears among the requests to read of the receiving node.
+
+   SEQ_Timeline: the transfers share the bandwidth (a network). PAR_Timeline: each has all of it (memory). */
 class TE_Timeline
 {
-    PEAT_LNum max_chains;
+    PEAT_LNum max_chains; // messages that share the channel at once, the next one waits for one of them to end; 0: any number
 
   protected:
     static TE_Event empty_event;
     static PEAT_UID global_order_id;
     static TE_Event last_deleted_event;
-    TE_Event last_evt;
-    std::map<PEAT_UID, TE_Event> write_requests;
-    std::map<PEAT_UID, TE_Event> read_requests;
+    TE_Event last_evt; // the last completed one: no transfer may be sent or end before it any more
+    std::map<PEAT_UID, TE_Event> write_requests; // to be sent, in the order of their starts
+    std::map<PEAT_UID, TE_Event> read_requests;  // on their way to this node, in the order of their arrival
     PEAT_UID order_id, completed_id;
-    PEAT_LNum unit_length;
-    PEAT_LNum packet_length;
-    PEAT_Float last_read_clock;
-    PEAT_Bool estimate_read;
+    PEAT_LNum unit_length;      // the portion that a transfer sends in its turn, bytes
+    PEAT_LNum packet_length;    // the size of a transfer is rounded up to whole packets
+    PEAT_Float last_read_clock; // the receiving side is busy until then
+    PEAT_Bool estimate_read;    // every unit takes its time on the receiving side too; otherwise only the last one is passed there
     PEAT_LNum get_unit_length()
     {
         return unit_length;
     }
 
-    TE_Event tuw_event, tur_event;
+    TE_Event tuw_event, tur_event; // the transfer completed by the last call, sent and received
     PEAT_Mutex *event_mutex;
 
   public:
@@ -108,22 +118,27 @@ class TE_Timeline
     std::map<PEAT_UID, TE_Event> &get_read_requests() { return read_requests; };
     virtual void clear_cache(PEAT_Bool isread) {}
 };
+/* A channel whose transfers share the bandwidth. A transfer is cut into units; those in the channel (active_events) send
+   one unit each in turn. Two limits hold the others back:
+   max_chains:   how many transfers take turns at once. The next ones stay in write_requests;
+   max_per_pair: the same for the transfers of one rank to another. The next ones go to waiting_events; when one of the pair
+                 ends, the first of them takes its place in the channel. */
 class SEQ_Timeline : public TE_Timeline
 {
-    TE_Event tw_event, tr_event;
+    TE_Event tw_event, tr_event; // the last predictions, valid until a transfer is inserted before them or completed
     PEAT_Float last_write_clock = 0; // the sending side is busy until then
-    std::list<TE_Event> active_events;
-    std::list<TE_Event>::iterator active_events_it;
+    std::vector<TE_Event> active_events; // the transfers that share the channel, they send a unit each in this order
+    PEAT_Num active_event = 0;           // the index of the one whose turn is the next
+    PEAT_Num max_per_pair;               // 0: any number
+    std::vector<TE_Event> waiting_events; // in the order of their arrival; there are some only while max_per_pair of their pair are in the channel
+    PEAT_Bool is_pair_full(const std::vector<TE_Event> &active, const TE_Event &evt) const; // max_per_pair transfers from the rank to the rank of evt are there
 
   public:
     // use of the sending side, for the report
     PEAT_Num messages = 0, bytes = 0;  // data only, a part of a partitioned message counts as one
     PEAT_Float busy = 0, shared = 0;   // time with a transfer (RTS, CTS and ACK too), with more than one there or waiting
     PEAT_Num max_transfers = 0;        // at once
-    SEQ_Timeline(PEAT_Num max_c = MAX_NIC_CHAINS, PEAT_LNum l = PEAT_NIC_UNIT_LENGTH, PEAT_LNum p = PEAT_NIC_PACKET_LENGTH) : TE_Timeline(max_c, l, p)
-    {
-        active_events_it = active_events.begin();
-    };
+    SEQ_Timeline(PEAT_Num max_c = MAX_NIC_CHAINS, PEAT_LNum l = PET_NIC_UNIT_LENGTH, PEAT_LNum p = PET_NIC_PACKET_LENGTH, PEAT_Num max_pair = 0) : TE_Timeline(max_c, l, p), max_per_pair(max_pair) {};
     PEAT_LNum get_unit_length(PEAT_LNum message_size)
     {
         if (message_size < 3 * unit_length / 4)
@@ -134,12 +149,11 @@ class SEQ_Timeline : public TE_Timeline
     virtual TE_Event *update_completed_event(PEAT_Bool isread);
     virtual TE_Event *update_write(PEAT_Clock clk, PEAT_Bool write);
     virtual TE_Event *update_read(PEAT_Clock clk, PEAT_Bool write);
-    TE_Event *re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write);
+    TE_Event *re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write); // update_read() without the cached prediction
 
-    void check_and_correct_write(PEAT_Clock clk);
+    void check_and_correct_write(PEAT_Clock clk); // closes a prediction: it holds until clk, its end is not before the ideal one
     void check_and_correct_read(PEAT_Clock clk);
-    void mark_reqs_orphan(TE_Event *evt);
-    TE_Event *insert_req_chunk(TE_Event *evt, PEAT_Clock last_start);
+    TE_Event *insert_req_chunk(TE_Event *evt, PEAT_Clock last_start); // the unit of evt that sets out at last_start goes to the requests to read of the receiving node
     /*void clear_tmp_read_requests(PEAT_Clock valid_till) {
         for(std::map <PEAT_UID, TE_Event>::iterator evt_it = temp_read_requests.lower_bound(valid_till); evt_it != temp_read_requests.end();) {
             temp_read_requests.erase(evt_it);
@@ -157,8 +171,8 @@ class SEQ_Timeline : public TE_Timeline
 class PAR_Timeline : public TE_Timeline
 {
   public:
-    PAR_Timeline(PEAT_Num max_c = MAX_MEM_CHAINS, PEAT_LNum l = PEAT_MEM_UNIT_LENGTH, PEAT_LNum p = PEAT_MEM_PACKET_LENGTH) : TE_Timeline(max_c, l, p) {};
-    // PAR_Timeline(PEAT_LNum max_c = MAX_MEM_CHAINS) : TE_Timeline(max_buffers, PEAT_MEM_UNIT_LENGTH) {};
+    PAR_Timeline(PEAT_Num max_c = MAX_MEM_CHAINS, PEAT_LNum l = PET_MEM_UNIT_LENGTH, PEAT_LNum p = PET_MEM_PACKET_LENGTH) : TE_Timeline(max_c, l, p) {};
+    // PAR_Timeline(PEAT_LNum max_c = MAX_MEM_CHAINS) : TE_Timeline(max_buffers, PET_MEM_UNIT_LENGTH) {};
     virtual TE_Event *update_write(PEAT_Clock clk, PEAT_Bool write);
     virtual TE_Event *update_read(PEAT_Clock clk, PEAT_Bool write);
     virtual TE_Event *insert(TE_Event *evt);
@@ -166,19 +180,19 @@ class PAR_Timeline : public TE_Timeline
 
 #if 0
 class NIC_Timeline : public SEQ_Timeline {
-	virtual PEAT_LNum get_unit_length() { return PEAT_NIC_UNIT_LENGTH; };
+	virtual PEAT_LNum get_unit_length() { return PET_NIC_UNIT_LENGTH; };
 public:
 	NIC_Timeline() : SEQ_Timeline(MAX_NIC_BUFFERS) {};
 };
 
 class QPI_Timeline : public SEQ_Timeline {
-	virtual PEAT_LNum get_unit_length() { return PEAT_QPI_UNIT_LENGTH; };
+	virtual PEAT_LNum get_unit_length() { return PET_QPI_UNIT_LENGTH; };
 public:
 	QPI_Timeline() : SEQ_Timeline(MAX_QPI_BUFFERS) {};
 };
 
 class DDR_Timeline : public PAR_Timeline {
-	virtual PEAT_LNum get_unit_length() { return PEAT_DDR_UNIT_LENGTH; };
+	virtual PEAT_LNum get_unit_length() { return PET_DDR_UNIT_LENGTH; };
 public:
 	DDR_Timeline() : PAR_Timeline(MAX_DDR_BUFFERS) {};
 };

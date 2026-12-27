@@ -155,24 +155,24 @@ PEAT_Bool PET_TaR_Event::bind_own()
     return is_bound();
 }
 
-PEAT_Bool PET_TaR_Event::is_rdv(PEAT_DIRECTION direction) const
+PEAT_Bool PET_TaR_Event::waits_for_receiver(PET_DIRECTION direction) const
 {
     PEAT_Bool r = false;
-    if (direction == PEAT_DIRECTION_TX) {
-        r = (t_bytes >= get_core()->get_eager_threshold(is_smp(PEAT_DIRECTION_TX), false)) || global_func_id.check_property(func_id, PEAT_PROP_DATA_SYNC);
+    if (direction == PET_DIRECTION_TX) {
+        r = (t_bytes >= get_core()->get_eager_threshold(is_smp(PET_DIRECTION_TX), false)) || global_func_id.check_property(func_id, PEAT_PROP_DATA_SYNC);
     }
-    if (direction == PEAT_DIRECTION_RX) {
-        r = (t_bytes_2 >= get_core()->get_eager_threshold(is_smp(PEAT_DIRECTION_RX), global_func_id.check_property(peer_func_id_2, PEAT_PROP_NON_BLOCK))) || global_func_id.check_property(peer_func_id_2, PEAT_PROP_DATA_SYNC);
+    if (direction == PET_DIRECTION_RX) {
+        r = (t_bytes_2 >= get_core()->get_eager_threshold(is_smp(PET_DIRECTION_RX), global_func_id.check_property(peer_func_id_2, PEAT_PROP_NON_BLOCK))) || global_func_id.check_property(peer_func_id_2, PEAT_PROP_DATA_SYNC);
     }
     return r;
 }
-PEAT_Bool PET_TaR_Event::is_smp(PEAT_DIRECTION direction) const
+PEAT_Bool PET_TaR_Event::is_smp(PET_DIRECTION direction) const
 {
     PEAT_Bool r = false;
-    if (direction == PEAT_DIRECTION_TX) {
+    if (direction == PET_DIRECTION_TX) {
         return get_core()->get_ptp()->is_SMP_tgt(rank, peer_rank);
     }
-    if (direction == PEAT_DIRECTION_RX) {
+    if (direction == PET_DIRECTION_RX) {
         return get_core()->get_ptp()->is_SMP_tgt(rank, peer_rank_2);
     }
     return r;
@@ -201,10 +201,10 @@ PEAT_Bool PET_TaR_Event::estimate(Estimation_Event *event)
         PEAT_Clock f_in = e_time.mpi.in + event_parts.prolog;
         PEAT_Clock f_out = f_in + event_parts.meat;
         // a direction to/from MPI_PROC_NULL moves nothing: done as soon as the call starts
-        PEAT_Clock m_t_in = check_tx() ? get_message_start(PEAT_DIRECTION_TX) : f_in;
-        PEAT_Clock m_t_out = check_tx() ? get_ack_finish(PEAT_DIRECTION_TX) : f_in;
-        PEAT_Clock m_r_in = check_rx() ? get_message_start(PEAT_DIRECTION_RX) : f_in;
-        PEAT_Clock m_r_out = check_rx() ? get_message_finish(PEAT_DIRECTION_RX) : f_in;
+        PEAT_Clock m_t_in = check_tx() ? get_message_start(PET_DIRECTION_TX) : f_in;
+        PEAT_Clock m_t_out = check_tx() ? get_ack_finish(PET_DIRECTION_TX) : f_in;
+        PEAT_Clock m_r_in = check_rx() ? get_message_start(PET_DIRECTION_RX) : f_in;
+        PEAT_Clock m_r_out = check_rx() ? get_message_finish(PET_DIRECTION_RX) : f_in;
         if (m_t_out > 0 && m_r_out > 0) {
             // event_parts.stat.transport = __max__( m_t_out - m_t_in, 0 ) + (m_r_out - m_r_in);
             if (f_in < m_t_in) {
@@ -239,24 +239,24 @@ PEAT_Bool PET_TaR_Event::estimate(Estimation_Event *event)
 /* Finish of one direction: the sender's ends with the receiver's ACK (or its message when not acked), the receiver's
    with its own ACK (or the received message). AUTO_SELECT (a completion waiting for a MPI_Isendrecv*) is the later of
    the two, -1 while either is still running; with both directions on MPI_PROC_NULL, the call's own end. */
-PEAT_Clock PET_TaR_Event::get_ack_finish(PEAT_DIRECTION direction) const
+PEAT_Clock PET_TaR_Event::get_ack_finish(PET_DIRECTION direction) const
 {
     PEAT_Clock tx = PEAT_INVALID_CLOCK, rx = PEAT_INVALID_CLOCK;
     if (check_tx()) {
-        if (get_up_status(PEAT_DIRECTION_TX))
+        if (get_up_status(PET_DIRECTION_TX))
             tx = p_ack.finish > 0 ? p_ack.finish + p_ack.tr_env.post_delay : PEAT_INVALID_CLOCK;
         else
-            tx = get_message_finish(PEAT_DIRECTION_TX);
+            tx = get_message_finish(PET_DIRECTION_TX);
     }
     if (check_rx()) {
-        if (get_up_status(PEAT_DIRECTION_RX))
+        if (get_up_status(PET_DIRECTION_RX))
             rx = ack.finish > 0 ? ack.finish + ack.tr_env.post_delay : PEAT_INVALID_CLOCK;
         else
-            rx = get_message_finish(PEAT_DIRECTION_RX);
+            rx = get_message_finish(PET_DIRECTION_RX);
     }
-    if (direction == PEAT_DIRECTION_TX)
+    if (direction == PET_DIRECTION_TX)
         return tx;
-    if (direction == PEAT_DIRECTION_RX)
+    if (direction == PET_DIRECTION_RX)
         return rx;
     if ((check_tx() && tx < 0) || (check_rx() && rx < 0))
         return PEAT_INVALID_CLOCK;

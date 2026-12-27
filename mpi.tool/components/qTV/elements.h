@@ -37,9 +37,9 @@
 #define QTV_TR_VECTOR
 
 #define outputDouble(x) QString("%L1").arg(PEAT_Ratio(x), 8, 'f', 0)
-struct PEAT_Viewport {
+struct QTV_Viewport {
     PEAT_Clock start, end;
-    PEAT_Viewport(PEAT_Clock s = 0, PEAT_Clock e = 0) : start(s), end(e) {};
+    QTV_Viewport(PEAT_Clock s = 0, PEAT_Clock e = 0) : start(s), end(e) {};
 };
 // Layout of the picture: a rank has TV_MAX_TIMELINES timelines from top to bottom, a timeline has rows (threads) of
 // thread_height pixels; a timeline without rows takes no place.
@@ -249,7 +249,7 @@ class Elements
     PEAT_Bool find_p2p_most_imbalance();
     PEAT_Bool find_p2p_least_bw(PEAT_Message_Size cutoff);
     // The views found by the last find_coll_*/find_p2p_* call, ordered from the best one (key is the metric).
-    const std::map<double, PEAT_Viewport> &get_candidates() const
+    const std::map<double, QTV_Viewport> &get_candidates() const
     {
         return candidates;
     }
@@ -376,8 +376,8 @@ class Elements
 
     // Messages related data structures
     std::vector<std::map<PEAT_UID, TV_Message>> messages;
-    std::map<double, PEAT_Viewport> candidates;
-    std::map<double, PEAT_Viewport>::iterator candidates_it;
+    std::map<double, QTV_Viewport> candidates;
+    std::map<double, QTV_Viewport>::iterator candidates_it;
     int current_candidate;
 #ifdef _OPENMP
     std::mutex *locks;

@@ -19,7 +19,7 @@
 #ifndef __PET_EVENT_H__
 #define __PET_EVENT_H__
 
-#include "common_types.h"
+#include "pet_types.h"
 #include "func_id.h"
 #include "func_split.h"
 #include "pet_bind.h"
@@ -83,7 +83,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Event_IDs ids; // id path as written in the trace, padded to the rank's id columns (2 in the legacy format); ids[0] is the top-level id
     PEAT_Event_IDs start_ids; // an operation started by MPI_Start(all) (a copy of its init): the start's ids; ids are [start, index]
     PEAT_Event_IDs init_ids;  // such an operation: the ids of the MPI_*_init it was started from; empty for any other record
-    PEAT_Time_Parts event_parts, o_event_parts;
+    PET_Time_Parts event_parts, o_event_parts;
     PEAT_Bool parts_measured = false; // the parts come from transport or nested records
     PEAT_Bool parts_from_profile = false; // the parts come from the function split file; neither: from --no-pe-split
     PEAT_Clock cpu_prolog = PEAT_INVALID_CLOCK, cpu_epilog = PEAT_INVALID_CLOCK; // own cpu time before the first and after the last transfer, as traced; -1: not measured
@@ -405,7 +405,7 @@ struct PET_Event : public PET_Time_Event {
     const char *parts_source() const;                      // where prolog and epilog come from, for the trace written
     void measure_cpu_parts();                              // cpu_prolog, cpu_epilog
     PEAT_Bool split_by_profile();                          // false: the function split file does not have this call
-    PEAT_Bool get_split_key(PEAT_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size); // its entry there; false: none, not a call that transfers
+    PEAT_Bool get_split_key(PET_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size); // its entry there; false: none, not a call that transfers
     void split_by_polls();                                 // a completion with nested records: waiting begins with the first poll
     virtual void concatenate_event();
     virtual PEAT_Clock nested_meat(PEAT_Clock span) const { return span; } // meat of a call timed by its records (duration_from_records()); span: first in to last out of them
@@ -490,7 +490,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool post(PEAT_Clock clk_start, Estimation_Event_Type t, PET_Event *owner, PET_Event *submiter, TE_Event *info);
     virtual PEAT_Rank get_rank_read_suggestion(); // a compound call: the rank a child still to bind needs, else PEAT_ERROR_INVALID_PARAM
     virtual PEAT_MPI_Func_ID missing_event() { return TMPI_FUNC_ID_NONE; }
-    virtual PEAT_Transports get_msg_transport_id() const { return PEAT_TRANSPORT_MAX; }
+    virtual PET_Transports get_msg_transport_id() const { return PET_TRANSPORT_MAX; }
     virtual PEAT_Rank get_ranks_num() const { return 1; }
     PEAT_Bool guess_blocking() const;
     virtual PEAT_Bool check_up_status() const
@@ -503,8 +503,10 @@ struct PET_Event : public PET_Time_Event {
     }
     PEAT_Num handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check);
 #ifdef PET_QUEUE_HANDLING
-    PEAT_Bool polls() const; // this call drives the progress of its rank
-    PEAT_Bool rank_polls();  // a call that does is being estimated on this rank
+    // A message that needs an action of its receiver (CTS, ACK) gets it only from a call that polls the network
+    PEAT_Bool polls() const;        // this call does
+    PEAT_Bool rank_polls();         // such a call is being estimated on this rank
+    PEAT_Bool rank_in_call() const; // the same, and its estimation has started; this event itself counts too
     PEAT_Bool is_running() const { return estimation_started && !is_estimated(); }
     void release_held_arrivals(PEAT_Clock clk);
 #endif
@@ -679,7 +681,7 @@ struct PET_ToR_Event : public PET_Local_Event {
     }
 
     virtual PEAT_Bool on_update(TE_Event *te_event);
-    // a started partitioned send whose transfer waits for its partitions to be ready (not PEAT_PARTITIONED_START)
+    // a started partitioned send whose transfer waits for its partitions to be ready (not PET_PARTITIONED_START)
     PEAT_Bool is_partitioned_send() const;
     void partitions_ready(PEAT_Num count, PEAT_Clock clk); // MPI_Pready* on its request marked count partitions at clk
     void place_partitions(PEAT_Clock clk_start);           // sends the ready partitions not sent yet, as the mode says
@@ -739,9 +741,17 @@ struct PET_ToR_Event : public PET_Local_Event {
     // the index of this call's own send among its transport sends: a started send's place among the sends of its start
     PEAT_UID send_event_index() const { return started_tx_index >= 0 ? started_tx_index : (driver_event == NULL ? 0L : sub_index()); }
     PET_Transport_Event *get_recv_event(PEAT_UID index);
-    virtual PEAT_Bool is_rdv(PEAT_DIRECTION direction) const;
-    virtual PEAT_Bool is_smp(PEAT_DIRECTION direction) const;
-    PEAT_Bool is_short(PEAT_Transports t) const;
+    /* How a message goes:
+         eager:    data                       the send does not wait for the receiver
+         rdv:      RTS -> CTS -> data (-> ACK)  the data waits for the receive
+         answered: data -> ACK                the data goes at once; the receiver answers when it is in MPI, the receive may begin later
+       waits_for_receiver() is true for the last two: the send ends only with the help of the receiver */
+    virtual PEAT_Bool waits_for_receiver(PET_DIRECTION direction) const;
+    PEAT_Bool is_rdv(PET_DIRECTION direction) const;
+    PEAT_Bool is_answered(PET_DIRECTION direction) const; // by the profile: "data of a network at once"
+    void answer_arrived(PEAT_Clock clk);                   // sends the ACK of an answered message, or leaves it to the next call that polls
+    virtual PEAT_Bool is_smp(PET_DIRECTION direction) const;
+    PEAT_Bool is_short(PET_Transports t) const;
     // PEAT_Bool is_not_verified();
 
     virtual PEAT_Bool set_blank(PET_Event *evt)
@@ -793,7 +803,7 @@ struct PET_ToR_Event : public PET_Local_Event {
             return PET_Event::get_send_tag();
         if (check_tx())
             return tag;
-        return PEAT_ERROR_INVALID_TX_PARAM; //(MPI_ANY_TAG)
+        return PET_ERROR_INVALID_TX_PARAM; //(MPI_ANY_TAG)
     }
     virtual PEAT_MPI_Tag get_recv_tag() const
     {
@@ -801,7 +811,7 @@ struct PET_ToR_Event : public PET_Local_Event {
             return PET_Event::get_recv_tag();
         if (check_rx())
             return tag;
-        return PEAT_ERROR_INVALID_RX_PARAM; //(MPI_ANY_TAG)
+        return PET_ERROR_INVALID_RX_PARAM; //(MPI_ANY_TAG)
     }
     virtual PEAT_Rank get_dest() const
     {
@@ -809,7 +819,7 @@ struct PET_ToR_Event : public PET_Local_Event {
             return PET_Event::get_dest();
         if (check_tx())
             return peer_rank;
-        return PEAT_ERROR_INVALID_TX_PARAM; //(MPI_ANY_SOURCE)
+        return PET_ERROR_INVALID_TX_PARAM; //(MPI_ANY_SOURCE)
     }
     virtual PEAT_Rank get_src() const
     {
@@ -817,7 +827,7 @@ struct PET_ToR_Event : public PET_Local_Event {
             return PET_Event::get_src();
         if (check_rx())
             return peer_rank;
-        return PEAT_ERROR_INVALID_RX_PARAM; //(MPI_ANY_SOURCE)
+        return PET_ERROR_INVALID_RX_PARAM; //(MPI_ANY_SOURCE)
     }
 
     virtual PET_Event *get_completion() const // read by the threads of other nodes too (the peer binding to this one)
@@ -877,14 +887,14 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Clock get_rts_start() const;
     PEAT_Clock get_cts_start() const;
     PEAT_Clock get_ack_start() const;
-    PEAT_Clock get_rts_finish(PEAT_DIRECTION direction) const;
-    PEAT_Clock get_cts_finish(PEAT_DIRECTION direction) const;
-    PEAT_Clock get_message_start(PEAT_DIRECTION direction) const;
-    virtual PEAT_Clock get_transfer_start() const { return get_message_start(PEAT_DIRECTION_AUTO_SELECT); } // moves_nothing(): -1, get_ack_finish: the call's own end
-    virtual PEAT_Clock get_transfer_finish() const { return get_ack_finish(PEAT_DIRECTION_AUTO_SELECT); }
-    PEAT_Clock get_message_finish(PEAT_DIRECTION direction) const;
-    virtual PEAT_Clock get_ack_finish(PEAT_DIRECTION direction) const;
-    PEAT_Bool get_up_status(PEAT_DIRECTION direction) const;
+    PEAT_Clock get_rts_finish(PET_DIRECTION direction) const;
+    PEAT_Clock get_cts_finish(PET_DIRECTION direction) const;
+    PEAT_Clock get_message_start(PET_DIRECTION direction) const;
+    virtual PEAT_Clock get_transfer_start() const { return get_message_start(PET_DIRECTION_AUTO_SELECT); } // moves_nothing(): -1, get_ack_finish: the call's own end
+    virtual PEAT_Clock get_transfer_finish() const { return get_ack_finish(PET_DIRECTION_AUTO_SELECT); }
+    PEAT_Clock get_message_finish(PET_DIRECTION direction) const;
+    virtual PEAT_Clock get_ack_finish(PET_DIRECTION direction) const;
+    PEAT_Bool get_up_status(PET_DIRECTION direction) const;
     virtual PEAT_Bool check_up_status() const;
 
     const TE_Event &get_highest_message_completion() const
@@ -953,22 +963,22 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Bool is_handled = false; // the short message received: it had its turn on the processor
     void handle_arrived(PEAT_Clock clk);
     PEAT_Bool costs_handling() const;
-    PEAT_Clock handling_cost(PEAT_Transports t, PEAT_Message_Size bytes) const;
+    PEAT_Clock handling_cost(PET_Transports t, PEAT_Message_Size bytes) const;
 #endif
     PEAT_MPI_Func_ID translate_parent_func_id() const;
 
-    virtual PEAT_Transports get_msg_transport_id() const;
-    PEAT_Trasport_Environment *get_pre_transport();
+    virtual PET_Transports get_msg_transport_id() const;
+    PET_Transport_Environment *get_pre_transport();
     virtual PEAT_Rank get_ranks_num() const { return 2; }
     virtual PEAT_Num check_for_outstanding_progress_messages(PEAT_Clock clk);
-    PEAT_Bool is_TT_match(PEAT_Transfer_Type type)
+    PEAT_Bool is_TT_match(PET_Transfer_Type type)
     {
-        if (type == PEAT_TT_BOTH)
+        if (type == PET_TT_BOTH)
             return true;
-        PEAT_Trasport_Environment *env = get_pre_transport();
-        if (type == PEAT_TT_INTER && env->t_id == PEAT_TRANSPORT_NIC)
+        PET_Transport_Environment *env = get_pre_transport();
+        if (type == PET_TT_INTER && env->t_id == PET_TRANSPORT_NIC)
             return true;
-        if (type == PEAT_TT_INTRA && (env->t_id == PEAT_TRANSPORT_DDR || env->t_id == PEAT_TRANSPORT_QPI || env->t_id == PEAT_TRANSPORT_HBM))
+        if (type == PET_TT_INTRA && (env->t_id == PET_TRANSPORT_DDR || env->t_id == PET_TRANSPORT_QPI || env->t_id == PET_TRANSPORT_HBM))
             return true;
         return false;
     }
@@ -1037,7 +1047,7 @@ struct PET_TaR_Event : public PET_ToR_Event {
     virtual PEAT_Bool check_real_tx() const { return PET_ToR_Event::check_real_tx() && !is_null_peer(peer_rank); }
     virtual PEAT_Bool check_real_rx() const { return PET_ToR_Event::check_real_rx() && !is_null_peer(peer_rank_2); }
     virtual PEAT_Rank get_rx_peer_rank() const { return peer_rank_2; }
-    virtual PEAT_Clock get_ack_finish(PEAT_DIRECTION direction) const;
+    virtual PEAT_Clock get_ack_finish(PET_DIRECTION direction) const;
     virtual PEAT_MPI_Tag get_send_tag() const
     {
         return tag;
@@ -1080,8 +1090,8 @@ struct PET_TaR_Event : public PET_ToR_Event {
             t_bytes_2 = b;
     }
 
-    virtual PEAT_Bool is_rdv(PEAT_DIRECTION direction) const;
-    virtual PEAT_Bool is_smp(PEAT_DIRECTION direction) const;
+    virtual PEAT_Bool waits_for_receiver(PET_DIRECTION direction) const;
+    virtual PEAT_Bool is_smp(PET_DIRECTION direction) const;
     virtual PEAT_Bool bind_own();
     virtual PEAT_MPI_Request get_mpi_request() const { return request; }
     virtual PET_Event *get_completion() const // read by the threads of other nodes too (the peer binding to this one)
@@ -1160,7 +1170,7 @@ struct PET_Probe_Event : public PET_ToR_Event {
     virtual PEAT_Bool bind_own();
     virtual PEAT_Bool is_bound() const { return treat_as_local || probe_recv != NULL || finish_calculations; } // the end lets the receive go
     virtual PEAT_Bool completion_received() const { return true; } // never completed by a request
-    virtual PEAT_Transports get_msg_transport_id() const { return PEAT_TRANSPORT_MAX; } // it looks, the receive transfers
+    virtual PET_Transports get_msg_transport_id() const { return PET_TRANSPORT_MAX; } // it looks, the receive transfers
     virtual PET_Event *query_request(PEAT_MPI_Request req) { return NULL; }
     virtual PEAT_Rank get_rank_read_suggestion() { return is_bound() ? PEAT_ERROR_INVALID_PARAM : wait_rank; }
     virtual PEAT_Bool estimate(Estimation_Event *event);
@@ -1232,7 +1242,7 @@ struct PET_Collective_Event : public PET_Local_Event { // a collective operation
     virtual void post_read_event();
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
     PEAT_Bool write_bind(File_Storage_GZ *gz_bind);
-    virtual PEAT_Transports get_msg_transport_id() const { return PEAT_TRANSPORT_COLLECTIVE; }
+    virtual PET_Transports get_msg_transport_id() const { return PET_TRANSPORT_COLLECTIVE; }
     virtual PEAT_Rank get_ranks_num() const { return (PEAT_Rank)ranks.size(); }
 
     virtual PEAT_Message_Size get_real_tx_bytes() const;

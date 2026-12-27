@@ -547,12 +547,12 @@ static void print_clock_titles()
 {
     printf("  %10s  %12s %12s %14s  %12s %7s\n", "Calls", "Min", "Max", "Total", "Imbalance", "%");
 }
-static void print_clock(const PEAT_Single_Event_Clock &clock)
+static void print_clock(const MAT_Clock_Stat &clock)
 {
     printf("  %10lld  %12lld %12lld %14lld  %12lld %7.2f", clock.occ, clock.min_c, clock.max_c, clock.total_c, clock.imb_c,
            clock.total_c > 0 ? clock.imb_c * 100.0 / clock.total_c : 0.0);
 }
-static void print_p2p_statistics(int region, const std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock> &records)
+static void print_p2p_statistics(int region, const std::map<MAT_P2P_Stat_Record, MAT_Clock_Stat> &records)
 {
     if (records.empty())
         return;
@@ -569,7 +569,7 @@ static void print_p2p_statistics(int region, const std::map<PEAT_P2P_Record, PEA
     }
     print_rule(width);
 }
-static void print_collective_statistics(int region, const std::map<MAT_Collective_Record, MAT_Collective_Clocks> &records)
+static void print_collective_statistics(int region, const std::map<MAT_Collective_Record, MAT_Collective_Clock_Stat> &records)
 {
     if (records.empty())
         return;
@@ -605,7 +605,7 @@ static void print_class_statistics(int region, const std::map<PEAT_Property, Mat
         printf("%-30s %12lld %16lld\n", print_record_properties(property), time.occurences, time.durations);
     print_rule(width);
 }
-static void print_gpu_transfers(int region, const std::map<PEAT_GPUT_Record, PEAT_Single_Event_Clock> &records)
+static void print_gpu_transfers(int region, const std::map<MAT_GPUT_Record, MAT_Clock_Stat> &records)
 {
     if (records.empty())
         return;
@@ -622,7 +622,7 @@ static void print_gpu_transfers(int region, const std::map<PEAT_GPUT_Record, PEA
     }
     print_rule(width);
 }
-static void print_gpu_executions(int region, const std::map<PEAT_GPUE_Record, PEAT_Single_Event_Clock> &records)
+static void print_gpu_executions(int region, const std::map<MAT_GPUE_Record, MAT_Clock_Stat> &records)
 {
     if (records.empty())
         return;

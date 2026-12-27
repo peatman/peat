@@ -19,7 +19,7 @@ Used for estimation purposes. Usualy you don't need this utility for performance
 - `pet_events/` - per-event-kind estimation handlers: `collective.cpp`/`coll.cpp`, `comm.cpp`, `completion.cpp`, `gpu.cpp`, `local.cpp`/`localbuf.cpp`, `ompt.cpp` (OpenMP regions), `start.cpp`, `tar.cpp`/`tor.cpp`, `base.cpp`.
 - `collstorage.cpp`/`.h`, `events.cpp`, `stat.cpp`/`.h`, `requests.cpp`/`.h` - collective/statistic/request bookkeeping.
 - `main.cpp` - CLI entry point, argument parsing and driving the estimation run.
-- `profiles/` - network/fabric profile definition files (e.g. `8260-2993-ib-200-verbs.in`, `8260-2993-opa-100-psm2.in`, `8260-split.in`) describing hardware characteristics used by the estimation model.
+- `profiles/` - transport and function split profiles of machines; [profiles/README.md](profiles/README.md) tells how to make and use them and what is inside.
 - `Build.sh`/`Makefile` - build scripts producing the `pet` binary.
 
 Note:
@@ -59,6 +59,7 @@ Options list:
   it can be given to --transport-file. The trace does not tell the parallelism, packet and unit sizes, chains,
   left/right ratios and cross-packet delay of a transport: its line 80 has default values for them, to be tuned by hand:
   messages do not hinder each other in memory (DDR, HBM: parallel 1) and share the channel elsewhere (parallel 0, units of 4096 bytes).
+  chains is the number of messages that share the channel at once, 0 - any number, 1 - one message after another.
   The latency is the time from the end of a short eager MPI_Send to the end of the MPI_Recv waiting for it, taken from
   round trips (the clocks of the ranks differ): the trace needs a ping-pong, mask 20000 (hex) of Tune/tune_pet.c (it goes over the sizes
   PET_TUNE_PASSES times, default 5, so that a slow moment of the machine does not spoil a size). Without one it is 100 ns, with a warning.
@@ -67,17 +68,24 @@ Options list:
   Tune/tune_pet.c touches its buffers between the calls as a program does (PET_TUNE_TOUCH=0 switches it off) and keeps its messages on 4 KB pages (PET_TUNE_PAGES=small, the default). Copies of large messages between processes are up to
   twice faster on huge pages: make a second profile with PET_TUNE_PAGES=huge for programs whose data are there (large malloc'ed arrays, as a rule).
   The bandwidth and the CPU time of a send come from a line through the shortest times of all its eager sizes (20 at least; with fewer
-  the size with the best bandwidth stands for all). The CPU time of a rendezvous send is taken from that line too, the rest of its
+  the size with the best bandwidth stands for all, a rendezvous one less the two latencies its send waits). The CPU time of a rendezvous send is taken from that line too, the rest of its
   time is the transfer, less the two latencies the model adds itself (off: PET_FIT_EAGER_SENDS in src/pet_defines.h).
   Delays are CPU work and are written in clocks of the CPU, with its frequency in the freq field of lines 80 and 81; the bandwidth is in
   bytes per ns and the latency in ns. The tables in the remarks are in ticks of the timer.
   The eager threshold is the size where the shortest time of MPI_Send jumps by more than the latency; --eager-thresholds overrides it.
-  The last field of line 80 tells whose CPU copies the data of rendezvous messages, one message after another: 0 nobody's (the network
+  The field after the eager threshold in line 80 tells whose CPU copies the data of rendezvous messages, one message after another: 0 nobody's (the network
   adapter moves them), 1 the receiver's (it copies as soon as it knows of the message: one latency, not three), 2 the sender's. -g writes 1 for memory and 0 for a network. Set it by hand for a network that is
   shared memory in fact: with libfabric shm it is 1, also for MPIR_CVAR_CH4_OFI_RNDV_PROTOCOL=write and direct of MPICH, and 2 for
   read (the side fi_read addresses copies).
   These protocols work only from MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD on, by default never.
-  With 1 or 2 the processor also handles the short messages one after another, each for the time
+  The next field of line 80 (line of the network only, set by hand, -g writes 0) is 1 for a network that sends the data of messages from the
+  threshold on at once, without RTS and CTS: the message takes one latency, not three, and its send ends with the answer of the receiver.
+  The progress engine answers: as soon as the data is there and the receiving rank is in a call that polls, its receive may begin later.
+  So does MPICH over libfabric tcp from 129 bytes on.
+  The last field of line 80 (set by hand, -g writes 0) is the number of messages of one rank to another that share the channel at once, the later
+  ones wait for them: 0 - any number, 1 - one after another, as in the one connection tcp has for a pair of ranks. With 1 a rank that sends
+  another one several large messages at a time takes one share of the channel with them, not one for each. For parallel 0 only.
+  With 1 or 2 in the field before it the processor also handles the short messages one after another, each for the time
   of the epilog of MPI_Recv in the function split file (-f; without it they take no time). The receiver spends it on the RTS of a
   rendezvous message too when that finds it busy (an idle one does it within the latency), and the sender on the news that the
   copy is over. A copy of the receiver begins only when a call of its rank polls (MPI_Wait*, MPI_Test*, blocking calls), not in
@@ -108,7 +116,9 @@ Options list:
   CPI of the traced CPU / CPI of the target one, not the reverse). Default 1,1. It multiplies with --target-cpu-freq
 --working-dir= (-w) specifies working directory if omitted current directory will be used
 --eager-thresholds=(-e) <smp_eager_threshold,netmod_eager_threshold> messages of this size and longer go by rendezvous: their send
-  waits for the receiver. Default: the one of the transport profile (field 25 of its lines 80), 16000,64000 if it does not tell
+  waits for the receiver. Default: the one of the transport profile (field 25 of its lines 80), 16000,64000 if it does not tell.
+  A threshold above that of the traced run is safe. Below it a send that was eager in the trace waits for its receiver: the ranks may come to
+  wait for each other, as the program itself would, and the estimation stops there (with a warning)
 --target-cpu-freq=freq specifies target CPU frequency in Hz (default: the CPU of the trace). The CPU parts of the calls, the
   pre/post delays of the transport profile and the user code keep their number of CPU clocks; transfer times do not change
 --target-ppn=<ppn,numa_pp> specifies target Processes Per Node and Processes Per NUMA Node

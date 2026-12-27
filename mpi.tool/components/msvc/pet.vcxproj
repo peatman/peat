@@ -126,7 +126,7 @@
     <ClCompile Include="..\common\utils.cpp" />
     <ClCompile Include="..\contrib\getopt\source\getopt.c" />
     <ClCompile Include="..\pet\src\collstorage.cpp" />
-    <ClCompile Include="..\common\func_split.cpp" />
+    <ClCompile Include="..\pet\src\func_split.cpp" />
     <ClCompile Include="..\pet\src\pet_events\base.cpp" />
     <ClCompile Include="..\pet\src\pet_events\gpu.cpp" />
     <ClCompile Include="..\pet\src\pet_events\ompt.cpp" />
@@ -146,8 +146,9 @@
     <ClCompile Include="..\pet\src\pet_events\osc.cpp" />
     <ClCompile Include="..\pet\src\main.cpp" />
     <ClCompile Include="..\pet\src\pet_core.cpp" />
-    <ClCompile Include="..\common\transport.cpp" />
+    <ClCompile Include="..\pet\src\transport.cpp" />
     <ClCompile Include="..\pet\src\pet_node.cpp" />
+    <ClCompile Include="..\pet\src\pet_parameters.cpp" />
     <ClCompile Include="..\pet\src\requests.cpp" />
     <ClCompile Include="..\pet\src\stat.cpp" />
     <ClCompile Include="..\pet\src\timeline.cpp" />
@@ -176,7 +177,7 @@
     <ClInclude Include="..\common\utils.h" />
     <ClInclude Include="..\pet\src\pet_defines.h" />
     <ClInclude Include="..\pet\src\collstorage.h" />
-    <ClInclude Include="..\common\func_split.h" />
+    <ClInclude Include="..\pet\src\func_split.h" />
     <ClInclude Include="..\pet\src\pet_bind.h" />
     <ClInclude Include="..\pet\src\pet_event.h" />
     <ClInclude Include="..\pet\src\pet_fabric_event.h" />
@@ -185,9 +186,11 @@
     <ClInclude Include="..\pet\src\te_timeline.h" />
     <ClInclude Include="..\pet\src\pet_core.h" />
     <ClInclude Include="..\pet\src\te_event.h" />
-    <ClInclude Include="..\common\transenv.h" />
-    <ClInclude Include="..\common\transport.h" />
+    <ClInclude Include="..\pet\src\transenv.h" />
+    <ClInclude Include="..\pet\src\transport.h" />
     <ClInclude Include="..\pet\src\pet_node.h" />
+    <ClInclude Include="..\pet\src\pet_parameters.h" />
+    <ClInclude Include="..\pet\src\pet_types.h" />
     <ClInclude Include="..\pet\src\requests.h" />
     <ClInclude Include="..\pet\src\resource.h" />
     <ClInclude Include="..\pet\src\stat.h" />

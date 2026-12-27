@@ -154,8 +154,8 @@ struct MAT_Collective_Record {
     }
 };
 
-struct MAT_Collective_Clocks {
-    std::map<PEAT_Rank, PEAT_Single_Event_Clock> clocks;
+struct MAT_Collective_Clock_Stat {
+    std::map<PEAT_Rank, MAT_Clock_Stat> clocks;
 };
 /* Collective storage itself */
 class Requests;
@@ -204,7 +204,7 @@ class Collectives : public Outputs
 #define coll_get_value(x, y) x->y
 #define coll_get_record(x) *x
 
-    std::map<int, std::map<MAT_Collective_Record, MAT_Collective_Clocks>> printed_collective;
+    std::map<int, std::map<MAT_Collective_Record, MAT_Collective_Clock_Stat>> printed_collective;
 
     PEAT_Bool update_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase& phase, Collective_Event* event, PEAT_Bool is_remote);
     PEAT_Bool find_collective(const PEAT_Rank rank, Collective_Event* event, collective_list::iterator* record);

@@ -91,7 +91,7 @@ void GPU::create_memory_region(Memory_Region &region, PEAT_Rank rank, Where_Loca
     memory_regions[rank][addr] = region;
 }
 
-static void add_clock(PEAT_Single_Event_Clock &clocks, PEAT_Clock cur_clock)
+static void add_clock(MAT_Clock_Stat &clocks, PEAT_Clock cur_clock)
 {
     clocks.total_c += cur_clock;
     clocks.min_c = cur_clock < clocks.min_c ? cur_clock : clocks.min_c;
@@ -101,7 +101,7 @@ static void add_clock(PEAT_Single_Event_Clock &clocks, PEAT_Clock cur_clock)
 
 void GPU::add_transfer(const Tractor_Event &event, PEAT_Message_Size bytes)
 {
-    PEAT_GPUT_Record record;
+    MAT_GPUT_Record record;
     record.rank = event.rank;
     record.bytes = bytes;
     record.func_id[0] = record.func_id[1] = event.func_id;
@@ -110,7 +110,7 @@ void GPU::add_transfer(const Tractor_Event &event, PEAT_Message_Size bytes)
 
 void GPU::add_execution(const Tractor_Event &event, PEAT_Handle handle)
 {
-    PEAT_GPUE_Record record;
+    MAT_GPUE_Record record;
     record.rank = event.rank;
     record.handle = handle;
     record.func_id[0] = record.func_id[1] = event.func_id;
@@ -146,7 +146,7 @@ void GPU::enqueue_cl(const PEAT_Rank rank, const Tractor_Event &event, bool is_t
     if (blocking) {
         // the call returns when the command is finished: so are the events it waited for and, in an in-order queue,
         // everything enqueued before it
-        PEAT_Reduced_Event_Info completion = cmd.init;
+        MAT_Reduced_Event_Info completion = cmd.init;
         std::vector<PEAT_Handle> deps(cmd.waits.begin(), cmd.waits.end());
         finish_cl_before(rank, event, completion, pending, pending.end(), cmd.queue, deps);
         finish_cl(rank, cmd, cmd.init, NULL);
@@ -158,18 +158,18 @@ void GPU::enqueue_cl(const PEAT_Rank rank, const Tractor_Event &event, bool is_t
 }
 
 // completion: the record whose time and ids end the command; bind it unless the command completed by itself
-void GPU::finish_cl(const PEAT_Rank rank, const CL_Command &cmd, const PEAT_Reduced_Event_Info &completion, const Tractor_Event *by)
+void GPU::finish_cl(const PEAT_Rank rank, const CL_Command &cmd, const MAT_Reduced_Event_Info &completion, const Tractor_Event *by)
 {
     const PEAT_Clock cur_clock = completion.time.mpi.out - cmd.init.time.mpi.in;
     if (cmd.is_transfer) {
-        PEAT_GPUT_Record record;
+        MAT_GPUT_Record record;
         record.rank = rank;
         record.bytes = cmd.bytes;
         record.func_id[0] = cmd.init.func_id;
         record.func_id[1] = completion.func_id;
         add_clock(printed_gpu_transfers[by ? by->PControl.ctl : cmd.pc_ctl][record], cur_clock);
     } else {
-        PEAT_GPUE_Record record;
+        MAT_GPUE_Record record;
         record.rank = rank;
         record.handle = cmd.kernel;
         record.func_id[0] = cmd.init.func_id;
@@ -197,7 +197,7 @@ bool GPU::cl_in_order(const PEAT_Rank rank, PEAT_Handle queue) const
 
 // in an in-order queue everything enqueued before a finished command is finished too; what that waited for is
 // added to deps
-void GPU::finish_cl_before(const PEAT_Rank rank, const Tractor_Event &event, const PEAT_Reduced_Event_Info &completion, std::list<CL_Command> &pending,
+void GPU::finish_cl_before(const PEAT_Rank rank, const Tractor_Event &event, const MAT_Reduced_Event_Info &completion, std::list<CL_Command> &pending,
                            std::list<CL_Command>::iterator upto, PEAT_Handle queue, std::vector<PEAT_Handle> &deps)
 {
     if (!cl_in_order(rank, queue))
@@ -218,7 +218,7 @@ void GPU::complete_cl_event(const PEAT_Rank rank, const Tractor_Event &event, PE
 {
     std::list<CL_Command> &pending = cl_pending[rank];
     std::vector<PEAT_Handle> todo(1, handle);
-    PEAT_Reduced_Event_Info completion;
+    MAT_Reduced_Event_Info completion;
     completion.time = event.tsc_time;
     completion.func_id = event.func_id;
     completion.ids = event.ids;
@@ -244,7 +244,7 @@ void GPU::complete_cl_event(const PEAT_Rank rank, const Tractor_Event &event, PE
 void GPU::complete_cl_queue(const PEAT_Rank rank, const Tractor_Event &event, PEAT_Handle queue)
 {
     std::list<CL_Command> &pending = cl_pending[rank];
-    PEAT_Reduced_Event_Info completion;
+    MAT_Reduced_Event_Info completion;
     completion.time = event.tsc_time;
     completion.func_id = event.func_id;
     completion.ids = event.ids;
@@ -272,7 +272,7 @@ void GPU::flush_pending()
         rank_it->second.clear();
     }
     // CUDA GPU records whose host call is not in the trace (not traced, excluded): counted by their GPU time alone
-    PEAT_Reduced_Event_Info no_call;
+    MAT_Reduced_Event_Info no_call;
     no_call.func_id = TMPI_FUNC_ID_NONE;
     for (std::map<PEAT_Rank, std::map<PEAT_ULNum, std::vector<Cuda_GPU_Record>>>::iterator rank_it = cuda_waiting.begin(); rank_it != cuda_waiting.end(); ++rank_it) {
         for (std::map<PEAT_ULNum, std::vector<Cuda_GPU_Record>>::iterator it = rank_it->second.begin(); it != rank_it->second.end(); ++it)
@@ -305,20 +305,20 @@ static bool cuda_is_sync(PEAT_MPI_Func_ID id)
 }
 
 // call: the host call (func_id TMPI_FUNC_ID_NONE when there is none); the time runs from its start to the end of the GPU work
-void GPU::bind_cuda(const PEAT_Rank rank, const PEAT_Reduced_Event_Info &call, const Cuda_GPU_Record &gpu)
+void GPU::bind_cuda(const PEAT_Rank rank, const MAT_Reduced_Event_Info &call, const Cuda_GPU_Record &gpu)
 {
     const bool has_call = call.func_id != TMPI_FUNC_ID_NONE;
-    const PEAT_Reduced_Event_Info &start = has_call ? call : gpu.info;
+    const MAT_Reduced_Event_Info &start = has_call ? call : gpu.info;
     const PEAT_Clock cur_clock = gpu.info.time.mpi.out - start.time.mpi.in;
     if (cuda_is_transfer(gpu.info.func_id)) {
-        PEAT_GPUT_Record record;
+        MAT_GPUT_Record record;
         record.rank = rank;
         record.bytes = gpu.bytes;
         record.func_id[0] = start.func_id;
         record.func_id[1] = gpu.info.func_id;
         add_clock(printed_gpu_transfers[gpu.pc_ctl][record], cur_clock);
     } else if (!cuda_is_sync(gpu.info.func_id)) {
-        PEAT_GPUE_Record record;
+        MAT_GPUE_Record record;
         record.rank = rank;
         record.handle = gpu.stream;
         record.func_id[0] = start.func_id;
@@ -339,7 +339,7 @@ void GPU::parse_cuda(const PEAT_Rank rank, const Tractor_Event &event)
     if (event.params.empty()) // cuBLAS calls: no parameters, nothing to pair
         return;
     const PEAT_ULNum correlation = event.params.at(0);
-    PEAT_Reduced_Event_Info info;
+    MAT_Reduced_Event_Info info;
     info.time = event.tsc_time;
     info.func_id = event.func_id;
     info.ids = event.ids;
@@ -359,8 +359,8 @@ void GPU::parse_cuda(const PEAT_Rank rank, const Tractor_Event &event)
         gpu.stream = event.params.size() > 1 ? event.params.at(1) : 0;
         gpu.bytes = (cuda_is_transfer(event.func_id) && event.params.size() > 2) ? static_cast<PEAT_Message_Size>(event.params.at(2)) : 0;
         gpu.pc_ctl = event.PControl.ctl;
-        std::map<PEAT_ULNum, PEAT_Reduced_Event_Info> &calls = cuda_calls[rank];
-        std::map<PEAT_ULNum, PEAT_Reduced_Event_Info>::const_iterator call = calls.find(correlation);
+        std::map<PEAT_ULNum, MAT_Reduced_Event_Info> &calls = cuda_calls[rank];
+        std::map<PEAT_ULNum, MAT_Reduced_Event_Info>::const_iterator call = calls.find(correlation);
         if (call != calls.end())
             bind_cuda(rank, call->second, gpu);
         else
@@ -487,12 +487,12 @@ void GPU::parse_GPU(const PEAT_Rank rank, const Tractor_Event &event)
             transfer->completion.func_id = event.func_id;
             transfer->completion.ids = event.ids;
             transfer->completion.thread_id = event.thread_id;
-            PEAT_GPUT_Record record;
+            MAT_GPUT_Record record;
             record.rank = event.rank;
             record.bytes = transfer->size;
             record.func_id[0] = transfer->init.func_id;
             record.func_id[1] = transfer->completion.func_id;
-            PEAT_Single_Event_Clock &clocks = printed_gpu_transfers[event.PControl.ctl][record];
+            MAT_Clock_Stat &clocks = printed_gpu_transfers[event.PControl.ctl][record];
             PEAT_Clock cur_clock = transfer->completion.time.mpi.out - transfer->init.time.mpi.in;
             clocks.total_c += cur_clock;
             clocks.min_c = cur_clock < clocks.min_c ? cur_clock : clocks.min_c;
@@ -507,12 +507,12 @@ void GPU::parse_GPU(const PEAT_Rank rank, const Tractor_Event &event)
             exec->completion.func_id = event.func_id;
             exec->completion.ids = event.ids;
             exec->completion.thread_id = event.thread_id;
-            PEAT_GPUE_Record record;
+            MAT_GPUE_Record record;
             record.rank = event.rank;
             record.handle = event.params.at(0);
             record.func_id[0] = exec->init.func_id;
             record.func_id[1] = exec->completion.func_id;
-            PEAT_Single_Event_Clock &clocks = printed_gpu_executions[event.PControl.ctl][record];
+            MAT_Clock_Stat &clocks = printed_gpu_executions[event.PControl.ctl][record];
             PEAT_Clock cur_clock = exec->completion.time.mpi.out - exec->init.time.mpi.in;
             clocks.total_c += cur_clock;
             clocks.min_c = cur_clock < clocks.min_c ? cur_clock : clocks.min_c;

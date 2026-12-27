@@ -139,7 +139,7 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
             extract(node_ppn, lines.at(3));
             PEAT_Node node_id = 0;
             extract(node_id, lines.at(4));
-            PEAT_Node_Desc tmp_desc;
+            QTV_Node_Desc tmp_desc;
             tmp_desc.name = lines.at(1);
             tmp_desc.number = node_id;
             std::string ranks_line = lines.at(5);

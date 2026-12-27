@@ -22,7 +22,7 @@
 #include <deque>
 #include <mutex>
 #include <shared_mutex>
-#include "common_types.h"
+#include "pet_types.h"
 #include "pet_event.h"
 #include "pet_transport_event.h"
 #include "pet_thread.h"
@@ -251,9 +251,9 @@ class PET_Rank
         return false;
     }
     void collect_garbage();
-    PEAT_Clock copy_free = 0; // the processor copies rendezvous messages one by one (PEAT_Copied_By): busy until then
+    PEAT_Clock copy_free = 0; // the processor copies rendezvous messages one by one (PET_Copied_By): busy until then
 #ifdef PET_QUEUE_HANDLING
-    std::vector<PET_ToR_Event *> held_arrivals; // rendezvous copies, and short messages of nonblocking collectives, that wait for a call that polls
+    std::vector<PET_ToR_Event *> held_arrivals; // messages that have come and wait for a call that polls: rendezvous copies, short messages of nonblocking collectives, data to be answered (is_answered())
 #endif
     std::map<std::pair<PEAT_MPI_Func_ID, PEAT_Num>, PEAT_Clock> shortest_wait; // by the function and its requests: the shortest time to the first cell
     friend PET_Core;

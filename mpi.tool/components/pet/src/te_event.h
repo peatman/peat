@@ -56,18 +56,24 @@ enum TR_TYPE {
 
 struct PET_Event;
 class TE_Timeline;
+/* One transfer over a channel: a message, or one of the RTS, CTS and ACK that go with it. Its sending part (type without _R) lives
+   in the timeline of the sending node; when it is over, convert_event() makes the receiving part of it for the node of dst */
 struct TE_Event {
-    PEAT_UID order_id, global_order_id, completed_id, uniq_id;
-    PEAT_Clock start, t_finish, finish, valid_till;
-    PEAT_Float stage_finish;
-    PEAT_Clock ideal_finish;
+    PEAT_UID order_id, global_order_id, completed_id; // the numbers in the order of insertion (of this timeline, of all) and of completion
+    PEAT_UID uniq_id;                                 // the key in the requests of the timeline: the start, or the next free number after it
+    PEAT_Clock start;                                 // ready to go; it may wait for the channel after that
+    PEAT_Clock t_finish;                              // the predicted end
+    PEAT_Clock finish;                                // the end, negative while it is not known
+    PEAT_Clock valid_till;                            // of a cached prediction: nothing ends before this clock
+    PEAT_Float stage_finish;                          // when the last of the units sent so far was over
+    PEAT_Clock ideal_finish;                          // the end if the channel had nothing else to do
     TE_Event_Type type;
     PEAT_Message_Size size;
 #ifdef PET_CHECK_REFS
     PET_Event *counted_peer = NULL; // besides the owner, see count_refs()
 #endif
-    PEAT_LNum num_units;
-    PEAT_LNum remainder;
+    PEAT_LNum num_units; // units still to go, besides the last one
+    PEAT_LNum remainder; // the length of the last unit, bytes
     PEAT_Rank src, dst;
     PEAT_Node n_src, n_dst;
     PEAT_Proc p_src, p_dst;
@@ -75,9 +81,8 @@ struct TE_Event {
     PEAT_Bool last_part; // a message: false for a part of a partitioned send that more parts follow (its receive waits for the last)
     TE_Timeline *src_timeline, *dst_timeline;
     PET_Event *owner;
-    PEAT_Trasport_Environment tr_env;
+    PET_Transport_Environment tr_env;
     PEAT_Clock o_sent = PEAT_INVALID_CLOCK; // an eager message of a blocking send: when the transport part of the send ended in the trace (pet -g)
-    TE_Event *driver_event;
     TE_Event() : order_id(PEAT_INVALID_INDEX), global_order_id(PEAT_INVALID_INDEX), completed_id(PEAT_INVALID_INDEX), uniq_id(PEAT_INVALID_INDEX),
                  start(PEAT_INVALID_CLOCK), t_finish(LLONG_MAX), finish(PEAT_INVALID_CLOCK), valid_till(PEAT_INVALID_CLOCK),
                  stage_finish(PEAT_INVALID_CLOCK), ideal_finish(PEAT_INVALID_CLOCK),
@@ -87,8 +92,7 @@ struct TE_Event {
                  p_src(PEAT_INVALID_INDEX), p_dst(PEAT_INVALID_INDEX),
                  is_blocking(false), last_part(true),
                  src_timeline(NULL), dst_timeline(NULL),
-                 owner(NULL),
-                 driver_event(NULL)
+                 owner(NULL)
 
     {
     }

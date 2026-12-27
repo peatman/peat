@@ -19,15 +19,15 @@
 #ifndef __PET_TRANSPORT_EVENT_H__
 #define __PET_TRANSPORT_EVENT_H__
 
-#include "common_types.h"
+#include "pet_types.h"
 #include <assert.h>
 
-enum PEAT_Transfer_Type {
-    PEAT_TT_UNDEFFINED,
-    PEAT_TT_INTRA,
-    PEAT_TT_INTER,
-    PEAT_TT_BOTH,
-    PEAT_TT_MAX
+enum PET_Transfer_Type {
+    PET_TT_UNDEFINED,
+    PET_TT_INTRA,
+    PET_TT_INTER,
+    PET_TT_BOTH,
+    PET_TT_MAX
 };
 struct PET_Transport_Event : public PET_Time_Event {
     PEAT_UID id;
@@ -55,7 +55,7 @@ struct PET_Transport_Event : public PET_Time_Event {
             return true;
         return false;
     }
-    PEAT_Transfer_Type get_t_type() const
+    PET_Transfer_Type get_t_type() const
     {
         switch (func_id) {
         case SMPI_CHECK_AVAIL_ID:
@@ -67,13 +67,13 @@ struct PET_Transport_Event : public PET_Time_Event {
         case MPI_INTERNAL_SHM_SEND_CELL_ID:
         case MPI_INTERNAL_SHM_RECV_CELL_ID:
         case MPI_INTERNAL_SHM_RECV_POSTED_ID:
-            return PEAT_TT_INTRA;
+            return PET_TT_INTRA;
         case IBV_POST_SEND_ID:
         case IBV_POST_SRQ_RECV_ID:
         case IBV_POST_RECV_ID:
         case IBV_POLL_CQ_ID:
         case IBV_QUERY_QP_ID:
-            return PEAT_TT_INTER;
+            return PET_TT_INTER;
         case PSM2_MQ_SEND_ID:
         case PSM2_MQ_SEND2_ID:
         case PSM2_MQ_ISEND_ID:
@@ -103,7 +103,7 @@ struct PET_Transport_Event : public PET_Time_Event {
         case UCP_WORKER_WAIT_ID:
         case UCP_REQUEST_CHECK_STATUS_ID:
         case UCP_REQUEST_TEST_ID:
-            return PEAT_TT_BOTH;
+            return PET_TT_BOTH;
         case FI_SEND_ID:
         case FI_SENDMSG_ID:
         case FI_INJECT_ID:
@@ -118,11 +118,11 @@ struct PET_Transport_Event : public PET_Time_Event {
         case FI_TRECV_ID:
         case FI_CQ_READ_ID:
         case FI_CQ_SREAD_ID:
-            return PEAT_TT_INTER;
+            return PET_TT_INTER;
         default:
             break;
         }
-        return PEAT_TT_UNDEFFINED;
+        return PET_TT_UNDEFINED;
     }
     PEAT_Bool is_send() const
     {

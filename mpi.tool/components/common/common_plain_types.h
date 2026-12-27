@@ -56,37 +56,24 @@ typedef long long PEAT_MPI_Offset;
 typedef long long PEAT_LNum;
 typedef long long PEAT_Handle;
 typedef long long PEAT_Clock;
-typedef long long PEAT_HWC_Value;
 typedef long long PEAT_UID; // uniq index
 typedef long long PEAT_FREQ;
 typedef double PEAT_BW;
-// typedef double PEAT_LAT;
-typedef PEAT_Clock PEAT_LAT;
 typedef void *PEAT_Addr; // to debug it on Win32
 typedef long long PEAT_Message_Size;
 typedef double PEAT_Ratio;
 typedef double PEAT_Float;
 typedef PEAT_MPI_Extra PEAT_MPI_Request;
 typedef PEAT_MPI_Extra PEAT_MPIO_Request;
-typedef PEAT_MPI_Extra PEAT_MPI_Status;
 typedef PEAT_MPI_Extra PEAT_MPI_Message;
-
-enum PEAT_DIRECTION {
-    PEAT_DIRECTION_AUTO_SELECT,
-    PEAT_DIRECTION_TX,
-    PEAT_DIRECTION_RX
-};
 
 /******************************   End of scalar Common types ******************************/
 /* "Not known" of the scalar types. A rank, a peer, a tag, a request: PEAT_ERROR_INVALID_PARAM, since -1 is MPI_PROC_NULL and MPI_ANY_TAG of MPICH. */
 #define PEAT_ERROR_INVALID_PARAM (-16)
-#define PEAT_ERROR_INVALID_TX_PARAM (-17)
-#define PEAT_ERROR_INVALID_RX_PARAM (-18)
 #define PEAT_INVALID_INDEX (-1) // an id, an index, a line, a node, a thread; the root of a collective without one, as in the trace
 #define PEAT_INVALID_CLOCK (-1) // a time, a duration, a frequency
 #define PEAT_INVALID_SIZE (-1)  // a size or a number of something
 #define PEAT_SIZE_CANCELLED (-2) // in the trace: the size of a completed request that MPI_Cancel has cancelled
-#define PEAT_CONTROL_SIZE (-1)  // the message size that stands for RTS, CTS and ACK in the profiles
 #define PEAT_ANY_RANK (-1)      // of a file storage: a file that belongs to no rank, or any of the files
 /****************************   Common MPI related scalar types ****************************/
 enum PEAT_TAGS {
@@ -176,7 +163,7 @@ typedef enum PEAT_Record_Type {
     PEAT_RT_Func_Dev,
     PEAT_RT_Func_Split,
     PEAT_RT_Profile_Info, // key:value, the machine a trace or a profile was taken on: cpu, cpu_freq, memory, nic, transport, mpi
-    PEAT_RT_Record_Cost,  // cpu freq:function:parent:inner:outer cpu clocks, see PEAT_Function_Splitter
+    PEAT_RT_Record_Cost,  // cpu freq:function:parent:inner:outer cpu clocks, see PET_Function_Splitter
     PEAT_RT_VAPA_Translation = 88, // user under conditional compilation to provide special table with VirtualAddresses translated to Physical Addresses (kernel space addresses)
     PEAT_RT_MET_P2P_Record = 100,
     PEAT_RT_MET_COLLECTIVE_Record,

@@ -43,7 +43,7 @@
    (RTS, then CTS or the news that the receiver has copied) are taken out of its time. Off: both come from the one size with the
    best bandwidth, the CPU time of the larger ones is a constant share of their time, the latencies stay in it. */
 #define PET_FIT_EAGER_SENDS
-/* A processor that copies the data of rendezvous messages (PEAT_Copied_By) handles the short ones too, everything one after another: an
+/* A processor that copies the data of rendezvous messages (PET_Copied_By) handles the short ones too, everything one after another: an
    arrived short message takes the time of the epilog of MPI_Recv (function split profile; none: no time) before the next message or
    copy gets its turn. So does the RTS of a rendezvous message that finds the processor busy, before its copy: an idle one handles it
    within the latency. The news that a copy is over takes the time of a short send from the receiver and, if the sender is busy, of the

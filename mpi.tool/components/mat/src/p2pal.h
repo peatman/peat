@@ -108,7 +108,7 @@ class P2PAL : public Outputs
     }
     
     std::string q_name_s[qt_size];
-    std::map<int, std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>> printed_p2p;
+    std::map<int, std::map<MAT_P2P_Stat_Record, MAT_Clock_Stat>> printed_p2p;
 
     typedef std::vector<std::map<PEAT_MPI_Request, std::list<MAT_P2P_Record *>>> request_queues_type;
     typedef std::vector<std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>> matching_event_type;
@@ -116,7 +116,7 @@ class P2PAL : public Outputs
   private:
     // typedef std::map<PEAT_Rank, std::map<PEAT_MPI_Request, std::list<MAT_P2P_Record> > >queues_type;
     matching_event_type matching_queues[qt_size]; // send - 0 recv - 1
-    std::map<PEAT_Rank, std::map<PEAT_MPI_Message, PEAT_MPI_Translation_Message>> matching_messages;
+    std::map<PEAT_Rank, std::map<PEAT_MPI_Message, MAT_MPI_Translation_Message>> matching_messages;
     std::vector<PEAT_Num> unknown_messages; // [receiving rank]: MPI_(I)mrecv whose MPI_(I)mprobe the trace doesn't have
     PTP *ptp;
     GPU *gpu;
@@ -228,7 +228,7 @@ class P2PAL : public Outputs
     void print_func(const Tractor_Event &event);
     void print_func_err(const MAT_P2P_Record &event);
     void print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right);
-    void add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &right, PEAT_Single_Event_Clock &left_clock, PEAT_Single_Event_Clock &right_clock);
+    void add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &right, MAT_Clock_Stat &left_clock, MAT_Clock_Stat &right_clock);
     void print_Local(const Tractor_Event &event);
     PEAT_Bool update_request(const PEAT_Rank rank, const Request_Store_Record_Type type, const PEAT_MPI_Tag tag, const PEAT_Rank source, const PEAT_Message_Size size, PEAT_MPI_Request request, const Phase &phase, PEAT_Bool is_remote);
     PEAT_Bool match_peer(matching_event_type &queues, std::list<MAT_P2P_Record *>::iterator &ret_it, const MAT_P2P_Record &input_record) const;

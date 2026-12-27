@@ -56,9 +56,9 @@ std::string make_out_file_name(std::string path, std::string str_in, std::string
     }
     return str_out;
 }
-int parse_config_file(const char *file, Global_Parameters &glob_param, const char *short_options, const struct option *long_options);
+int parse_config_file(const char *file, PET_Parameters &glob_param, const char *short_options, const struct option *long_options);
 
-int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, const char *short_options, const struct option *long_options)
+int parse_strings(int argc, char *const *argv, PET_Parameters &glob_param, const char *short_options, const struct option *long_options)
 {
     int res = -1, option_index = 0;
     std::string config_file;
@@ -124,7 +124,7 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
                 if (optarg) {
                     extract(glob_param.partitioned_mode, optarg);
                 }
-                if (glob_param.partitioned_mode < 0 || glob_param.partitioned_mode >= PEAT_PARTITIONED_MAX) {
+                if (glob_param.partitioned_mode < 0 || glob_param.partitioned_mode >= PET_PARTITIONED_MAX) {
                     fprintf(stderr, "--partitioned-mode: 0 (after the last ready partition), 1 (per ready partitions) or 2 (at start)\n");
                     exit(1);
                 }
@@ -267,7 +267,7 @@ int parse_strings(int argc, char *const *argv, Global_Parameters &glob_param, co
     }
     return 0;
 }
-int parse_config_file(const char *file, Global_Parameters &glob_param, const char *short_options, const struct option *long_options)
+int parse_config_file(const char *file, PET_Parameters &glob_param, const char *short_options, const struct option *long_options)
 {
     String_Split line;
     File_Storage_GZ *input_file = new File_Storage_GZ(file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, glob_param.verbose);
@@ -306,7 +306,7 @@ int main(int argc, char **argv)
 #ifdef PEAT_MPI
     MPI_Init(&argc, &argv);
 #endif
-    Global_Parameters glob_param;
+    PET_Parameters glob_param;
 #ifdef PEAT_MPI
     MPI_Comm_size(MPI_COMM_WORLD, &glob_param.comm_size);
     MPI_Comm_rank(MPI_COMM_WORLD, &glob_param.comm_rank);

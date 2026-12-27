@@ -25,7 +25,7 @@
 #define MEGABYTE (1000 * 1000)
 
 // 1 sec = 2 700 000 000 TSC (if freq == 2.7GHz)
-PEAT_Transport::PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ timeline_freq, const PEAT_FREQ trace_cpu_freq, const PEAT_FREQ target_cpu_freq) : verbose(glob.verbose)
+PET_Transport::PET_Transport(const PET_Parameters &glob, const PEAT_FREQ timeline_freq, const PEAT_FREQ trace_cpu_freq, const PEAT_FREQ target_cpu_freq) : verbose(glob.verbose)
 {
     std::string file_name;
     std::string file_dir;
@@ -43,10 +43,10 @@ PEAT_Transport::PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ ti
     if (verbose) {
         printf("Reading Transport Profile from %s %s\n", file_dir.c_str(), file_name.c_str());
     }
-    read_trasport_profile(file_dir, file_name);
+    read_transport_profile(file_dir, file_name);
 }
 
-void PEAT_Transport::read_trasport_profile(const std::string &dir, const std::string &name)
+void PET_Transport::read_transport_profile(const std::string &dir, const std::string &name)
 {
     if (!name.empty()) {
         File_Storage_GZ tst_file(dir + name, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, verbose);
@@ -60,24 +60,24 @@ void PEAT_Transport::read_trasport_profile(const std::string &dir, const std::st
         }
     } 
     
-    for (int i = 0; i < PEAT_TRANSPORT_MAX; i++) {
+    for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
         if (!te_orig[i].initialized) {
             // create dummy transenv
-            PEAT_Ext_Trasport_Environment tmp;
+            PET_Ext_Transport_Environment tmp;
             tmp.general_bw = DBL_MAX;
             tmp.cross_packet_delay = 0;
             tmp.packet_size = tmp.unit_size = INT_MAX; // avoid packet interleaving -> increase speed of 'estimation'
             tmp.is_parallel = true;
             tmp.initialized = true;
             tmp.frequency = timer_freq;
-            tmp.t_id = (PEAT_Transports)i;
+            tmp.t_id = (PET_Transports)i;
             te_orig[i] = tmp;
         }
     }
     convert_profiles();
 }
 /* the processor part of a transfer takes the same number of processor clocks everywhere, not the same time */
-PEAT_Ratio PEAT_Transport::get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environment &profile) const
+PEAT_Ratio PET_Transport::get_cpu_freq_ratio(const PET_Ext_Transport_Environment &profile) const
 {
     PEAT_FREQ profile_cpu_freq = profile.cpu_frequency;
     if (profile_cpu_freq <= 0) // ticks of a nanosecond timer do not tell the processor: taken for the one of the trace
@@ -85,10 +85,10 @@ PEAT_Ratio PEAT_Transport::get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environmen
     return (PEAT_Ratio)profile_cpu_freq / (PEAT_Ratio)tgt_cpu_freq;
 }
 /* get_env() searches a line 81 by the size: they have to grow, the last element is that of rts/cts/ack, its size is -1 */
-void PEAT_Transport::check_sizes(int which, const PEAT_Func_ID_Pair &func, const std::vector<PEAT_Ext_Trasport_Environment> &sizes) const
+void PET_Transport::check_sizes(int which, const PET_Func_ID_Pair &func, const std::vector<PET_Ext_Transport_Environment> &sizes) const
 {
     std::string reason;
-    if (sizes.back().message_size != PEAT_CONTROL_SIZE)
+    if (sizes.back().message_size != PET_CONTROL_SIZE)
         reason = peat_format("the last size is {}, not -1", sizes.back().message_size);
     for (size_t i = 0; i + 1 < sizes.size() && reason.empty(); i++) {
         if (sizes[i].message_size < 0 || (i > 0 && sizes[i].message_size <= sizes[i - 1].message_size))
@@ -98,22 +98,22 @@ void PEAT_Transport::check_sizes(int which, const PEAT_Func_ID_Pair &func, const
         return;
     peat_throw_error(peat_format("The transport profile {}, transport {}, line 81 of {} called by {}: {}. The sizes have to grow and to end with -1, one line per pair of functions.\n", globals.transport_file, which, global_func_id.name_by_idx(func.id), global_func_id.name_by_idx(func.parent_id), reason).c_str());
 }
-void PEAT_Transport::convert_profiles()
+void PET_Transport::convert_profiles()
 {
     PEAT_Ratio cpi_ratio = 1.0 / globals.MPI_CPI_ratio;
-    for (int i = 0; i < PEAT_TRANSPORT_MAX; i++) {
+    for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
         PEAT_Rank target_numa_pp = globals.target_numa_pp;
-        PEAT_Ext_Trasport_Environment &cte_orig = te_orig[i];
-        Trasport_Corection_Environment &cte_mod = te_mod[i];
+        PET_Ext_Transport_Environment &cte_orig = te_orig[i];
+        Transport_Correction_Environment &cte_mod = te_mod[i];
         if (cte_orig.initialized) {
             PEAT_Ratio freq_ratio = (PEAT_Float)timer_freq / (PEAT_Float)cte_orig.frequency;
             const PEAT_Ratio cpu_ratio = get_cpu_freq_ratio(cte_orig) * cpi_ratio;
-            PEAT_Func_ID_Pair fid_pair;
+            PET_Func_ID_Pair fid_pair;
             if (te_corr_orig[i].corrections.empty()) {
                 cte_mod.corrections[fid_pair].resize(1);
                 cte_mod.corrections[fid_pair][0].message_size = 0;
                 cte_mod.corrections[fid_pair][0].general_bw = (PEAT_BW)cte_orig.general_bw / freq_ratio;
-                cte_mod.corrections[fid_pair][0].general_lat = (PEAT_LAT)(cte_orig.general_lat * freq_ratio);
+                cte_mod.corrections[fid_pair][0].general_lat = (PET_LAT)(cte_orig.general_lat * freq_ratio);
                 assert(cte_mod.corrections[fid_pair][0].general_bw > 0);
                 assert(cte_mod.corrections[fid_pair][0].general_lat >= 0);
                 cte_mod.corrections[fid_pair][0].right_ratio = cte_orig.right_ratio;
@@ -123,36 +123,36 @@ void PEAT_Transport::convert_profiles()
 
                 cte_mod.corrections[fid_pair][0].cross_packet_delay = (PEAT_Float)(cte_orig.cross_packet_delay * freq_ratio);
                 cte_mod.corrections[fid_pair][0].frequency = timer_freq;
-                cte_mod.corrections[fid_pair][0].min_pre_delay = (PEAT_LAT)(cte_orig.min_pre_delay * freq_ratio * cpu_ratio);
-                cte_mod.corrections[fid_pair][0].min_post_delay = (PEAT_LAT)(cte_orig.min_post_delay * freq_ratio * cpu_ratio);
-                cte_mod.corrections[fid_pair][0].avg_pre_delay = (PEAT_LAT)(cte_orig.avg_pre_delay * freq_ratio * cpu_ratio);
-                cte_mod.corrections[fid_pair][0].avg_post_delay = (PEAT_LAT)(cte_orig.avg_post_delay * freq_ratio * cpu_ratio);
-                cte_mod.corrections[fid_pair][0].median_pre_delay = (PEAT_LAT)(cte_orig.median_pre_delay * freq_ratio * cpu_ratio);
-                cte_mod.corrections[fid_pair][0].median_post_delay = (PEAT_LAT)(cte_orig.median_post_delay * freq_ratio * cpu_ratio);
-                cte_mod.corrections[fid_pair][0].max_pre_delay = (PEAT_LAT)(cte_orig.max_pre_delay * freq_ratio * cpu_ratio);
-                cte_mod.corrections[fid_pair][0].max_post_delay = (PEAT_LAT)(cte_orig.max_post_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].min_pre_delay = (PET_LAT)(cte_orig.min_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].min_post_delay = (PET_LAT)(cte_orig.min_post_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].avg_pre_delay = (PET_LAT)(cte_orig.avg_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].avg_post_delay = (PET_LAT)(cte_orig.avg_post_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].median_pre_delay = (PET_LAT)(cte_orig.median_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].median_post_delay = (PET_LAT)(cte_orig.median_post_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].max_pre_delay = (PET_LAT)(cte_orig.max_pre_delay * freq_ratio * cpu_ratio);
+                cte_mod.corrections[fid_pair][0].max_post_delay = (PET_LAT)(cte_orig.max_post_delay * freq_ratio * cpu_ratio);
                 cte_mod.corrections[fid_pair][0].t_id = cte_orig.t_id;
                 cte_mod.corrections[fid_pair][0].initialized = true;
             } else {
-                for (std::map<PEAT_Func_ID_Pair, std::vector<PEAT_Ext_Trasport_Environment>>::const_iterator corr_func_it = te_corr_orig[i].corrections.cbegin(); corr_func_it != te_corr_orig[i].corrections.cend(); ++corr_func_it) {
+                for (std::map<PET_Func_ID_Pair, std::vector<PET_Ext_Transport_Environment>>::const_iterator corr_func_it = te_corr_orig[i].corrections.cbegin(); corr_func_it != te_corr_orig[i].corrections.cend(); ++corr_func_it) {
                     check_sizes(i, corr_func_it->first, corr_func_it->second);
                     cte_mod.corrections[corr_func_it->first].reserve(corr_func_it->second.size());
-                    for (std::vector<PEAT_Ext_Trasport_Environment>::const_iterator size_it = corr_func_it->second.cbegin(); size_it != corr_func_it->second.cend(); ++size_it) {
-                        PEAT_Ext_Trasport_Environment tmp;
+                    for (std::vector<PET_Ext_Transport_Environment>::const_iterator size_it = corr_func_it->second.cbegin(); size_it != corr_func_it->second.cend(); ++size_it) {
+                        PET_Ext_Transport_Environment tmp;
                         // ratio between the ticks of the timelines and those of the correction
                         PEAT_Ratio freq_s_ratio = (PEAT_Float)timer_freq / (PEAT_Float)size_it->frequency;
                         tmp.message_size = size_it->message_size;
                         tmp.general_bw = (PEAT_BW)cte_orig.general_bw * (size_it->general_bw) / freq_s_ratio;
-                        tmp.general_lat = (PEAT_LAT)(cte_orig.general_lat * (size_it->mult_lat) * freq_s_ratio);
+                        tmp.general_lat = (PET_LAT)(cte_orig.general_lat * (size_it->mult_lat) * freq_s_ratio);
                         tmp.cross_packet_delay = (PEAT_Float)(cte_orig.cross_packet_delay * freq_ratio * cpu_ratio);
-                        tmp.min_pre_delay = (PEAT_LAT)(size_it->min_pre_delay * freq_s_ratio * cpu_ratio);
-                        tmp.min_post_delay = (PEAT_LAT)(size_it->min_post_delay * freq_s_ratio * cpu_ratio);
-                        tmp.avg_pre_delay = (PEAT_LAT)(size_it->avg_pre_delay * freq_s_ratio * cpu_ratio);
-                        tmp.avg_post_delay = (PEAT_LAT)(size_it->avg_post_delay * freq_s_ratio * cpu_ratio);
-                        tmp.median_pre_delay = (PEAT_LAT)(size_it->median_pre_delay * freq_s_ratio * cpu_ratio);
-                        tmp.median_post_delay = (PEAT_LAT)(size_it->median_post_delay * freq_s_ratio * cpu_ratio);
-                        tmp.max_pre_delay = (PEAT_LAT)(size_it->max_pre_delay * freq_s_ratio * cpu_ratio);
-                        tmp.max_post_delay = (PEAT_LAT)(size_it->max_post_delay * freq_s_ratio * cpu_ratio);
+                        tmp.min_pre_delay = (PET_LAT)(size_it->min_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.min_post_delay = (PET_LAT)(size_it->min_post_delay * freq_s_ratio * cpu_ratio);
+                        tmp.avg_pre_delay = (PET_LAT)(size_it->avg_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.avg_post_delay = (PET_LAT)(size_it->avg_post_delay * freq_s_ratio * cpu_ratio);
+                        tmp.median_pre_delay = (PET_LAT)(size_it->median_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.median_post_delay = (PET_LAT)(size_it->median_post_delay * freq_s_ratio * cpu_ratio);
+                        tmp.max_pre_delay = (PET_LAT)(size_it->max_pre_delay * freq_s_ratio * cpu_ratio);
+                        tmp.max_post_delay = (PET_LAT)(size_it->max_post_delay * freq_s_ratio * cpu_ratio);
                         tmp.left_ratio_num = cte_orig.left_ratio_num;
                         tmp.right_ratio_num = cte_orig.right_ratio_num;
                         tmp.left_ratio = cte_orig.left_ratio;
@@ -169,9 +169,9 @@ void PEAT_Transport::convert_profiles()
         }
     }
 }
-PEAT_Trasport_Environment PEAT_Transport::cvt_env(const PEAT_Ext_Trasport_Environment &evt_in, PET_Transport_Selector ts)
+PET_Transport_Environment PET_Transport::cvt_env(const PET_Ext_Transport_Environment &evt_in, PET_Transport_Selector ts)
 {
-    PEAT_Trasport_Environment evt_out = evt_in;
+    PET_Transport_Environment evt_out = evt_in;
     switch (ts) {
     case PET_Transport_Selector_MIN:
         evt_out.pre_delay = evt_in.min_pre_delay;
@@ -193,21 +193,21 @@ PEAT_Trasport_Environment PEAT_Transport::cvt_env(const PEAT_Ext_Trasport_Enviro
     return evt_out;
 }
 
-PEAT_Trasport_Environment PEAT_Transport::get_env(int which, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_func_id, PEAT_Message_Size message_size, PEAT_Num numa_ppn, PET_Transport_Selector ts)
+PET_Transport_Environment PET_Transport::get_env(int which, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_func_id, PEAT_Message_Size message_size, PEAT_Num numa_ppn, PET_Transport_Selector ts)
 {
     // the pair, else the function called by itself, else by any other one, else the line of all functions
-    const std::map<PEAT_Func_ID_Pair, std::vector<PEAT_Ext_Trasport_Environment>> &corrections = te_mod[which].corrections;
-    std::map<PEAT_Func_ID_Pair, std::vector<PEAT_Ext_Trasport_Environment>>::const_iterator it = corrections.find(PEAT_Func_ID_Pair(func_id, parent_func_id));
+    const std::map<PET_Func_ID_Pair, std::vector<PET_Ext_Transport_Environment>> &corrections = te_mod[which].corrections;
+    std::map<PET_Func_ID_Pair, std::vector<PET_Ext_Transport_Environment>>::const_iterator it = corrections.find(PET_Func_ID_Pair(func_id, parent_func_id));
     if (it == corrections.end())
-        it = corrections.find(PEAT_Func_ID_Pair(func_id, func_id));
+        it = corrections.find(PET_Func_ID_Pair(func_id, func_id));
     if (it == corrections.end())
-        it = corrections.find(PEAT_Func_ID_Pair(func_id, TMPI_FUNC_ID_NONE));
+        it = corrections.find(PET_Func_ID_Pair(func_id, TMPI_FUNC_ID_NONE));
     if (it == corrections.end())
-        it = corrections.find(PEAT_Func_ID_Pair(TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE));
+        it = corrections.find(PET_Func_ID_Pair(TMPI_FUNC_ID_NONE, TMPI_FUNC_ID_NONE));
     if (it == corrections.end() || it->second.empty()) {
         peat_throw_error(peat_format("The transport profile {}, transport {}: no line for {} called by {} and no line of all functions (0:0).\n", globals.transport_file, which, global_func_id.name_by_idx(func_id), global_func_id.name_by_idx(parent_func_id)).c_str());
     }
-    const std::vector<PEAT_Ext_Trasport_Environment> &working_list = it->second; // sorted by the size, see check_sizes()
+    const std::vector<PET_Ext_Transport_Environment> &working_list = it->second; // sorted by the size, see check_sizes()
     if (message_size < 0) // rts, cts and ack are handled separatelly
         return cvt_env(working_list.back(), ts);
     if (working_list.size() <= 2)
@@ -238,8 +238,8 @@ PEAT_Trasport_Environment PEAT_Transport::get_env(int which, PEAT_MPI_Func_ID fu
     };
     // here we have stop=start+k(k=0 or 1)
     // let's interpolate
-    PEAT_Ext_Trasport_Environment rt = working_list.at(start);
-    PEAT_Ext_Trasport_Environment rp = working_list.at(stop);
+    PET_Ext_Transport_Environment rt = working_list.at(start);
+    PET_Ext_Transport_Environment rp = working_list.at(stop);
     PEAT_Message_Size distance = rp.message_size - rt.message_size;
     if (distance > 0) {
         PEAT_Ratio r = 1.0 - ((PEAT_Ratio)message_size - (PEAT_Ratio)rt.message_size) / (PEAT_Ratio)distance;
@@ -279,7 +279,7 @@ PEAT_Trasport_Environment PEAT_Transport::get_env(int which, PEAT_MPI_Func_ID fu
     return rt;
 }
 
-void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
+void PET_Transport::parse(const String_Split &line, PEAT_Rank rank)
 {
     if (line.size() < 2) {
         return;
@@ -292,7 +292,7 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
         {
             int id = PEAT_INVALID_INDEX;
             extract(id, line.at(1));
-            PEAT_Ext_Trasport_Environment tmp;
+            PET_Ext_Transport_Environment tmp;
             PEAT_FREQ bwlat_frequency;
             extract(tmp.is_parallel, line.at(2));
             extract(tmp.packet_size, line.at(3));
@@ -305,7 +305,7 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
             extract(tmp.general_lat, line.at(9));
             // both are given in the clocks of bwlat_frequency: there are fewer bytes in a shorter tick, but more ticks in a latency
             tmp.general_bw = (PEAT_BW)(tmp.general_bw * r);
-            tmp.general_lat = (PEAT_LAT)(tmp.general_lat / r);
+            tmp.general_lat = (PET_LAT)(tmp.general_lat / r);
             extract(tmp.left_ratio_num, line.at(10));
             extract(tmp.left_ratio, line.at(11));
             extract(tmp.right_ratio_num, line.at(12));
@@ -325,16 +325,27 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
             if (line.size() > 24)
                 extract(tmp.eager_threshold, line.at(24));
             if (line.size() > 25) {
-                int copied_by = PEAT_COPIED_BY_ADAPTER;
+                int copied_by = PET_COPIED_BY_ADAPTER;
                 extract(copied_by, line.at(25));
-                if (copied_by < PEAT_COPIED_BY_ADAPTER || copied_by >= PEAT_COPIED_BY_MAX) {
+                if (copied_by < PET_COPIED_BY_ADAPTER || copied_by >= PET_COPIED_BY_MAX) {
                     peat_print(stderr, "Transport profile, transport {}: who copies the data is 0 (nobody's CPU), 1 (the receiver's) or 2 (the sender's), not {}. 0 is taken.\n", id, copied_by);
-                    copied_by = PEAT_COPIED_BY_ADAPTER;
+                    copied_by = PET_COPIED_BY_ADAPTER;
                 }
-                tmp.copied_by = (PEAT_Copied_By)copied_by;
+                tmp.copied_by = (PET_Copied_By)copied_by;
             }
+            if (line.size() > 26) {
+                int at_once = 0;
+                extract(at_once, line.at(26));
+                tmp.data_at_once = at_once != 0;
+                if (tmp.data_at_once && id != PET_TRANSPORT_NIC) {
+                    peat_print(stderr, "Transport profile, transport {}: only a network sends the data of large messages at once, RTS and CTS are taken.\n", id);
+                    tmp.data_at_once = false;
+                }
+            }
+            if (line.size() > 27)
+                extract(tmp.pair_num, line.at(27));
             tmp.initialized = true;
-            tmp.t_id = (PEAT_Transports)id;
+            tmp.t_id = (PET_Transports)id;
             te_orig[id] = tmp;
         }
         break;
@@ -344,7 +355,7 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
             int id = PEAT_INVALID_INDEX;
             extract(id, line.at(1));
             PEAT_Signed_Num line_size = line.size();
-            PEAT_Ext_Trasport_Environment tmp;
+            PET_Ext_Transport_Environment tmp;
             extract(tmp.frequency, line.at(2));
             PEAT_MPI_Func_ID func_id, parent_func_id;
             extract(func_id, line.at(3), 10, false);
@@ -355,7 +366,7 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
             if (parent_func_id == 0) {
                 parent_func_id = global_func_id.idx_by_name(line.at(4));
             }
-            PEAT_Func_ID_Pair fid_pair(func_id, parent_func_id);
+            PET_Func_ID_Pair fid_pair(func_id, parent_func_id);
             for (PEAT_Signed_Num i = 5; i < line_size; i += 11) {
                 extract(tmp.message_size, line.at(i));
                 extract(tmp.general_bw, line.at(i + 1));
@@ -376,13 +387,13 @@ void PEAT_Transport::parse(const String_Split &line, PEAT_Rank rank)
     } break;
     default:
         if (verbose >= 2)
-            peat_print(stderr, "PEAT_Transport::parse. Tag is ignored: {} line {}\n", (int)event, line.to_string());
+            peat_print(stderr, "PET_Transport::parse. Tag is ignored: {} line {}\n", (int)event, line.to_string());
         break;
     }
     return;
 }
 
-void PEAT_Transport::write_func_profile(const std::string &dir, const std::string &name) const
+void PET_Transport::write_func_profile(const std::string &dir, const std::string &name) const
 {
     std::string full_name = dir + name;
     std::map<PEAT_Rank, std::string> out;
@@ -398,7 +409,7 @@ void PEAT_Transport::write_func_profile(const std::string &dir, const std::strin
     }
 }
 
-PEAT_Transport::~PEAT_Transport()
+PET_Transport::~PET_Transport()
 {
     std::string file_name;
     std::string file_dir;

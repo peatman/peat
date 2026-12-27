@@ -34,7 +34,7 @@ class CandidatesDialog : public QDialog
     Q_OBJECT
 
   public:
-    CandidatesDialog(QWidget *parent, const QString &title, const std::map<double, PEAT_Viewport> &candidates, double freq, double model_left);
+    CandidatesDialog(QWidget *parent, const QString &title, const std::map<double, QTV_Viewport> &candidates, double freq, double model_left);
     ~CandidatesDialog();
 
   signals:

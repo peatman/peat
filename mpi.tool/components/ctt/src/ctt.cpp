@@ -212,16 +212,19 @@ void CTT::process()
                     if (globals.verbose) {
                         // print_elems_in_queue();
                     }
-                    fprintf(stderr, "%3d%%. %lld of %lld events processed. ", cur_percent, events_processed, total_event_num);
-                    fprintf(stderr, "Speed is %.2lf (%.2lf) events per second.", instant_bw, estimation_bw);
-                    fprintf(stderr, " Step time %.2lf s, total %.2lf s\n", cur_step - prev_step, cur_step - start_estimation);
-                    fflush(stderr);
+                    // not in the middle of a rank's report: both may go to the same file or terminal
+#pragma omp critical(ctt_output)
+                    {
+                        fprintf(stderr, "%3d%%. %lld of %lld events processed. Speed is %.2lf (%.2lf) events per second. Step time %.2lf s, total %.2lf s\n",
+                                cur_percent, events_processed, total_event_num, instant_bw, estimation_bw, cur_step - prev_step, cur_step - start_estimation);
+                        fflush(stderr);
+                    }
                     prev_step = cur_step;
                     cur_percent++;
                 }
             }
         }
-#pragma omp critical
+#pragma omp critical(ctt_output)
         {
             for (std::map<std::string, std::list<CTT_Event>>::iterator funcs_it = funcs_out[rank].begin(); funcs_it != funcs_out[rank].end(); ++funcs_it) {
                 printf("\n%s\n", funcs_it->first.c_str());

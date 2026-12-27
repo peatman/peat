@@ -21,33 +21,34 @@
 
 #include "common_plain_types.h"
 #include "model_id.h"
+#include "pet_parameters.h"
 #include "transenv.h"
 #include <cmath>
 #include <map>
 #include <string>
 
-class PEAT_Transport
+class PET_Transport
 {
     int verbose;
-    Trasport_Corection_Environment te_corr_orig[PEAT_TRANSPORT_MAX];
-    Trasport_Corection_Environment te_mod[PEAT_TRANSPORT_MAX];
+    Transport_Correction_Environment te_corr_orig[PET_TRANSPORT_MAX];
+    Transport_Correction_Environment te_mod[PET_TRANSPORT_MAX];
 
   public:
-    PEAT_Ext_Trasport_Environment te_orig[PEAT_TRANSPORT_MAX];
-    Global_Parameters globals;
+    PET_Ext_Transport_Environment te_orig[PET_TRANSPORT_MAX];
+    PET_Parameters globals;
     std::map<PEAT_Num, std::map<PEAT_MPI_Func_ID, Function_Environment>> func_env; // either statistical or real
-    PEAT_Transport(const Global_Parameters &glob, const PEAT_FREQ timeline_freq, const PEAT_FREQ trace_cpu_freq, const PEAT_FREQ target_cpu_freq);
-    virtual ~PEAT_Transport();
-    PEAT_Trasport_Environment get_env(int which, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_func_id, PEAT_Message_Size message_size, PEAT_Num numa_ppn, PET_Transport_Selector ts);
-    PEAT_Trasport_Environment cvt_env(const PEAT_Ext_Trasport_Environment &evt_in, PET_Transport_Selector ts);
+    PET_Transport(const PET_Parameters &glob, const PEAT_FREQ timeline_freq, const PEAT_FREQ trace_cpu_freq, const PEAT_FREQ target_cpu_freq);
+    virtual ~PET_Transport();
+    PET_Transport_Environment get_env(int which, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_func_id, PEAT_Message_Size message_size, PEAT_Num numa_ppn, PET_Transport_Selector ts);
+    PET_Transport_Environment cvt_env(const PET_Ext_Transport_Environment &evt_in, PET_Transport_Selector ts);
 
   private:
-    void read_trasport_profile(const std::string &dir, const std::string &name);
+    void read_transport_profile(const std::string &dir, const std::string &name);
     void write_func_profile(const std::string &dir, const std::string &name) const;
     void parse(const String_Split &line, PEAT_Rank rank);
     void convert_profiles();
-    void check_sizes(int which, const PEAT_Func_ID_Pair &func, const std::vector<PEAT_Ext_Trasport_Environment> &sizes) const;
-    PEAT_Ratio get_cpu_freq_ratio(const PEAT_Ext_Trasport_Environment &profile) const;
+    void check_sizes(int which, const PET_Func_ID_Pair &func, const std::vector<PET_Ext_Transport_Environment> &sizes) const;
+    PEAT_Ratio get_cpu_freq_ratio(const PET_Ext_Transport_Environment &profile) const;
     PEAT_FREQ timer_freq;              // ticks of the timelines
     PEAT_FREQ src_cpu_freq, tgt_cpu_freq; // processors of the trace and of the target
 };

@@ -37,7 +37,7 @@
 
 #define PCDELIM '|'
 
-PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), garbage_limit(0), iteration_stalled(false), records_read(0), globals(glob), model_id(model_id_storage)
+PET_Core::PET_Core(const PET_Parameters &glob, const Model_ID &model_id_storage) : e_timeline_state_changed(false), collectives_bound(0), useless_iterations(0), useful_iterations(0), event_processed(0), event_processed_delta(0), garbage_limit(0), iteration_stalled(false), records_read(0), globals(glob), model_id(model_id_storage)
 {
     ptp = 0;
     user_region_file = 0;
@@ -94,13 +94,13 @@ PET_Core::PET_Core(const Global_Parameters &glob, const Model_ID &model_id_stora
         if (globals.verbose)
             bind_store.print_stats(stderr);
     }
-    func_split = new PEAT_Function_Splitter(globals, get_trace_freq(), ptp->get_trace_cpu_freq(0), ptp->get_trace_info());
-    transport = new PEAT_Transport(glob, get_trace_freq(), ptp->get_trace_cpu_freq(0), get_target_freq());
+    func_split = new PET_Function_Splitter(globals, get_trace_freq(), ptp->get_trace_cpu_freq(0), ptp->get_trace_info());
+    transport = new PET_Transport(glob, get_trace_freq(), ptp->get_trace_cpu_freq(0), get_target_freq());
     if (0 == globals.comm_rank)
         check_profile_cpu_freq();
-    if (!globals.nic_eager_given && transport->te_orig[PEAT_TRANSPORT_NIC].eager_threshold > 0)
-        globals.nic_eager_threshold = transport->te_orig[PEAT_TRANSPORT_NIC].eager_threshold;
-    for (PEAT_Transports t : {PEAT_TRANSPORT_HBM, PEAT_TRANSPORT_QPI, PEAT_TRANSPORT_DDR}) { // one threshold for the node: DDR decides if it is known
+    if (!globals.nic_eager_given && transport->te_orig[PET_TRANSPORT_NIC].eager_threshold > 0)
+        globals.nic_eager_threshold = transport->te_orig[PET_TRANSPORT_NIC].eager_threshold;
+    for (PET_Transports t : {PET_TRANSPORT_HBM, PET_TRANSPORT_QPI, PET_TRANSPORT_DDR}) { // one threshold for the node: DDR decides if it is known
         if (!globals.smp_eager_given && transport->te_orig[t].eager_threshold > 0)
             globals.smp_eager_threshold = transport->te_orig[t].eager_threshold;
     }
@@ -965,7 +965,8 @@ void PET_Core::estimate()
         }
     } while (event_processed < total_event_num && !finished);
     if (event_processed < total_event_num) {
-        fprintf(stderr, "Warning: estimation ended with %lld of %lld events processed; the remaining ones could not be estimated (output is incomplete).\n",
+        fprintf(stderr, "Warning: estimation ended with %lld of %lld events processed; the remaining ones could not be estimated (output is incomplete). "
+                        "An eager threshold below that of the traced run may do it: sends that did not wait there wait for their receivers.\n",
                 (long long)event_processed, (long long)total_event_num);
         if (globals.verbose)
             dump_stall_state(stderr);
@@ -1016,7 +1017,7 @@ void PET_Core::check_profile_cpu_freq() const
     const char *advice = "set it to 0 in the profile if it was measured on this machine.";
     if (same_cpu && differ(func_split->get_cpu_frequency()))
         peat_print(stderr, "The function split profile and the trace are of the same CPU ({}) but of {} and {} MHz: the CPU parts of the calls are scaled by that ratio; {}\n", trace_cpu->second, func_split->get_cpu_frequency() / 1000000, trace / 1000000, advice);
-    for (const PEAT_Ext_Trasport_Environment &profile : transport->te_orig) {
+    for (const PET_Ext_Transport_Environment &profile : transport->te_orig) {
         // of another CPU for sure: nothing to say. The transport profile itself does not name its CPU
         if (!profile.initialized || !differ(profile.cpu_frequency) || (!same_cpu && profile_cpu != profile_info.end() && trace_cpu != trace_info.end()))
             continue;
@@ -1035,23 +1036,23 @@ PEAT_Bool PET_Core::assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PE
     evt.n_dst = n_dst;
     evt.p_src = p_src;
     evt.p_dst = p_dst;
-    PEAT_Transports t_num = PEAT_TRANSPORT_MAX;
+    PET_Transports t_num = PET_TRANSPORT_MAX;
     if (n_src != n_dst) {
         // internode
-        t_num = PEAT_TRANSPORT_NIC;
+        t_num = PET_TRANSPORT_NIC;
     } else {
         if (p_src != p_dst) {
-            t_num = PEAT_TRANSPORT_QPI;
+            t_num = PET_TRANSPORT_QPI;
         } else {
             if (globals.HBM_enabled) {
-                t_num = PEAT_TRANSPORT_HBM;
+                t_num = PET_TRANSPORT_HBM;
             } else {
-                t_num = PEAT_TRANSPORT_DDR;
+                t_num = PET_TRANSPORT_DDR;
             }
         }
     }
-    // assert(t_num != PEAT_TRANSPORT_MAX);
-    if (t_num == PEAT_TRANSPORT_MAX) {
+    // assert(t_num != PET_TRANSPORT_MAX);
+    if (t_num == PET_TRANSPORT_MAX) {
         pet_throw_error(this, evt.owner, &evt, "No aproppriate transport found.\n");
     }
     if (parent_id == TMPI_FUNC_ID_NONE)
@@ -1089,7 +1090,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
         if (event->get_event_type() == PET_EVENT_TYPE_TOR) {
             PET_ToR_Event *evt = (PET_ToR_Event *)event;
             if (evt->check_tx()) {
-                is_rndv = evt->is_rdv(PEAT_DIRECTION_TX);
+                is_rndv = evt->is_rdv(PET_DIRECTION_TX);
                 is_not_verified = !evt->guess_blocking();
             }
         }
@@ -1161,7 +1162,7 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                 if (event->get_event_type() == PET_EVENT_TYPE_TOR) {
                     PET_ToR_Event *evt_x = (PET_ToR_Event *)evt;
                     if (evt_x->check_tx()) {
-                        is_rndv = evt_x->is_rdv(PEAT_DIRECTION_TX);
+                        is_rndv = evt_x->is_rdv(PET_DIRECTION_TX);
                         is_not_verified = evt_x->guess_blocking();
                     }
                 }
@@ -1297,13 +1298,13 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type)
 
 void PET_Core::print_channel_use(PEAT_Ratio run_time)
 {
-    const char *const names[PEAT_TRANSPORT_MAX] = {"DDR", "HBM", "QPI", "NIC", "COLL"};
+    const char *const names[PET_TRANSPORT_MAX] = {"DDR", "HBM", "QPI", "NIC", "COLL"};
     const PEAT_Ratio freq = (PEAT_Ratio)get_trace_freq();
     const size_t width = 101;
     PEAT_Bool is_empty = true;
     for (size_t node = 0; node < nodes.size(); node++) {
-        for (int t = 0; t < PEAT_TRANSPORT_MAX; t++) {
-            const SEQ_Timeline *const channel = dynamic_cast<SEQ_Timeline *>(nodes[node].get_transenv((PEAT_Transports)t));
+        for (int t = 0; t < PET_TRANSPORT_MAX; t++) {
+            const SEQ_Timeline *const channel = dynamic_cast<SEQ_Timeline *>(nodes[node].get_transenv((PET_Transports)t));
             if (channel == NULL || channel->max_transfers == 0)
                 continue;
             if (is_empty) {
@@ -1462,7 +1463,7 @@ void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat
     profile_file.printf(0, "\n");
 
     SEPARATORGZ(profile_file_ptr, 0, separator_length);
-    typedef std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>> level_stat_type;
+    typedef std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>> level_stat_type;
     typedef std::map<PEAT_Num, level_stat_type> rank_stat_type;
     for (std::map<PEAT_Rank, rank_stat_type>::iterator rank_it = stat.get_func_stat(type).begin(); rank_it != stat.get_func_stat(type).end(); ++rank_it) {
         for (rank_stat_type::iterator level_it = rank_it->second.begin(); level_it != rank_it->second.end(); ++level_it) {

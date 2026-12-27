@@ -31,56 +31,28 @@ struct Model_ID;
 #define USE_LOCAL_PARSE
 #endif
 
-struct PEAT_MPI_R4Status {
-    PEAT_Signed_Num index;
-    PEAT_MPI_Tag tag;
-    PEAT_Rank src;
-    PEAT_Message_Size bytes;
-    PEAT_MPI_R4Status() : index(0), tag(0), src(0), bytes(0) {}
-};
-struct PEAT_MPI_Translation_Message {
+typedef PEAT_MPI_Extra MAT_MPI_Status;
+struct MAT_MPI_Translation_Message {
     PEAT_MPI_Tag tag;
     PEAT_Rank peer;
     PEAT_MPI_Comm comm;
     PEAT_Message_Size bytes;
-    PEAT_MPI_Translation_Message() : tag(0), peer(0), comm(0), bytes(0) {}
-    PEAT_MPI_Translation_Message(PEAT_MPI_Tag t, PEAT_Rank p, PEAT_MPI_Comm c, PEAT_Message_Size b) : tag(t), peer(p), comm(c), bytes(b) {}
+    MAT_MPI_Translation_Message() : tag(0), peer(0), comm(0), bytes(0) {}
+    MAT_MPI_Translation_Message(PEAT_MPI_Tag t, PEAT_Rank p, PEAT_MPI_Comm c, PEAT_Message_Size b) : tag(t), peer(p), comm(c), bytes(b) {}
 };
 
-struct PEAT_MPI_Memory_Buffer {
-    PEAT_Addr addr = NULL;
-    PEAT_Message_Size size = 0;
-};
-struct PEAT_Single_Event_Clock {
+struct MAT_Clock_Stat {
     PEAT_Clock total_c, min_c, max_c,imb_c;
     PEAT_LNum occ;
-    PEAT_Single_Event_Clock() : total_c(0), min_c(LLONG_MAX), max_c(0), imb_c(0), occ(0) {};
+    MAT_Clock_Stat() : total_c(0), min_c(LLONG_MAX), max_c(0), imb_c(0), occ(0) {};
 
-    PEAT_Single_Event_Clock(const PEAT_Single_Event_Clock &right)
-    {
-        total_c = right.total_c;
-        imb_c = right.imb_c;
-        min_c = right.min_c;
-        max_c = right.max_c;
-        occ = right.occ;
-    };
-
-    PEAT_Single_Event_Clock &operator=(const PEAT_Single_Event_Clock &right)
-    {
-        total_c = right.total_c;
-        imb_c = right.imb_c;
-        min_c = right.min_c;
-        max_c = right.max_c;
-        occ = right.occ;
-        return *this;
-    };
-
-    PEAT_Single_Event_Clock &operator+=(const PEAT_Single_Event_Clock &right)
+    MAT_Clock_Stat &operator+=(const MAT_Clock_Stat &right)
     {
         total_c += right.total_c;
         imb_c += right.imb_c;
         min_c = right.min_c < min_c ? right.min_c : min_c;
         max_c = right.max_c > max_c ? right.max_c : max_c;
+        occ += right.occ;
         return *this;
     };
 };

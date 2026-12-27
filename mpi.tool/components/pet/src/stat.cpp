@@ -200,18 +200,18 @@ void Stat::add_pcontrol_user_removed_len(const PEAT_MPI_Func_ID func_id, const P
 
 void Event_Set_Stat::add_ts_fs_event_stat(const t_stat_type t, PET_Event *event)
 {
-    PEAT_Transports ct = event->get_msg_transport_id();
-    PEAT_Func_ID_Pair fid_pair(event->func_id, event->parent_func_id);
+    PET_Transports ct = event->get_msg_transport_id();
+    PET_Func_ID_Pair fid_pair(event->func_id, event->parent_func_id);
     PEAT_Rank num_ranks = event->get_ranks_num();
     PEAT_Bool is_rndv = false, is_acked = false;
     if (event->get_event_type() == PET_EVENT_TYPE_TOR || event->get_event_type() == PET_EVENT_TYPE_TAR) {
         PET_ToR_Event *evt = (PET_ToR_Event *)event;
         if (evt->check_tx()) {
-            is_rndv = evt->is_rdv(PEAT_DIRECTION_TX);
-            is_acked = evt->check_up_status() || (evt->is_smp(PEAT_DIRECTION_TX) && is_rndv);
+            is_rndv = evt->is_rdv(PET_DIRECTION_TX);
+            is_acked = evt->check_up_status() || (evt->is_smp(PET_DIRECTION_TX) && is_rndv);
         }
     }
-    if (ct < PEAT_TRANSPORT_MAX && event->get_ranks_num() > 1) {
+    if (ct < PET_TRANSPORT_MAX && event->get_ranks_num() > 1) {
         MPI_Event_Stat evt_stat;
         evt_stat.prolog = event->o_event_parts.prolog;
         evt_stat.transport = event->o_event_parts.meat;
@@ -238,9 +238,9 @@ void Event_Set_Stat::add_ts_fs_event_stat(const t_stat_type t, PET_Event *event)
     return;
 }
 
-void Event_Set_Stat::add_latency_sample(const PEAT_Transports t, const PEAT_Rank src, const PEAT_Rank dst, const PEAT_Clock sent, const PEAT_Clock recv_in, const PEAT_Clock received)
+void Event_Set_Stat::add_latency_sample(const PET_Transports t, const PEAT_Rank src, const PEAT_Rank dst, const PEAT_Clock sent, const PEAT_Clock recv_in, const PEAT_Clock received)
 {
-    if (t < PEAT_TRANSPORT_MAX && src != dst)
+    if (t < PET_TRANSPORT_MAX && src != dst)
         latency_samples[t][std::make_pair(src, dst)].push_back({sent, recv_in, received});
 }
 
@@ -248,7 +248,7 @@ void Event_Set_Stat::add_latency_sample(const PEAT_Transports t, const PEAT_Rank
    end of the receive that was waiting for it. The clocks of two ranks differ, by more than the latency even on one machine, so
    it is taken from round trips: a message and the answer to it. The sender's clock gives the time from the message to the
    answer, the receiver's one the time it took to answer; the rest is the latency, twice. */
-PEAT_Clock Event_Set_Stat::get_latency(const PEAT_Transports t) const
+PEAT_Clock Event_Set_Stat::get_latency(const PET_Transports t) const
 {
     const size_t enough = 20; // round trips
     std::vector<PEAT_Clock> latencies;
@@ -285,27 +285,27 @@ PEAT_Clock Event_Set_Stat::get_latency(const PEAT_Transports t) const
 
 void Event_Set_Stat::add_split_stat(PET_Event *event)
 {
-    PEAT_Transports t;
+    PET_Transports t;
     PEAT_Rank num_ranks;
     PEAT_Message_Size size;
     if (!event->init_ids.empty() || !event->get_split_key(t, num_ranks, size)) // started by MPI_Start(all): the parts are those of the start
         return;
-    if (event->cpu_prolog < 0 || event->cpu_epilog < 0 || t >= PEAT_TRANSPORT_MAX) {
+    if (event->cpu_prolog < 0 || event->cpu_epilog < 0 || t >= PET_TRANSPORT_MAX) {
         split_not_measured++;
         return;
     }
-    Split_Samples &samples = split_stat[t][PEAT_Func_ID_Pair(event->func_id, event->parent_func_id)][num_ranks][size];
+    Split_Samples &samples = split_stat[t][PET_Func_ID_Pair(event->func_id, event->parent_func_id)][num_ranks][size];
     samples.prologs.push_back(event->cpu_prolog);
     samples.epilogs.push_back(event->cpu_epilog);
 }
 
-void Event_Set_Stat::add_event_stat(const t_stat_type t, const PEAT_Transports ct, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_MPI_Func_ID parent_func, const PEAT_Num level, const PEAT_Bool count_volume, const PEAT_Rank num_ranks, const PEAT_Message_Size send_size, const PEAT_Message_Size recv_size,
+void Event_Set_Stat::add_event_stat(const t_stat_type t, const PET_Transports ct, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_MPI_Func_ID parent_func, const PEAT_Num level, const PEAT_Bool count_volume, const PEAT_Rank num_ranks, const PEAT_Message_Size send_size, const PEAT_Message_Size recv_size,
                                     const PEAT_Clock prolog, const PEAT_Clock transport, const PEAT_Clock centre, const PEAT_Clock epilog, const PEAT_Clock wait, const PEAT_Clock overlap, PEAT_Bool is_rndv, PEAT_Bool is_not_verified)
 {
     if (func == TMPI_FUNC_ID_NONE) {
         pet_throw_error(NULL, NULL, NULL, "Empty MPI function \n");
     }
-    PEAT_Func_ID_Pair fid_pair(func, parent_func);
+    PET_Func_ID_Pair fid_pair(func, parent_func);
     // one row per record: a record with both sizes (sendrecv, collectives) under the larger one; -1: a call that transfers
     // nothing by design (MPI_Comm_create, MPI_Comm_rank, ...), a row of its own, not the one of transfers of 0 bytes
     const PEAT_Message_Size size = __max__(__max__(send_size, recv_size), (PEAT_Message_Size)PEAT_INVALID_SIZE);

@@ -718,11 +718,11 @@ PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, 
 {
     if (gap <= 0 || request == NULL)
         return 0;
-    const PEAT_Transports t = request->get_pre_transport()->t_id;
+    const PET_Transports t = request->get_pre_transport()->t_id;
     const PEAT_Message_Size size = __max__(request->t_bytes, (PEAT_LNum)0);
     for (PEAT_MPI_Func_ID func : {MPIC_RECV_ID, MPI_RECV_ID}) {
-        PEAT_Time_Parts parts;
-        if (get_core()->get_func_split()->get_func_split(t, PEAT_Func_ID_Pair(func, func), 2, size, parts))
+        PET_Time_Parts parts;
+        if (get_core()->get_func_split()->get_func_split(t, PET_Func_ID_Pair(func, func), 2, size, parts))
             return (PEAT_Clock)(__min__(parts.epilog, gap) * get_core()->get_mpi_cpu_ratio(rank));
     }
     return 0;
@@ -736,7 +736,7 @@ PEAT_Bool PET_Completion_Event::initiate()
         PEAT_Clock max_finish = PEAT_INVALID_CLOCK;
         for (std::vector<PET_Request>::iterator req_it = started.begin(); req_it != started.end(); ++req_it) {
             PET_ToR_Event *event = static_cast<PET_ToR_Event *>(req_it->event);
-            PEAT_Clock finish = event->get_ack_finish(PEAT_DIRECTION_AUTO_SELECT);
+            PEAT_Clock finish = event->get_ack_finish(PET_DIRECTION_AUTO_SELECT);
             if (finish > 0) {
                 max_finish = __max__(max_finish, finish);
             } else {

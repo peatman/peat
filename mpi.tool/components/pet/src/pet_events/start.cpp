@@ -472,7 +472,7 @@ PEAT_Bool PET_Start_Event::estimate(Estimation_Event *event)
         return true;
     PEAT_Clock max_finish = 1;
     PEAT_Time max_time;
-    PEAT_Time_Parts max_parts;
+    PET_Time_Parts max_parts;
     if (find_started([](PET_Event *evt) { return !evt->is_estimated(); }))
         return true;
     for_each_started([&](PET_Event *evt) { // the last one to end gives the parts of this call

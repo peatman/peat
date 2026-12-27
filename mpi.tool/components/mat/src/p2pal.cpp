@@ -102,7 +102,7 @@ void P2PAL::print_func_err(const MAT_P2P_Record &event)
 #if _DEBUG
 static long long max_dif = 0;
 #endif
-void P2PAL::add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &right, PEAT_Single_Event_Clock &left_clock, PEAT_Single_Event_Clock &right_clock)
+void P2PAL::add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &right, MAT_Clock_Stat &left_clock, MAT_Clock_Stat &right_clock)
 {
     PEAT_Clock left_in = left.ph.tsc_time.func.in;
     PEAT_Clock left_out = left.ph.tsc_time.func.out; 
@@ -171,12 +171,12 @@ void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
         std::lock_guard<std::mutex> stats_guard(stats_lock); // printed_p2p is shared by all ranks
 #endif
         int pc_level = left.pc_level;
-        PEAT_P2P_Record r_left;
+        MAT_P2P_Stat_Record r_left;
         r_left.func_id = left.ph.func_id;
         r_left.bytes = left.size;
         r_left.peer = left.peer_rank;
         r_left.rank = left.rank;
-        PEAT_Single_Event_Clock &left_clock = printed_p2p[pc_level][r_left];
+        MAT_Clock_Stat &left_clock = printed_p2p[pc_level][r_left];
         PEAT_Clock duration = left.ph.tsc_time.mpi.out - left.ph.tsc_time.mpi.in;
         assert(duration > 0);
         left_clock.total_c += duration;
@@ -187,13 +187,13 @@ void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
             left_clock.max_c = duration;
         // printed_p2p[pc_level][r_left] = left_clock;
         pc_level = right.pc_level;
-        PEAT_P2P_Record r_right;
+        MAT_P2P_Stat_Record r_right;
         r_right.func_id = right.ph.func_id;
         r_right.bytes = left.size; // of the message: right.size is the one of the buffer until the request completes
         r_right.peer = right.peer_rank;
         r_right.rank = right.rank;
 
-        PEAT_Single_Event_Clock &right_clock = printed_p2p[pc_level][r_right];
+        MAT_Clock_Stat &right_clock = printed_p2p[pc_level][r_right];
         duration = right.ph.tsc_time.mpi.out - right.ph.tsc_time.mpi.in;
         assert(duration > 0);
         right_clock.total_c += duration;
@@ -687,8 +687,8 @@ void P2PAL::parse_P2PRx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool in
     PEAT_Bool message_known = true;
     if (global_func_id.check_property(event.func_id, PEAT_PROP_MESSAGE)) {
         /* restore matching information from message*/
-        const std::map<PEAT_MPI_Message, PEAT_MPI_Translation_Message> &messages = matching_messages[rank];
-        const std::map<PEAT_MPI_Message, PEAT_MPI_Translation_Message>::const_iterator message = messages.find(event.P2P.message);
+        const std::map<PEAT_MPI_Message, MAT_MPI_Translation_Message> &messages = matching_messages[rank];
+        const std::map<PEAT_MPI_Message, MAT_MPI_Translation_Message>::const_iterator message = messages.find(event.P2P.message);
         if (message == messages.end()) {
             message_known = false;
             if (unknown_messages[rank]++ == 0)
@@ -806,7 +806,7 @@ void P2PAL::parse_P2PPb(PEAT_Rank rank, const Tractor_Event &event)
     ptp->add_rank_MPI(rank, event.tsc_time.func.out - event.tsc_time.func.in);
     /* Add message matching scheme*/
     if (global_func_id.check_property(event.func_id, PEAT_PROP_MESSAGE)) {
-        matching_messages[event.rank][event.P2P.message] = PEAT_MPI_Translation_Message(event.P2P.tag, event.P2P.peer, event.P2P.comm, event.P2P.transfered_bytes);
+        matching_messages[event.rank][event.P2P.message] = MAT_MPI_Translation_Message(event.P2P.tag, event.P2P.peer, event.P2P.comm, event.P2P.transfered_bytes);
 	}   
     // the tractor writes a nonblocking probe's flag in the request field (a union): 0 - no message found, nothing to bind
     const PEAT_Bool nonblocking = event.func_id == MPI_IPROBE_ID || event.func_id == MPI_IMPROBE_ID;
@@ -825,7 +825,7 @@ void P2PAL::parse_P2PPb(PEAT_Rank rank, const Tractor_Event &event)
     }
 #if 0
     const PEAT_MPI_Comm comm = !global_func_id.check_property(event.func_id, PEAT_PROP_COMM) ? 2 : event.P2P.comm;
-    PEAT_MPI_Status flag = event.P2P.flag;
+    MAT_MPI_Status flag = event.P2P.flag;
     MAT_P2P_Record record;
     record.pc_level = ctl;
     record.comm = comm;

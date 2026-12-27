@@ -21,6 +21,7 @@
 
 #include "../common/common_types.h"
 #include "globals.h"
+#include "trace_info.h"
 #include <QDialog>
 #include <QList>
 #include <QListWidgetItem>
@@ -37,7 +38,7 @@ class TraceDialog : public QDialog
   public:
     explicit TraceDialog(QWidget *parent = nullptr);
     ~TraceDialog();
-    void set_propertiers(std::vector<PEAT_MPI_Time> &times, std::vector<PEAT_Node_Desc> &nodes, int tmin, int tmax, int load_threads, int render_threads, bool has_transport_files);
+    void set_propertiers(std::vector<PEAT_MPI_Time> &times, std::vector<QTV_Node_Desc> &nodes, int tmin, int tmax, int load_threads, int render_threads, bool has_transport_files);
     void get_propertiers(std::set<PEAT_Rank> &ranks, int &tmin, int &tmax, int &load_threads, int &render_threads, TV_TraceParts &tp);
   private slots:
 
@@ -58,9 +59,9 @@ class TraceDialog : public QDialog
   private:
     Ui::Dialog *ui;
     std::vector<PEAT_MPI_Time> mpi_times;
-    std::vector<PEAT_Node_Desc> mpi_node_times;
+    std::vector<QTV_Node_Desc> mpi_node_times;
     std::map<PEAT_Clock, PEAT_Rank> mpi_times_sorted;
-    std::map<PEAT_Clock, PEAT_Node_Desc> mpi_times_node_sorted;
+    std::map<PEAT_Clock, QTV_Node_Desc> mpi_times_node_sorted;
     QList<QListWidgetItem *> list_ranks;
     QList<QListWidgetItem *> list_nodes;
     void reselect_ranks();

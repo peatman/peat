@@ -416,11 +416,11 @@ void PET_Event::measure_cpu_parts()
             break;
     }
 }
-PEAT_Bool PET_Event::get_split_key(PEAT_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size)
+PEAT_Bool PET_Event::get_split_key(PET_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size)
 {
     if (is_persistent_init())
         return false;
-    t = PEAT_TRANSPORT_COLLECTIVE;
+    t = PET_TRANSPORT_COLLECTIVE;
     num_ranks = get_ranks_num();
     size = __max__(__max__(get_real_tx_bytes(), get_real_rx_bytes()), (PEAT_Message_Size)0);
     switch (get_event_type()) {
@@ -447,16 +447,16 @@ PEAT_Bool PET_Event::get_split_key(PEAT_Transports &t, PEAT_Rank &num_ranks, PEA
 }
 PEAT_Bool PET_Event::split_by_profile()
 {
-    const PEAT_Function_Splitter *profile = get_core()->get_func_split();
+    const PET_Function_Splitter *profile = get_core()->get_func_split();
     if (profile->empty() || get_core()->no_estimation())
         return false;
     // an operation started by MPI_Start(all) has the parts of the start: it has no record of its own
     PET_Event *call = !init_ids.empty() && starter_event ? starter_event : this;
-    PEAT_Transports t;
+    PET_Transports t;
     PEAT_Rank num_ranks;
     PEAT_Message_Size size;
-    PEAT_Time_Parts parts;
-    if (!call->get_split_key(t, num_ranks, size) || !profile->get_func_split(t, PEAT_Func_ID_Pair(call->func_id, call->parent_func_id), num_ranks, size, parts))
+    PET_Time_Parts parts;
+    if (!call->get_split_key(t, num_ranks, size) || !profile->get_func_split(t, PET_Func_ID_Pair(call->func_id, call->parent_func_id), num_ranks, size, parts))
         return false;
     const PEAT_Clock length = e_time.mpi.duration();
     if (has_nested() && nested_is_own_work()) { // its records are its work: it begins with the first of them at the latest
@@ -757,6 +757,10 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
         } else if (!get_core()->no_estimation()) {
             split_event();
             concatenate_event();
+#ifdef PET_QUEUE_HANDLING
+            if (global_func_id.check_property(func_id, PEAT_PROP_CLASS_PROBE)) // a loop of MPI_Iprobe drives the progress as well
+                release_held_arrivals(__max__(e_time.mpi.in + event_parts.prolog, event->start));
+#endif
         }
         if (has_nested()) {
             initiate_nested(); // the records run one after another, see handle_nested_completed(); FUNC_END follows the last
@@ -1367,6 +1371,8 @@ PEAT_Bool PET_Event::polls() const
 {
     if (get_event_type() == PET_EVENT_TYPE_COMPLETION && !driver_event)
         return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; // MPI_Test* too, though it does not block
+    if (global_func_id.check_property(func_id, PEAT_PROP_CLASS_PROBE)) // so does MPI_Iprobe
+        return true;
     return get_event_type() != PET_EVENT_TYPE_START && !(driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) &&
            !global_func_id.check_property(func_id, PEAT_PROP_NON_BLOCK) && init_ids.empty();
 }
@@ -1379,13 +1385,24 @@ PEAT_Bool PET_Event::rank_polls()
     }
     return false;
 }
+PEAT_Bool PET_Event::rank_in_call() const
+{
+    for (const PET_Thread *thread : get_rank()->threads) {
+        const PET_Event *call = thread ? thread->event_being_estimated : NULL;
+        if (call && call->polls() && call->is_running())
+            return true;
+    }
+    return false;
+}
 void PET_Event::release_held_arrivals(PEAT_Clock clk)
 {
     std::vector<PET_ToR_Event *> held;
     held.swap(get_rank()->held_arrivals);
     for (PET_ToR_Event *evt : held) {
-        if (evt->is_rdv(PEAT_DIRECTION_RX))
+        if (evt->is_rdv(PET_DIRECTION_RX))
             submit(clk, EET_CTS, evt, this, NULL);
+        else if (evt->is_answered(PET_DIRECTION_RX))
+            submit(clk, EET_ACK, evt, this, NULL);
         else
             evt->handle_arrived(clk);
     }

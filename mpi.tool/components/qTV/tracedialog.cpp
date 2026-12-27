@@ -51,16 +51,16 @@ void TraceDialog::reselect_nodes()
     ui->listWidgetNodes->clearSelection();
     int nodes = ui->spinBoxObjects->value();
     int node = 0;
-    for (std::map<PEAT_Clock, PEAT_Node_Desc>::iterator node_it = mpi_times_node_sorted.begin(); node < nodes && node_it != mpi_times_node_sorted.end(); ++node_it, ++node) {
+    for (std::map<PEAT_Clock, QTV_Node_Desc>::iterator node_it = mpi_times_node_sorted.begin(); node < nodes && node_it != mpi_times_node_sorted.end(); ++node_it, ++node) {
         ui->listWidgetNodes->setCurrentRow(node_it->second.number, QItemSelectionModel::Select);
     }
     node = 0;
-    for (std::map<PEAT_Clock, PEAT_Node_Desc>::reverse_iterator node_it = mpi_times_node_sorted.rbegin(); node < nodes && node_it != mpi_times_node_sorted.rend(); ++node_it, ++node) {
+    for (std::map<PEAT_Clock, QTV_Node_Desc>::reverse_iterator node_it = mpi_times_node_sorted.rbegin(); node < nodes && node_it != mpi_times_node_sorted.rend(); ++node_it, ++node) {
         ui->listWidgetNodes->setCurrentRow(node_it->second.number, QItemSelectionModel::Select);
     }
 }
 
-void TraceDialog::set_propertiers(std::vector<PEAT_MPI_Time> &times, std::vector<PEAT_Node_Desc> &nodes, int tmin, int tmax, int load_threads, int render_threads, bool has_transport_files)
+void TraceDialog::set_propertiers(std::vector<PEAT_MPI_Time> &times, std::vector<QTV_Node_Desc> &nodes, int tmin, int tmax, int load_threads, int render_threads, bool has_transport_files)
 {
     ui->checkBoxLoadTransportEvents->setEnabled(has_transport_files);
     if (!has_transport_files) {
@@ -77,7 +77,7 @@ void TraceDialog::set_propertiers(std::vector<PEAT_MPI_Time> &times, std::vector
     ui->spinBoxLoadThreads->setMaximum(load_threads);
     ui->spinBoxRenderThreads->setMaximum(render_threads);
     ui->spinBoxLoadThreads->setValue(load_threads);
-    for (std::vector<PEAT_Node_Desc>::iterator node_it = mpi_node_times.begin(); node_it != mpi_node_times.end(); ++node_it) {
+    for (std::vector<QTV_Node_Desc>::iterator node_it = mpi_node_times.begin(); node_it != mpi_node_times.end(); ++node_it) {
         node_it->clocks = 0;
         for (std::vector<PEAT_Rank>::iterator rank_it = node_it->ranks.begin(); rank_it != node_it->ranks.end(); ++rank_it) {
             node_it->clocks += mpi_times.at(*rank_it).clocks;

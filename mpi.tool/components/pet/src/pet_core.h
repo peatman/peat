@@ -27,6 +27,7 @@
 #include "pet_bind.h"
 #include "pet_event.h"
 #include "pet_node.h"
+#include "pet_parameters.h"
 #include "ptp.h"
 
 // #include "collectives.h"
@@ -85,7 +86,7 @@ class PET_Core
     std::map<PET_Event_Definition, PEAT_MPI_Func_ID> deleted_events;
 #endif
   public:
-    PET_Core(const Global_Parameters &file_names, const Model_ID &model_id_storage);
+    PET_Core(const PET_Parameters &file_names, const Model_ID &model_id_storage);
     PEAT_Bool process_events();
     PEAT_Bool remove_orphans(PEAT_Rank rank);
 
@@ -267,7 +268,7 @@ class PET_Core
         else
             return globals.nic_eager_threshold;
     }
-    PEAT_Message_Size get_short_threshold(PEAT_Transports t)
+    PEAT_Message_Size get_short_threshold(PET_Transports t)
     {
         return globals.short_threshold[t];
     }
@@ -403,12 +404,12 @@ class PET_Core
         return get_pet_rank(rank)->remove_persistent_request(request);
     };
     PEAT_Bool assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id);
-    const PEAT_Function_Splitter *get_func_split() const { return func_split; }
+    const PET_Function_Splitter *get_func_split() const { return func_split; }
     // the tracer's cost of a record its stamps miss (PEAT_RT_Record_Cost of the function split profile), 0: not there
     void get_record_cost(PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id, PEAT_Clock &inner, PEAT_Clock &outer) const
     {
         inner = outer = 0;
-        func_split->get_record_cost(PEAT_Func_ID_Pair(func_id, parent_id), inner, outer);
+        func_split->get_record_cost(PET_Func_ID_Pair(func_id, parent_id), inner, outer);
     }
     void build_transport_events_list(PET_Event *event);
     PEAT_Bool read_transport_events(PET_Event *event);
@@ -419,7 +420,8 @@ class PET_Core
     PEAT_Signed_Num get_pe_type() { return globals.progress_engine; }
     int get_partitioned_mode() const { return globals.partitioned_mode; }
     PEAT_Bool get_up_status() { return globals.use_up != 0; }
-    PEAT_Copied_By copied_by(const PEAT_Transports t) const { return t < PEAT_TRANSPORT_MAX ? transport->te_orig[t].copied_by : PEAT_COPIED_BY_ADAPTER; }
+    PET_Copied_By copied_by(const PET_Transports t) const { return t < PET_TRANSPORT_MAX ? transport->te_orig[t].copied_by : PET_COPIED_BY_ADAPTER; }
+    PEAT_Bool network_data_at_once() const { return transport->te_orig[PET_TRANSPORT_NIC].data_at_once; }
     PEAT_Bool is_verbose() const { return globals.verbose != 0; }
     void no_more_events(PEAT_Bool);
     void check_progress(PEAT_Bool, std::list<PET_Event *> &);
@@ -500,7 +502,7 @@ class PET_Core
     PET_Event *get_event(const PEAT_Rank rank, String_Split &trace_line_MPI, String_Split &trace_line_TRC, PET_Event *container = NULL); // container: the record a nested one is read inside
     Event_Set_Stat stat;
     PTP *ptp;
-    PEAT_Transport *transport;
+    PET_Transport *transport;
 
     File_Storage_GZ *input_MPI;
     File_Storage_GZ *input_transport;
@@ -509,8 +511,8 @@ class PET_Core
     std::vector<PEAT_Clock> output_model_tsc;
 
     Address_File_Storage *user_region_file;
-    PEAT_Function_Splitter *func_split;
-    Global_Parameters globals;
+    PET_Function_Splitter *func_split;
+    PET_Parameters globals;
     PET_Bind_Store bind_store; // mat's precomputed peer/completion/collective bindings; see PET_Bind_Store
 
     std::map<PEAT_Rank, User_Region_Store> addr_idx;
@@ -527,7 +529,7 @@ class PET_Core
     void check_profile_cpu_freq() const;
     void write_transport_profile(const std::string &name, const Event_Set_Stat::t_stat_type type);
     PEAT_Bool gathers_transport_stat() const { return globals.gather_transport_stat; }
-    void add_latency_sample(const PEAT_Transports t, const PEAT_Rank src, const PEAT_Rank dst, const PEAT_Clock sent, const PEAT_Clock recv_in, const PEAT_Clock received)
+    void add_latency_sample(const PET_Transports t, const PEAT_Rank src, const PEAT_Rank dst, const PEAT_Clock sent, const PEAT_Clock recv_in, const PEAT_Clock received)
     {
 #pragma omp critical(pet_stat) // the statistics are shared by the threads of all nodes
         stat.add_latency_sample(t, src, dst, sent, recv_in, received);

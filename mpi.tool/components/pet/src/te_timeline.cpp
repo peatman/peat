@@ -27,6 +27,7 @@ TE_Event TE_Timeline::last_deleted_event;
 TE_Event TE_Timeline::empty_event;
 FILE *TE_Timeline::fp_debug = NULL;
 
+/* Makes the receiving part of src: the unit that sets out at last_start arrives a latency later. */
 void TE_Event::convert_event(TE_Event *src, PEAT_Clock last_start)
 {
     *this = *src;
@@ -308,23 +309,13 @@ void SEQ_Timeline::check_and_correct_read(PEAT_Clock clk)
         tr_event.t_finish = tr_event.ideal_finish;
     }
 }
-void SEQ_Timeline::mark_reqs_orphan(TE_Event *evt)
-{
-    for (std::map<PEAT_UID, TE_Event>::iterator evt_it = read_requests.begin(); evt_it != read_requests.end(); ++evt_it) {
-        if (evt_it->second.driver_event == evt) {
-            evt_it->second.driver_event = NULL;
-        }
-    }
-}
 
 TE_Event *SEQ_Timeline::insert_req_chunk(TE_Event *evt, PEAT_Clock last_start)
 {
     TE_Event tmp = *evt;
     tmp.convert_event(evt, last_start);
 #if 1
-    TE_Event *inserted_chunk = TE_Timeline::insert(&tmp);
-    inserted_chunk->driver_event = evt;
-    return inserted_chunk;
+    return TE_Timeline::insert(&tmp);
 #else
     if (write) {
         std::map<PEAT_UID, TE_Event> &target_rr = evt->dst_timeline->get_read_requests();
@@ -342,19 +333,26 @@ TE_Event *SEQ_Timeline::insert_req_chunk(TE_Event *evt, PEAT_Clock last_start)
 #endif
 }
 
-static PEAT_Bool find_iterator(std::list<TE_Event> &list, PEAT_UID uniq_id, std::list<TE_Event>::iterator &evt_it_out)
+PEAT_Bool SEQ_Timeline::is_pair_full(const std::vector<TE_Event> &active, const TE_Event &evt) const
 {
-    for (std::list<TE_Event>::iterator evt_it = list.begin(); evt_it != list.end(); ++evt_it) {
-        if ((*evt_it).uniq_id == uniq_id) {
-            evt_it_out = evt_it;
-            return true;
-        }
-    }
-    return false;
+    if (max_per_pair == 0)
+        return false;
+    PEAT_Num same = 0;
+    for (const TE_Event &other : active)
+        same += other.src == evt.src && other.dst == evt.dst;
+    return same >= max_per_pair;
 }
+/* The transfer that is the first to be sent completely, NULL if none is by clk. write: false predicts it, true completes it,
+   see TE_Timeline.
+
+   Plays the channel forward from last_write_clock, unit by unit, until some transfer has sent its last unit. Every round of
+   the outer loop takes the next request in the order of the starts:
+   1. the transfers in the channel send their units in turn until the request is ready; with no request left, until one ends;
+   2. the request enters the channel and sends its first unit at once, unless one of the limits holds it back. */
 TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
 {
     if (!write) {
+        // the last prediction may answer: a transfer that ends by clk, or none until valid_till
         if (tw_event.finish > 0 && tw_event.finish <= clk) {
             return &tw_event;
         }
@@ -364,65 +362,55 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
         SEQ_Timeline::clear_cache(false);
         // tw_event = empty_event;
     }
-    std::list<TE_Event> active_events_wrk = active_events;
-    std::map<PEAT_UID, TE_Event> write_requests_wrk = write_requests;
-    std::map<PEAT_Clock, TE_Event>::iterator r_it = write_requests_wrk.begin();
-    PEAT_Float prev_finish = last_write_clock;
-    PEAT_Float last_start = prev_finish;
+    // The work goes on a copy of the channel and leaves write_requests alone, both are updated only when a transfer is completed:
+    // so a prediction changes nothing
+    std::vector<TE_Event> active_events_wrk = active_events;
+    PEAT_Num current = active_event;
+    std::map<PEAT_UID, TE_Event>::iterator r_it = write_requests.begin(); // the next request, those before it are in active_events_wrk
+    PEAT_Float prev_finish = last_write_clock;                            // the channel was busy until then when the last request entered it
+    PEAT_Float last_start = prev_finish;                                  // the channel is busy until then: the next unit sets out here
     PEAT_Clock max_allowed_clock = clk;
 
-    std::list<TE_Event>::iterator e_it = active_events_wrk.begin();
-    PEAT_Float cur_start = 0;
-    auto count_use = [&](PEAT_Float len) { // of the channel by the unit sent just now
+    PEAT_Float cur_start = 0;                    // when the next request may enter the channel
+    auto count_use = [&](PEAT_Float len) { // for the report: the unit sent just now took len of the channel
         if (!write)
             return;
-        PEAT_Num present = active_events_wrk.size();
+        PEAT_Num present = active_events_wrk.size() + waiting_events.size();
         busy += len;
         if (present > 1)
             shared += len;
         // those ready but not started: the second one shares the channel since it is ready
-        for (std::map<PEAT_UID, TE_Event>::const_iterator it = write_requests_wrk.begin(); it != write_requests_wrk.end() && it->second.start < last_start; ++it)
+        for (std::map<PEAT_UID, TE_Event>::const_iterator it = r_it; it != write_requests.end() && it->second.start < last_start; ++it)
             if (++present == 2)
                 shared += last_start - __max__((PEAT_Float)it->second.start, last_start - len);
         max_transfers = __max__(max_transfers, present);
     };
 
-    if (active_events_it != active_events.end()) {
-    reacquire:
-        if (!find_iterator(active_events_wrk, (*active_events_it).uniq_id, e_it)) {
-            pet_throw_error(NULL, NULL, NULL, "Finding wrk_event_it failed");
-        };
-    } else {
-        if (!active_events.empty()) {
-            active_events_it = active_events.begin();
-            goto reacquire;
-        }
-    }
-    while (!(write_requests_wrk.empty() && active_events_wrk.empty())) {
+    while (r_it != write_requests.end() || !active_events_wrk.empty()) {
         TE_Event *evt = NULL;
-        if (!write_requests_wrk.empty()) {
-            // write_request is not empty - > get soonest event
+        if (r_it != write_requests.end()) {
+            // the request with the earliest start
             evt = &r_it->second;
             cur_start = (PEAT_Float)evt->start;
         }
         cur_start = __max__(cur_start, prev_finish);
-    continue_filling:
+    continue_filling: // step 1; comes here again while max_chains transfers take turns: only the end of one lets the request in
         if (!active_events_wrk.empty()) {
-            PEAT_Num ae_size = active_events_wrk.size();
-            while (cur_start >= last_start || write_requests_wrk.empty()) { // work only with events in active_events list until new one arives
-                TE_Event *evt = &(*e_it);
+            const PEAT_Num ae_size = active_events_wrk.size();
+            while (cur_start >= last_start || r_it == write_requests.end()) { // until the request is ready
+                TE_Event *evt = &active_events_wrk[current];
                 assert(evt->finish > evt->start || evt->finish < 0);
                 PEAT_BW bw = get_bw(evt);
                 PEAT_Clock mult_lat = get_multiplexing_lat(evt);
                 PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
-                if (evt->num_units > 0) {
+                if (evt->num_units > 0) { // a unit, more of them follow
                     if (write && estimate_read)
                         insert_req_chunk(evt, last_start);
                     last_start += time_mtu + mult_lat * (ae_size > 1);
                     count_use(time_mtu + mult_lat * (ae_size > 1));
                     evt->num_units--;
                     evt->stage_finish = last_start;
-                    ++e_it;
+                    ++current;
                     if (last_start > max_allowed_clock) {
                         if (!write) {
                             check_and_correct_write(clk);
@@ -431,7 +419,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                         pet_throw_error(evt->owner->pet_core, evt->owner, evt, "Updating (SEQ/TE) Pipeline Error");
                     };
 
-                } else {
+                } else { // the last unit: this transfer is the one
                     if (write) // a prediction may still change
                         insert_req_chunk(evt, last_start); // last chunk is always inserted
                     PEAT_Float time_packet = ((PEAT_Float)(evt->remainder) / bw);
@@ -452,19 +440,19 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
 #ifdef PET_CHECK_REFS
                         uncount_refs(*evt); // it left write_requests with its first unit: remove_event() will not find it there
 #endif
-                        e_it = active_events_wrk.erase(e_it); // remove current_event and
-                        if (e_it == active_events_wrk.end()) {
-                            e_it = active_events_wrk.begin();
-                        }
-                        active_events = active_events_wrk;
-                        if (active_events.empty()) {
-                            active_events_it = active_events.begin();
+                        auto next = std::find_if(waiting_events.begin(), waiting_events.end(), [&](const TE_Event &w) { return w.src == tuw_event.src && w.dst == tuw_event.dst; });
+                        if (next != waiting_events.end()) { // the next of the pair takes the place, its turn comes after the others
+                            active_events_wrk[current++] = *next;
+                            waiting_events.erase(next);
                         } else {
-                            if (!find_iterator(active_events, (*e_it).uniq_id, active_events_it)) {
-                                pet_throw_error(evt->owner->pet_core, evt->owner, evt, "Finding event_it failed");
-                            };
+                            active_events_wrk.erase(active_events_wrk.begin() + current); // the turn goes to the one behind it
                         }
-                        write_requests = write_requests_wrk;
+                        if (current == active_events_wrk.size())
+                            current = 0;
+                        // the played state of the channel becomes the real one
+                        active_events.swap(active_events_wrk);
+                        active_event = current;
+                        write_requests.erase(write_requests.begin(), r_it);
                         if (tw_event.uniq_id != tuw_event.uniq_id) {
                             pet_throw_error(tuw_event.owner->pet_core, tuw_event.owner, &tuw_event, "Write/no_write mistmatch");
                         }
@@ -476,21 +464,31 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                         return &tw_event;
                     }
                 }
-                if (e_it == active_events_wrk.end())
-                    e_it = active_events_wrk.begin();
+                if (current == active_events_wrk.size())
+                    current = 0;
             };
         }
         if (evt == NULL)
             pet_throw_error(tuw_event.owner->pet_core, tuw_event.owner, &tuw_event, "Event wasn't read on time");
+        // step 2: the request is ready
         cur_start = __max__(cur_start, last_start);
-        if (active_events_wrk.size() > get_max_chain_num())
+        if (is_pair_full(active_events_wrk, *evt)) {
+            if (write) // a prediction ends before any of the waiting ones is needed
+                waiting_events.push_back(*evt);
+            prev_finish = last_start;
+            ++r_it;
+            continue;
+        }
+        if (get_max_chain_num() > 0 && active_events_wrk.size() >= get_max_chain_num())
             goto continue_filling;
+        TE_Event taken = r_it->second; // a copy: write_requests keeps the untouched one for the next prediction
+        evt = &taken;
         last_start = __max__(last_start, cur_start);
         PEAT_BW bw = get_bw(evt);
         PEAT_Float time_mtu = ((PEAT_Float)(get_unit_length(evt->size)) / bw);
         PEAT_BW bw_packet = bw;
 
-        if (evt->num_units > 0) {
+        if (evt->num_units > 0) { // the first unit, the others will take turns
             if (write && estimate_read)
                 insert_req_chunk(evt, last_start);
             evt->num_units--;
@@ -505,9 +503,7 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
                 pet_throw_error(evt->owner->pet_core, evt->owner, evt, "Updating (SEQ/TE) Pipeline Error");
             };
             active_events_wrk.push_back(*evt);
-            if (e_it == active_events_wrk.end())
-                e_it = active_events_wrk.begin();
-        } else {
+        } else { // it has the only unit: it goes ahead of those in the channel and is over
             if (write) // a prediction may still change
                 insert_req_chunk(evt, last_start); // last chunk is always inserted
             PEAT_Float time_packet = (PEAT_Float)(evt->remainder) / bw_packet;
@@ -525,16 +521,9 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
             if (write) {
                 tuw_event = *evt;
                 last_write_clock = last_start;
-                active_events = active_events_wrk;
-                if (!active_events.empty()) { // write active_events related_stuff back
-                    if (!find_iterator(active_events, (*e_it).uniq_id, active_events_it)) {
-                        pet_throw_error(evt->owner->pet_core, evt->owner, evt, "Finding event_it failed");
-                    };
-                    if (active_events_it == active_events.end()) {
-                        active_events_it = active_events.begin();
-                    }
-                }
-                write_requests = write_requests_wrk; // and write requests as well
+                active_events.swap(active_events_wrk);
+                active_event = current;
+                write_requests.erase(write_requests.begin(), r_it); // update_completed_event() takes this one out
                 if (tw_event.uniq_id != tuw_event.uniq_id) {
                     pet_throw_error(tuw_event.owner->pet_core, tuw_event.owner, &tuw_event, "Write/no_write mistmatch");
                 }
@@ -547,14 +536,16 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
             }
         }
         prev_finish = last_start;
-        r_it = write_requests_wrk.erase(r_it);
-        assert(r_it == write_requests_wrk.begin());
+        ++r_it;
         // assert(prev_finish <= evt->start);
     }
     if (write)
         pet_throw_error(NULL, NULL, NULL, "Event Stage Finish calculation error.");
     return NULL;
 }
+/* The receiving side: the units come in one after another in the order of their arrival, each takes its time of the channel. A
+   transfer is received with its last unit (num_units is 0). The next one is found by both branches in the same way; the first
+   only predicts it, the second also removes the units passed by. */
 TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
 {
     PET_Event *prev_evt_owner = NULL;
@@ -636,6 +627,7 @@ TE_Event *SEQ_Timeline::update_read(PEAT_Clock clk, PEAT_Bool write)
     }
     return re_arrange_chunks(clk, write);
 }
+/* Completes tur_event (isread) or tuw_event: checks that the time does not go back, tells the owner, removes the request. */
 TE_Event *TE_Timeline::update_completed_event(PEAT_Bool isread)
 {
     if (isread) {
@@ -707,6 +699,7 @@ TE_Event *SEQ_Timeline::update_completed_event(PEAT_Bool isread)
     return TE_Timeline::update_completed_event(isread);
 }
 
+/* The transfers do not disturb each other: each ends at its ideal_finish, the soonest one is taken. */
 TE_Event *PAR_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
 {
     // PEAT_Rank rank = caller_event->owner->rank;

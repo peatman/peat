@@ -20,7 +20,7 @@
 #include "tableexport.h"
 #include "ui_candidatesdialog.h"
 
-CandidatesDialog::CandidatesDialog(QWidget *parent, const QString &title, const std::map<double, PEAT_Viewport> &candidates, double freq, double model_left)
+CandidatesDialog::CandidatesDialog(QWidget *parent, const QString &title, const std::map<double, QTV_Viewport> &candidates, double freq, double model_left)
     : QDialog(parent), ui(new Ui::CandidatesDialog)
 {
     ui->setupUi(this);

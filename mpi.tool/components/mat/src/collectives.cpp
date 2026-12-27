@@ -263,7 +263,7 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
         r_col.size = record.size;
         r_col.comm = record.comm;
         int pc_level = record.pc_level;
-        MAT_Collective_Clocks r_col_clk = printed_collective[pc_level][r_col];
+        MAT_Collective_Clock_Stat r_col_clk = printed_collective[pc_level][r_col];
         PEAT_Clock max_in = 0;
         for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
             // PEAT_Rank rank = it->first;

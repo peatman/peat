@@ -42,19 +42,6 @@
 #include "func_id.h"
 #include "utils.h"
 
-enum PET_Transport_Selector {
-    PET_Transport_Selector_MIN,
-    PET_Transport_Selector_AVG,
-    PET_Transport_Selector_MEDIAN,
-    PET_Transport_Selector_MAX
-};
-enum PET_Part_Receiver {
-    PET_Part_Receiver_PROLOG,
-    PET_Part_Receiver_MEAT,
-    PET_Part_Receiver_EPILOG,
-    PET_Part_Receiver_MAX
-};
-
 enum QName {
     qt_send,
     qt_recv,
@@ -69,48 +56,24 @@ enum QName2 {
     qt_pers_thrown,
 };
 
-enum PEAT_Transports {
-    PEAT_TRANSPORT_DDR = 0,
-    PEAT_TRANSPORT_HBM,
-    PEAT_TRANSPORT_QPI,
-    PEAT_TRANSPORT_NIC,
-    PEAT_TRANSPORT_COLLECTIVE,
-    PEAT_TRANSPORT_MAX
+// MPI_Status as it is in the trace
+struct PEAT_MPI_R4Status {
+    PEAT_Signed_Num index = 0; // of the request in the list of the call
+    PEAT_MPI_Tag tag = 0;
+    PEAT_Rank src = 0;
+    PEAT_Message_Size bytes = 0;
 };
-
+struct PEAT_MPI_Memory_Buffer {
+    PEAT_Addr addr = NULL;
+    PEAT_Message_Size size = 0;
+};
 struct PEAT_MPI_Time {
     PEAT_Clock clocks = 0;
     std::string percentage;
 };
 
-struct PEAT_Node_Desc {
-    PEAT_Node number = 0;
-    PEAT_FREQ freq = 0;
-    PEAT_Clock clocks = 0;
-    std::string name;
-    std::vector<PEAT_Rank> ranks;
-};
-
 [[noreturn]] void peat_throw_error(const char *str);
 void peat_warning(const char *str);
-
-struct PEAT_Func_ID_Pair {
-    PEAT_MPI_Func_ID id, parent_id;
-    PEAT_Func_ID_Pair(PEAT_MPI_Func_ID _id, PEAT_MPI_Func_ID _parent_id) : id(_id), parent_id(_parent_id) {};
-    PEAT_Func_ID_Pair() : id(TMPI_FUNC_ID_NONE), parent_id(TMPI_FUNC_ID_NONE) {};
-    PEAT_Bool operator<(const PEAT_Func_ID_Pair &r) const
-    {
-        if (id < r.id)
-            return true;
-        if (id > r.id)
-            return false;
-        if (parent_id < r.parent_id)
-            return true;
-        if (parent_id > r.parent_id)
-            return false;
-        return false;
-    }
-};
 
 struct PEAT_Rank_Pair {
     PEAT_Rank from, to, max_rank;
@@ -138,13 +101,6 @@ struct PEAT_Rank_Pair {
         return max_rank * max_rank;
     }
 };
-
-inline PEAT_Transports t_inc(PEAT_Transports s)
-{
-    int s_inc = static_cast<int>(s);
-    s_inc++;
-    return static_cast<PEAT_Transports>(s_inc);
-}
 
 struct PEAT_Time_Event {
     PEAT_Clock in;
@@ -312,15 +268,6 @@ struct PEAT_Time {
     } // pe_entry should not be adjusted
 };
 
-struct PET_Time_Event {
-    PEAT_Time e_time, o_time, t_time, ut_time;
-#if 1 // def _DEBUG
-    PEAT_Time raw_time;
-    PEAT_Clock time_predictor;
-    PET_Time_Event() : time_predictor(PEAT_INVALID_CLOCK) {};
-#endif
-};
-
 struct PEAT_Collective_Bytes {
     PEAT_Collective_Bytes() : is_vector(false) {}
     PEAT_Num empty() const
@@ -462,49 +409,11 @@ struct Outputs {
         output_bind = bind;
     };
 };
-#define GLOBAL_nic_EAGER_THRESHOLD 64000
-#define GLOBAL_SMP_EAGER_THRESHOLD 16000
-#define GLOBAL_SHORT_THRESHOLD 5120
-#define GLOBAL_SHORT_THRESHOLD_INTRA 8
-#define GLOBAL_SHORT_THRESHOLD_INTER 8
-#define CLK_PER_NETMOD_CALL 0.0000008
-#define CLK_PER_SHMEM_CALL 0.0000006
-/* pet --partitioned-mode: when the data of a partitioned send (MPI_Psend_init + MPI_Start) is transferred */
-enum PEAT_Partitioned_Mode {
-    PEAT_PARTITIONED_LAST = 0,  // one message, once every partition is marked ready (MPI_Pready*)
-    PEAT_PARTITIONED_READY = 1, // a message per MPI_Pready* call, with the partitions it marks
-    PEAT_PARTITIONED_START = 2, // one message at MPI_Start, as a persistent send (MPI_Send_init)
-    PEAT_PARTITIONED_MAX
-};
+/* What all the tools need: files, ranks, output. Those with parameters of their own derive from it (PET_Parameters) */
 struct Global_Parameters {
-    Global_Parameters() : model_output(0), pcontrol_mode(0), pcontrol_mode_rank(PEAT_ERROR_INVALID_PARAM),
-                          source_freq(0), target_freq(0), target_ppn(0), target_numa_pp(0), estimate_read(false), progress_engine(0), partitioned_mode(0), use_up(0), matching_only(0), no_estimation(0), check_trace(0), skip_processing(0), print_location(0),
-                          nic_eager_threshold(GLOBAL_nic_EAGER_THRESHOLD), smp_eager_threshold(GLOBAL_SMP_EAGER_THRESHOLD),
-                          HBM_enabled(false), MPI_CPI_ratio(1.0), user_regions_CPI_ratio(1.0),
-                          ddr_bw_o(0.0), qpi_bw_o(0.0), nic_bw_o(0.0), ddr_bw_t(0.0), qpi_bw_t(0.0), nic_bw_t(0.0), ddr_pft(1.2), qpi_pft(1.5), nic_pft(1.5),
-                          clk_per_shmem_call(CLK_PER_SHMEM_CALL), clk_per_netmod_call(CLK_PER_NETMOD_CALL),
-                          short_to_med(64), med_to_long(2048), read_ahead_ratio(0.0), gather_transport_stat(0), onetime_pass_per_rank(PEAT_INVALID_SIZE), garbage_limit_per_rank(1000), max_list_size(100), aggregate_funcs(true),
-#ifdef PEAT_MPI
-                          comm_compute(MPI_COMM_NULL), cycle_events(0),
-#endif
-                          num_threads(1),
-                          comm_rank(0), comm_size(1), trace_comm_size(0), verbose(false)
-    {
-        short_threshold[PEAT_TRANSPORT_QPI] = GLOBAL_SHORT_THRESHOLD_INTRA;
-        short_threshold[PEAT_TRANSPORT_DDR] = GLOBAL_SHORT_THRESHOLD_INTRA;
-        short_threshold[PEAT_TRANSPORT_HBM] = GLOBAL_SHORT_THRESHOLD_INTRA;
-        short_threshold[PEAT_TRANSPORT_NIC] = GLOBAL_SHORT_THRESHOLD_INTER;
-        volume_ratios[0] = 0.0;
-        volume_ratios[1] = 0.5;
-        volume_ratios[2] = 1.0;
-        transport_selector = PET_Transport_Selector_MIN;
-        part_receiver = PET_Part_Receiver_EPILOG;
-    }
     std::string user_region_file;
-    std::string transport_file;
     std::string com_ext;
     std::string trace_files;
-    std::string mpi_time_file;
     std::string output_files;
     std::string bind_files;
     std::string mpi_files;
@@ -512,69 +421,42 @@ struct Global_Parameters {
     std::string ptpd_ext;
     std::string app_ext;
     std::string target_map_file; // the placement of the ranks on the target nodes
-    std::string functions_split_file;
     std::string input_path;
     std::string output_path;
     std::string pc_levels;
-    int model_output;
-    int pcontrol_mode;
-    PEAT_Rank pcontrol_mode_rank;
-    PEAT_FREQ source_freq;
-    PEAT_FREQ target_freq;
-    PEAT_Rank target_ppn, target_numa_pp;
-    PEAT_Bool estimate_read;
-    int progress_engine;
-    int partitioned_mode; // pet: when a partitioned send (MPI_Psend_init) transfers: PEAT_PARTITIONED_*
-    int use_up;
-    int matching_only; // mat: binding only, the timestamps are not read
-    int no_estimation; // pet: the whole pipeline without the time model (pipeline debugging)
-    int check_trace; // mat: warn about what is suspicious in the trace though not an error of the program (see mat --help)
-    int skip_processing;
-    int print_location;
-    PEAT_Message_Size nic_eager_threshold;
-    PEAT_Message_Size smp_eager_threshold;
-    PEAT_Bool nic_eager_given = false, smp_eager_given = false; // by the user: the transport profile does not change them
-    PEAT_Message_Size short_threshold[PEAT_TRANSPORT_MAX];
-    PEAT_Bool HBM_enabled;
-    PEAT_Ratio MPI_CPI_ratio; // both: CPI of the traced CPU / CPI of the target one, > 1: the target is faster
-    PEAT_Ratio user_regions_CPI_ratio;
-    PEAT_BW ddr_bw_o, qpi_bw_o, nic_bw_o;
-    PEAT_BW ddr_bw_t, qpi_bw_t, nic_bw_t;
-    PEAT_Ratio ddr_pft, qpi_pft, nic_pft;
-    PEAT_Float clk_per_shmem_call, clk_per_netmod_call;
-    PEAT_Message_Size short_to_med, med_to_long;
-    PEAT_Ratio volume_ratios[3];
-    PEAT_Ratio read_ahead_ratio;
-    PET_Transport_Selector transport_selector;
-    PET_Part_Receiver part_receiver;
-    int gather_transport_stat;
-    PEAT_Signed_Num onetime_pass_per_rank;
-    /* pet: process_events() repeats its passes while they change something; written events are destroyed only after it
-       returns, and every pass walks the written ones still in the lists: it returns once this many events per rank have
-       been written since (--garbage-limit) */
-    PEAT_Num garbage_limit_per_rank;
-    size_t max_list_size;
-    PEAT_Bool aggregate_funcs;
+    PEAT_Rank target_ppn = 0, target_numa_pp = 0;
+    int matching_only = 0; // mat: binding only, the timestamps are not read
+    int check_trace = 0;   // mat: warn about what is suspicious in the trace though not an error of the program (see mat --help)
+    int skip_processing = 0;
+    int print_location = 0;
+    size_t max_list_size = 100;
+    PEAT_Bool aggregate_funcs = true;
 #ifdef PEAT_MPI
-    MPI_Comm comm_compute;
-    unsigned long long cycle_events;
+    MPI_Comm comm_compute = MPI_COMM_NULL;
+    unsigned long long cycle_events = 0;
 #endif // PEAT_MPI
-    int num_threads;
+#if 0
+    PEAT_FREQ source_freq = 0;
+    PEAT_BW ddr_bw_o = 0.0, qpi_bw_o = 0.0, nic_bw_o = 0.0;
+    PEAT_BW ddr_bw_t = 0.0, qpi_bw_t = 0.0, nic_bw_t = 0.0;
+    PEAT_Ratio ddr_pft = 1.2, qpi_pft = 1.5, nic_pft = 1.5;
+    PEAT_Float clk_per_shmem_call = 0.0000006, clk_per_netmod_call = 0.0000008;
+    PEAT_Message_Size short_to_med = 64, med_to_long = 2048;
+    PEAT_Ratio volume_ratios[3] = {0.0, 0.5, 1.0};
+    int num_threads = 1;
+#endif
     std::vector<PEAT_Rank> whole_ranks;
     std::vector<PEAT_Rank> my_ranks;
 
-    PEAT_Rank comm_rank, comm_size;
-    PEAT_Num trace_comm_size;
+    PEAT_Rank comm_rank = 0, comm_size = 1;
+    PEAT_Num trace_comm_size = 0;
 
     std::map<PEAT_Rank, std::string> pe_MPI_files_in_rank;
-    std::map<PEAT_Rank, std::string> pe_transport_files_in_rank;
     std::map<PEAT_Rank, std::string> pe_MPI_files_in_rank_out;
     std::map<PEAT_Rank, std::string> pe_bind_files_in_rank_out;
     std::set<PEAT_Rank> rank_set;
     std::set<std::string> func_set;
-    void print();
-    void check();
-    int verbose;
+    int verbose = false;
 };
 
 struct User_Address_Info {
@@ -869,44 +751,6 @@ struct Address_File_Storage {
 
   private:
     String_Split lines;
-};
-
-struct PEAT_Time_Parts {
-    PEAT_Clock prolog = 0;
-    PEAT_Clock meat = 0;
-    PEAT_Clock epilog = 0;
-    /* statistic part */
-    struct PEAT_Time_Parts_Stat {
-        PEAT_Clock transport = 0;
-        PEAT_Clock wait = 0;
-        PEAT_Clock overlap = 0;
-    } stat;
-    PEAT_Clock adjust(PEAT_Clock p_adj, PEAT_Clock f_adj, PEAT_Clock e_adj)
-    {
-        prolog -= p_adj;
-        meat -= f_adj;
-        epilog -= e_adj;
-        return p_adj + f_adj + e_adj;
-    }
-    PEAT_Clock duration()
-    {
-        return prolog + meat + epilog;
-    }
-    PEAT_Clock cpu_duration()
-    {
-        return prolog + epilog;
-    }
-    PEAT_Time_Parts &operator=(PEAT_Clock t)
-    {
-        prolog = meat = epilog = t;
-        return *this;
-    }
-};
-struct PEAT_Ext_Time_Parts {
-    PEAT_FREQ frequency = 0;
-    PEAT_Message_Size message_size = 0;
-    PEAT_LNum num_calls = 0;       // measured
-    PEAT_Time_Parts time_parts[4]; // min, avg, median, max: prolog and epilog apart, not those of one call
 };
 
 struct PEAT_Numa_Node {

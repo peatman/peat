@@ -19,7 +19,7 @@
 #ifndef __PET_THREAD_H__
 #define __PET_THREAD_H__
 
-#include "common_types.h"
+#include "pet_types.h"
 #include "pet_event.h"
 #include "pet_transport_event.h"
 #include "stat.h"

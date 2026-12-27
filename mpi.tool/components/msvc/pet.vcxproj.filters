@@ -55,6 +55,9 @@
     <ClCompile Include="..\pet\src\pet_node.cpp">
       <Filter>Sources</Filter>
     </ClCompile>
+    <ClCompile Include="..\pet\src\pet_parameters.cpp">
+      <Filter>Sources</Filter>
+    </ClCompile>
     <ClCompile Include="..\pet\src\pet_rank.cpp">
       <Filter>Sources</Filter>
     </ClCompile>
@@ -76,8 +79,8 @@
     <ClCompile Include="..\common\func_id.cpp">
       <Filter>Sources\common</Filter>
     </ClCompile>
-    <ClCompile Include="..\common\func_split.cpp">
-      <Filter>Sources\common</Filter>
+    <ClCompile Include="..\pet\src\func_split.cpp">
+      <Filter>Sources</Filter>
     </ClCompile>
     <ClCompile Include="..\common\model_id.cpp">
       <Filter>Sources\common</Filter>
@@ -88,8 +91,8 @@
     <ClCompile Include="..\common\utils.cpp">
       <Filter>Sources\common</Filter>
     </ClCompile>
-    <ClCompile Include="..\common\transport.cpp">
-      <Filter>Sources\common</Filter>
+    <ClCompile Include="..\pet\src\transport.cpp">
+      <Filter>Sources</Filter>
     </ClCompile>
     <ClCompile Include="..\pet\src\pet_thread.cpp">
       <Filter>Sources</Filter>
@@ -126,6 +129,12 @@
     <ClInclude Include="..\pet\src\pet_node.h">
       <Filter>Headers</Filter>
     </ClInclude>
+    <ClInclude Include="..\pet\src\pet_parameters.h">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\pet\src\pet_types.h">
+      <Filter>Headers</Filter>
+    </ClInclude>
     <ClInclude Include="..\pet\src\pet_rank.h">
       <Filter>Headers</Filter>
     </ClInclude>
@@ -150,8 +159,8 @@
     <ClInclude Include="..\common\func_id.h">
       <Filter>Headers\common</Filter>
     </ClInclude>
-    <ClInclude Include="..\common\func_split.h">
-      <Filter>Headers\common</Filter>
+    <ClInclude Include="..\pet\src\func_split.h">
+      <Filter>Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\common\file_io.h">
       <Filter>Headers\common</Filter>
@@ -177,11 +186,11 @@
     <ClInclude Include="..\common\utils.h">
       <Filter>Headers\common</Filter>
     </ClInclude>
-    <ClInclude Include="..\common\transport.h">
-      <Filter>Headers\common</Filter>
+    <ClInclude Include="..\pet\src\transport.h">
+      <Filter>Headers</Filter>
     </ClInclude>
-    <ClInclude Include="..\common\transenv.h">
-      <Filter>Headers\common</Filter>
+    <ClInclude Include="..\pet\src\transenv.h">
+      <Filter>Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\pet\src\pet_defines.h">
       <Filter>Headers\common</Filter>

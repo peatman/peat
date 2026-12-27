@@ -119,23 +119,23 @@ void TE_Event::print(FILE *fp, const char *str)
 }
 
 const PEAT_Ratio round_val = 0.9;
-std::map<PEAT_Message_Size, PEAT_Trasport_Environment> envs[PET_Transport_Selector_MAX + 1];
+std::map<PEAT_Message_Size, PET_Transport_Environment> envs[PET_Transport_Selector_MAX + 1];
 
 #define fwd_scale_cpu_time (0.9)
 #define bwd_scale_cpu_time (1.0 - fwd_scale_cpu_time)
 #define RDV_SCALE_FACTOR_1 1.0
 #define RDV_SCALE_FACTOR_2 1.0
-PEAT_Message_Size get_effective_size(PEAT_Transports t, PEAT_Message_Size message_size)
+PEAT_Message_Size get_effective_size(PET_Transports t, PEAT_Message_Size message_size)
 {
     switch (t) {
-    case PEAT_TRANSPORT_DDR:
-    case PEAT_TRANSPORT_HBM:
-    case PEAT_TRANSPORT_QPI:
+    case PET_TRANSPORT_DDR:
+    case PET_TRANSPORT_HBM:
+    case PET_TRANSPORT_QPI:
         if (message_size <= 64)
             return 64;
         return message_size - message_size % 64 + 64 * ((message_size % 64) > 0);
         break;
-    case PEAT_TRANSPORT_NIC:
+    case PET_TRANSPORT_NIC:
         if (message_size < 8)
             return 8;
         if (message_size <= 64)
@@ -148,7 +148,7 @@ PEAT_Message_Size get_effective_size(PEAT_Transports t, PEAT_Message_Size messag
     }
     return message_size;
 }
-struct PET_Transport {
+struct PET_Transport_Time {
     PEAT_Clock time = 0;
     PEAT_Bool is_acked = false;
 };
@@ -164,30 +164,30 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 	gzFile prof_file_ptr = profile_file.get_file_ptr(0);
 	PEAT_BW ideal_bw_corrected = PEAT_INVALID_CLOCK;
 	start_over:
-	for ( PEAT_Transports t = PEAT_TRANSPORT_DDR; t < PEAT_TRANSPORT_MAX; t = t_inc( t ) ) {
-		if ( t == PEAT_TRANSPORT_COLLECTIVE ) continue;
-		std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat> > > > >&stat_local =  stat.get_ts_fs_stat( type,t );
+	for ( PET_Transports t = PET_TRANSPORT_DDR; t < PET_TRANSPORT_MAX; t = t_inc( t ) ) {
+		if ( t == PET_TRANSPORT_COLLECTIVE ) continue;
+		std::map<PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat> > > > >&stat_local =  stat.get_ts_fs_stat( type,t );
 		if ( stat_local.empty() ) continue;
-		std::map<PEAT_Func_ID_Pair, std::map < PEAT_Message_Size, MPI_Event_Stat> > working_set;
+		std::map<PET_Func_ID_Pair, std::map < PEAT_Message_Size, MPI_Event_Stat> > working_set;
 		PEAT_BW ideal_bw = 0;
 		PEAT_Clock general_lat = 20;
 		PEAT_Bool is_smp = true;
 		PEAT_Num numa_ppn = ptp->get_numa_pp( 0, 0);
-		PEAT_Trasport_Environment  env_t=transport->get_env( t, stat_local.cbegin()->first.id, stat_local.cbegin()->first.parent_id, 0, numa_ppn, globals.transport_selector );
+		PET_Transport_Environment  env_t=transport->get_env( t, stat_local.cbegin()->first.id, stat_local.cbegin()->first.parent_id, 0, numa_ppn, globals.transport_selector );
 		switch ( t ) {
-			case PEAT_TRANSPORT_DDR:
+			case PET_TRANSPORT_DDR:
 				general_lat = 20;
 				is_smp = true;
 				break;
-			case PEAT_TRANSPORT_HBM:
+			case PET_TRANSPORT_HBM:
 				general_lat = 20;
 				is_smp = true;
 				break;
-			case PEAT_TRANSPORT_QPI:
+			case PET_TRANSPORT_QPI:
 				general_lat = 20;
 				is_smp = true;
 				break;
-			case PEAT_TRANSPORT_NIC:
+			case PET_TRANSPORT_NIC:
 				general_lat = 20;
 				is_smp = false;
 				break;
@@ -196,18 +196,18 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 		ideal_bw = env_t.general_bw;
 		if ( ideal_bw_corrected > 0 )ideal_bw = ideal_bw_corrected;
 		//ideal_bw = ideal_bw * 1000000000 / ptp->get_trace_freq(0);
-		std::map < PEAT_Func_ID_Pair, std::vector<PEAT_Message_Size>> switchover_threshold;
-		std::map < PEAT_Func_ID_Pair, std::vector<PEAT_Clock>> cpu_times;
-		std::map < PEAT_Func_ID_Pair, std::vector < PEAT_Message_Size >> degradation_thresholds;
-		std::map < PEAT_Func_ID_Pair, std::vector < PEAT_BW>> degradation_bw;
-		std::map < PEAT_Func_ID_Pair, PEAT_BW > top_bw;
-		std::map < PEAT_Func_ID_Pair, PEAT_Message_Size > ms_threshold;
-		std::map < PEAT_Func_ID_Pair, std::map< PEAT_Message_Size,PET_Transport>> transport_times;
+		std::map < PET_Func_ID_Pair, std::vector<PEAT_Message_Size>> switchover_threshold;
+		std::map < PET_Func_ID_Pair, std::vector<PEAT_Clock>> cpu_times;
+		std::map < PET_Func_ID_Pair, std::vector < PEAT_Message_Size >> degradation_thresholds;
+		std::map < PET_Func_ID_Pair, std::vector < PEAT_BW>> degradation_bw;
+		std::map < PET_Func_ID_Pair, PEAT_BW > top_bw;
+		std::map < PET_Func_ID_Pair, PEAT_Message_Size > ms_threshold;
+		std::map < PET_Func_ID_Pair, std::map< PEAT_Message_Size,PET_Transport_Time>> transport_times;
 #define CUT_THRESHOLD (1.5)
 
-		for ( std::map < PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat> > > > >::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it ) {
+		for ( std::map < PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat> > > > >::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it ) {
 			PEAT_Clock last_cpu_time = 0;
-			PEAT_Func_ID_Pair fid_pair = func_stat_it->first;
+			PET_Func_ID_Pair fid_pair = func_stat_it->first;
 			PEAT_MPI_Func_ID func_id = fid_pair.id;
 			PEAT_MPI_Func_ID parent_func_id = fid_pair.parent_id;
 			if ( !(global_func_id.check_tx(func_id) && global_func_id.check_tx(parent_func_id)) ) continue;
@@ -357,7 +357,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 					}
 				}
 				if ( transport_times[fid_pair].empty() ) continue;
-				for ( std::map<PEAT_Message_Size, PEAT_Transport>::const_iterator transport_len_it = transport_times.at(fid_pair).cbegin(); transport_len_it != transport_times.at(fid_pair).cend(); ++transport_len_it ) {
+				for ( std::map<PEAT_Message_Size, PET_Transport>::const_iterator transport_len_it = transport_times.at(fid_pair).cbegin(); transport_len_it != transport_times.at(fid_pair).cend(); ++transport_len_it ) {
 					std::map <PEAT_Clock, MPI_Event_Stat> sorted_working_set;
 					PEAT_Message_Size message_size = transport_len_it->first;
 					PEAT_Message_Size effective_message_size = get_effective_size(t, message_size);
@@ -437,8 +437,8 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 		PEAT_Ratio global_max_pre_delay = 0, global_max_post_delay = 0;
 
 		// assuming that cost of sending rst/cts/ack are equal to sending 0-length eager message 
-		for ( std::map < PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat> > > > >::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it ) {
-			PEAT_Func_ID_Pair fid_pair = func_stat_it->first;
+		for ( std::map < PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat> > > > >::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it ) {
+			PET_Func_ID_Pair fid_pair = func_stat_it->first;
 			PEAT_MPI_Func_ID func_id = fid_pair.id;
 			PEAT_MPI_Func_ID parent_func_id = fid_pair.parent_id;
 			if ( !(global_func_id.check_tx(func_id) && global_func_id.check_tx(parent_func_id)) ) continue;
@@ -507,8 +507,8 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 						PEAT_Ratio u_st_dev_val = sqrt( ustdev_val / effective_events );
 						PEAT_Clock ideal_time;
 						PEAT_BW used_bw;
-						PEAT_LAT t_time;
-						PEAT_LAT overall_cpu_times;
+						PET_LAT t_time;
+						PET_LAT overall_cpu_times;
 						PEAT_BW real_bw;
 						PEAT_Num so_size = switchover_threshold[ fid_pair ].size();
 						for ( index = 0; index < so_size; index++ ) {
@@ -675,18 +675,18 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 						if ( ( message_size >= get_eager_threshold( is_smp, true ) || global_func_id.check_property( func_id, PEAT_PROP_DATA_SYNC ) ) && global_func_id.check_property( func_id, PEAT_PROP_NON_BLOCK ) ) continue; //skip writing
 						gzprintf( prof_file_ptr, " ID=%d Func:%s, Size:%lld, transport: min=%lld median=%lld avx=%lld max=%lld ustdev=%lf, Ratio:%lf-%lf,%lf, method: %d,%d\n", t, global_func_id.name_by_idx( func_id ), message_size, min_val, avg_val, median_val, max_val, u_st_dev_val, real_bw, used_bw, mult_bw, is_rdv, is_acked );
 						fprintf( stderr, ":%lld:%lf:%lf", message_size, mult_bw, mult_lat );
-						fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) min_pre_delay, ( PEAT_LAT ) min_post_delay );
-						fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) avg_pre_delay, ( PEAT_LAT ) avg_post_delay );
-						fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) median_pre_delay, ( PEAT_LAT ) median_post_delay );
-						fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) max_pre_delay, ( PEAT_LAT ) max_post_delay );
+						fprintf( stderr, ":%lld:%lld", ( PET_LAT ) min_pre_delay, ( PET_LAT ) min_post_delay );
+						fprintf( stderr, ":%lld:%lld", ( PET_LAT ) avg_pre_delay, ( PET_LAT ) avg_post_delay );
+						fprintf( stderr, ":%lld:%lld", ( PET_LAT ) median_pre_delay, ( PET_LAT ) median_post_delay );
+						fprintf( stderr, ":%lld:%lld", ( PET_LAT ) max_pre_delay, ( PET_LAT ) max_post_delay );
 					}
 				}
 			}
 			fprintf( stderr, ":-1:1.0:1.0" );
-			fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) global_min_pre_delay, ( PEAT_LAT ) global_min_post_delay );
-			fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) global_avg_pre_delay, ( PEAT_LAT ) global_avg_post_delay );
-			fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) global_median_pre_delay, ( PEAT_LAT ) global_median_post_delay );
-			fprintf( stderr, ":%lld:%lld", ( PEAT_LAT ) global_max_pre_delay, ( PEAT_LAT ) global_max_post_delay );
+			fprintf( stderr, ":%lld:%lld", ( PET_LAT ) global_min_pre_delay, ( PET_LAT ) global_min_post_delay );
+			fprintf( stderr, ":%lld:%lld", ( PET_LAT ) global_avg_pre_delay, ( PET_LAT ) global_avg_post_delay );
+			fprintf( stderr, ":%lld:%lld", ( PET_LAT ) global_median_pre_delay, ( PET_LAT ) global_median_post_delay );
+			fprintf( stderr, ":%lld:%lld", ( PET_LAT ) global_max_pre_delay, ( PET_LAT ) global_max_post_delay );
 			fprintf( stderr, "\n" );
 		}
 	}
@@ -717,7 +717,7 @@ struct PET_Transport_Stat {
 };
 /* The size from which the sends of a transport wait for their receiver, 0: the trace does not tell. An eager send returns when
    the message is copied, a rendezvous one takes a round trip at least: its shortest time jumps by more than the latency. */
-static PEAT_Message_Size find_eager_threshold(std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> &stat_local, const PEAT_Clock latency)
+static PEAT_Message_Size find_eager_threshold(std::map<PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> &stat_local, const PEAT_Clock latency)
 {
     const size_t near = 5; // sizes on each side of the jump: one size may have been disturbed
     for (PEAT_MPI_Func_ID func_id : {MPI_SEND_ID, MPIC_SEND_ID}) {
@@ -767,9 +767,14 @@ static PEAT_Ratio median_of(std::vector<PEAT_Ratio> &values)
     const size_t num = values.size();
     return num % 2 ? values[num / 2] : (values[num / 2 - 1] + values[num / 2]) / 2;
 }
-/* Separates the transfer of every size from the CPU time of the call: the times of stats become CPU times, transport_val the
-   transfer, ratio_bw its bandwidth against the returned one. cpu_divider[is_rdv][is_acked]: how many times the CPU time of a
-   plain eager send is in the call; rdv_wait: the latencies the model adds to a rendezvous call itself. */
+/* Splits the measured time of a send call into what the profile keeps apart:
+     time of the call = cpu_time * cpu_divider + message size * clocks_per_byte (+ rdv_wait, a rendezvous call)
+   cpu_divider[is_rdv][is_acked]: how many times the CPU time of a plain eager send is in such a call;
+   rdv_wait: the latencies that pet adds to a rendezvous call by itself, so they must not be counted into the bandwidth.
+   cpu_time and clocks_per_byte are one pair for the function: a line through its eager sizes, or, when they are too few,
+   an estimate by two sizes, the shortest call and the one with the best bandwidth.
+   In stats the times (min_val and so on) become CPU times, transport_val the transfer, ratio_bw its bandwidth against the
+   returned one. */
 static PEAT_BW separate_cpu_time(std::map<PEAT_Message_Size, PET_Transport_Stat> &stats, const PEAT_Ratio (&cpu_divider)[2][2], const PEAT_Clock rdv_wait)
 {
     const size_t min_sizes = 20; // enough for a line
@@ -807,21 +812,24 @@ static PEAT_BW separate_cpu_time(std::map<PEAT_Message_Size, PET_Transport_Stat>
     }
     const PEAT_Bool fitted = clocks_per_byte > 0;
     const PEAT_BW best_bw = best->real_bw;
-    if (!fitted) { // the size with the best bandwidth stands for all
-        cpu_time = __max__((shortest->min_val - shortest->message_size / best_bw) / cpu_divider[shortest->is_rdv][shortest->is_acked], 0.0);
-        clocks_per_byte = __max__(best->min_val - cpu_time, 1.0) / best->message_size;
+    if (!fitted) { // no line: the CPU time comes from the shortest call, the bandwidth from the size with the best one
+        // the part of rdv_wait that is in the measured time; a call shorter than two of them has not waited for all of it, nothing is taken off then
+        auto wait_in = [rdv_wait](const PET_Transport_Stat &stat) { return stat.is_rdv && stat.min_val > 2 * rdv_wait ? rdv_wait : 0; };
+        cpu_time = __max__((shortest->min_val - shortest->message_size / best_bw - wait_in(*shortest)) / cpu_divider[shortest->is_rdv][shortest->is_acked], 0.0);
+        clocks_per_byte = __max__(best->min_val - cpu_time - wait_in(*best), 1.0) / best->message_size;
     }
     const PEAT_BW bw = 1.0 / clocks_per_byte;
+    // every size: its own transfer, the rest of the call is CPU time
     for (auto &item : stats) {
         PET_Transport_Stat &stat = item.second;
-        PEAT_Ratio transfer = stat.message_size * clocks_per_byte;
-        if (fitted && stat.is_rdv)
+        PEAT_Ratio transfer = stat.message_size * clocks_per_byte; // an eager size: by the common bandwidth
+        if (stat.is_rdv && (fitted || rdv_wait > 0))
             transfer = __max__(stat.min_val - cpu_time * cpu_divider[1][stat.is_acked], 1.0);
         else if (!fitted && item.first > best_size)
             transfer = stat.min_val * best_bw * clocks_per_byte;
-        PEAT_Ratio not_cpu = transfer;
+        PEAT_Ratio not_cpu = transfer; // what is taken off the times below
         if (stat.is_rdv && rdv_wait > 0) {
-            transfer = __max__(transfer - rdv_wait, stat.message_size * clocks_per_byte);
+            transfer = __max__(transfer - rdv_wait, stat.message_size * clocks_per_byte); // not faster than the common bandwidth
             not_cpu = transfer + rdv_wait;
         }
         stat.min_val = (PEAT_Clock)__max__(stat.min_val - not_cpu, 0.0);
@@ -838,12 +846,12 @@ static PEAT_BW separate_cpu_time(std::map<PEAT_Message_Size, PET_Transport_Stat>
 void PET_Core::write_transport_profile(const std::string &name, const Event_Set_Stat::t_stat_type type)
 {
     PEAT_Bool is_empty = true;
-    PEAT_Clock latency[PEAT_TRANSPORT_MAX];
-    PEAT_Message_Size eager_threshold[PEAT_TRANSPORT_MAX]; // 0: unknown
-    std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat[PEAT_TRANSPORT_MAX];
-    std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat_corrected[PEAT_TRANSPORT_MAX];
-    std::map<PEAT_Func_ID_Pair, PEAT_BW> most_bw[PEAT_TRANSPORT_MAX], most_bw_corrected[PEAT_TRANSPORT_MAX];
-    std::map<PEAT_Func_ID_Pair, PEAT_Message_Size> most_bw_size[PEAT_TRANSPORT_MAX];
+    PEAT_Clock latency[PET_TRANSPORT_MAX];
+    PEAT_Message_Size eager_threshold[PET_TRANSPORT_MAX]; // 0: unknown
+    std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat[PET_TRANSPORT_MAX];
+    std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat_corrected[PET_TRANSPORT_MAX];
+    std::map<PET_Func_ID_Pair, PEAT_BW> most_bw[PET_TRANSPORT_MAX], most_bw_corrected[PET_TRANSPORT_MAX];
+    std::map<PET_Func_ID_Pair, PEAT_Message_Size> most_bw_size[PET_TRANSPORT_MAX];
     std::map<PEAT_Rank, std::string> file_name;
     file_name[0] = name;
     File_Storage_GZ profile_file(file_name, PEAT_FIO_FLAG_WRITE, NULL, globals.verbose);
@@ -852,25 +860,25 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
     }
     profile_file.printf(0, "%d:times of the tables are in ticks of the timer, %lld per second\n", PEAT_RT_Remark, ptp->get_trace_freq(0));
     profile_file.printf(0, "  0: ID:      Func:    Parent:         Size:Complete size: Transport:       min:    median:   average:       max:    ustdev:RDV:ACK: Effective BW:Ratio\n");
-    for (PEAT_Transports t = PEAT_TRANSPORT_DDR; t < PEAT_TRANSPORT_MAX; t = t_inc(t)) {
-        if (t == PEAT_TRANSPORT_COLLECTIVE)
+    for (PET_Transports t = PET_TRANSPORT_DDR; t < PET_TRANSPORT_MAX; t = t_inc(t)) {
+        if (t == PET_TRANSPORT_COLLECTIVE)
             continue;
-        std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> &stat_local = stat.get_ts_fs_stat(type, t);
+        std::map<PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> &stat_local = stat.get_ts_fs_stat(type, t);
         if (stat_local.empty())
             continue;
-        std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>> working_set;
+        std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, MPI_Event_Stat>> working_set;
         PEAT_Bool is_smp = true;
         switch (t) {
-        case PEAT_TRANSPORT_DDR:
+        case PET_TRANSPORT_DDR:
             is_smp = true;
             break;
-        case PEAT_TRANSPORT_HBM:
+        case PET_TRANSPORT_HBM:
             is_smp = true;
             break;
-        case PEAT_TRANSPORT_QPI:
+        case PET_TRANSPORT_QPI:
             is_smp = true;
             break;
-        case PEAT_TRANSPORT_NIC:
+        case PET_TRANSPORT_NIC:
             is_smp = false;
             break;
         default:
@@ -881,9 +889,9 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
         eager_threshold[t] = eager_given ? get_eager_threshold(is_smp, false) : find_eager_threshold(stat_local, latency[t] > 0 ? latency[t] : 1);
         // what the events were estimated with does not matter here: the sizes are sorted by the threshold found
         const PEAT_Message_Size rdv_from = eager_threshold[t] > 0 ? eager_threshold[t] : get_eager_threshold(is_smp, false);
-        for (std::map<PEAT_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>>::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it) {
+        for (std::map<PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>>::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it) {
             PEAT_Clock last_cpu_time = 0;
-            PEAT_Func_ID_Pair fid_pair = func_stat_it->first;
+            PET_Func_ID_Pair fid_pair = func_stat_it->first;
             PEAT_MPI_Func_ID func_id = fid_pair.id;
             PEAT_MPI_Func_ID parent_func_id = fid_pair.parent_id;
             if (!(global_func_id.check_tx(func_id) && global_func_id.check_tx(parent_func_id)))
@@ -1025,18 +1033,18 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
         {1, 1.5},
         {1.5, 2},
     };
-    for (PEAT_Transports t = PEAT_TRANSPORT_DDR; t < PEAT_TRANSPORT_MAX; t = t_inc(t)) {
+    for (PET_Transports t = PET_TRANSPORT_DDR; t < PET_TRANSPORT_MAX; t = t_inc(t)) {
         transport_stat_corrected[t] = transport_stat[t];
-        if (t == PEAT_TRANSPORT_COLLECTIVE)
+        if (t == PET_TRANSPORT_COLLECTIVE)
             continue;
-        for (std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>>::iterator funcid_it = transport_stat[t].begin(); funcid_it != transport_stat[t].end(); ++funcid_it) {
-            PEAT_Func_ID_Pair fid_pair = funcid_it->first;
+        for (std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>>::iterator funcid_it = transport_stat[t].begin(); funcid_it != transport_stat[t].end(); ++funcid_it) {
+            PET_Func_ID_Pair fid_pair = funcid_it->first;
 #ifdef PET_FIT_EAGER_SENDS
             // a non-blocking send does not wait for the answer
             const PEAT_Clock rdv_wait = latency[t] > 0 && !global_func_id.check_property(fid_pair.id, PEAT_PROP_NON_BLOCK) ? 2 * latency[t] : 0;
             most_bw_corrected[t][fid_pair] = separate_cpu_time(transport_stat_corrected[t][fid_pair], cpu_clock_divider, rdv_wait);
 #else
-            PEAT_LAT least_transport = LLONG_MAX;
+            PET_LAT least_transport = LLONG_MAX;
             PEAT_Message_Size least_transport_size = PEAT_INVALID_SIZE;
             for (std::map<PEAT_Message_Size, PET_Transport_Stat>::iterator message_size_it = funcid_it->second.begin(); message_size_it != funcid_it->second.end(); ++message_size_it) {
                 PEAT_Message_Size message_size = message_size_it->first;
@@ -1072,15 +1080,15 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             }
 #endif
         }
-        std::map<PEAT_Func_ID_Pair, std::string> correction_lines, general_delays;
+        std::map<PET_Func_ID_Pair, std::string> correction_lines, general_delays;
         PEAT_BW most_bw_all = 0.0;
-        for (std::map<PEAT_Func_ID_Pair, PEAT_BW>::iterator bw_it = most_bw_corrected[t].begin(); bw_it != most_bw_corrected[t].end(); ++bw_it) {
+        for (std::map<PET_Func_ID_Pair, PEAT_BW>::iterator bw_it = most_bw_corrected[t].begin(); bw_it != most_bw_corrected[t].end(); ++bw_it) {
             if (most_bw_all < bw_it->second) {
                 most_bw_all = bw_it->second;
             }
         }
-        for (std::map<PEAT_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>>::iterator funcid_it = transport_stat[t].begin(); funcid_it != transport_stat[t].end(); ++funcid_it) {
-            PEAT_Func_ID_Pair fid_pair = funcid_it->first;
+        for (std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>>::iterator funcid_it = transport_stat[t].begin(); funcid_it != transport_stat[t].end(); ++funcid_it) {
+            PET_Func_ID_Pair fid_pair = funcid_it->first;
             for (std::map<PEAT_Message_Size, PET_Transport_Stat>::iterator message_size_it = funcid_it->second.begin(); message_size_it != funcid_it->second.end(); ++message_size_it) {
                 PEAT_Message_Size message_size = message_size_it->first;
                 PET_Transport_Stat &current_stat = transport_stat_corrected[t][fid_pair][message_size];
@@ -1115,9 +1123,9 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             }
             std::string &corrections = correction_lines[fid_pair]; // the line after the names of the function and its parent
             const PEAT_MPI_Func_ID blocking_id = blocking_send_of(fid_pair.id);
-            const PEAT_Func_ID_Pair blocking_pair(blocking_id, blocking_id);
+            const PET_Func_ID_Pair blocking_pair(blocking_id, blocking_id);
             const PEAT_Bool use_blocking = fid_pair.parent_id == fid_pair.id && transport_stat[t].count(blocking_pair) > 0;
-            const PEAT_Func_ID_Pair bw_pair = use_blocking ? blocking_pair : fid_pair;
+            const PET_Func_ID_Pair bw_pair = use_blocking ? blocking_pair : fid_pair;
             // the delays are CPU work: clocks of the processor they were measured on
             PEAT_Ratio global_min_pre_delay = 0, global_min_post_delay = 0;
             PEAT_Ratio global_avg_pre_delay = 0, global_avg_post_delay = 0;
@@ -1134,7 +1142,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                 PEAT_Bool is_acked = current_stat.is_acked;
 
                 PEAT_Ratio size_bw = current_stat.ratio_bw * most_bw_corrected[t].at(bw_pair);
-                PEAT_LAT t_time;
+                PET_LAT t_time;
                 if (use_blocking) {
                     const std::map<PEAT_Message_Size, PET_Transport_Stat> &blocking_stat = transport_stat_corrected[t].at(blocking_pair);
                     std::map<PEAT_Message_Size, PET_Transport_Stat>::const_iterator stat_it = blocking_stat.upper_bound(message_size);
@@ -1191,10 +1199,10 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                 }
                 // significant digits: the ratio of a short message that waited may be below 1e-6, and 0 is no bandwidth
                 corrections += peat_format(":{}:{:.6g}:{:.6g}", message_size, size_bw / most_bw_all, current_stat.ratio_lat);
-                corrections += peat_format(":{}:{}", (PEAT_LAT)min_pre_delay, (PEAT_LAT)min_post_delay);
-                corrections += peat_format(":{}:{}", (PEAT_LAT)avg_pre_delay, (PEAT_LAT)avg_post_delay);
-                corrections += peat_format(":{}:{}", (PEAT_LAT)median_pre_delay, (PEAT_LAT)median_post_delay);
-                corrections += peat_format(":{}:{}", (PEAT_LAT)max_pre_delay, (PEAT_LAT)max_post_delay);
+                corrections += peat_format(":{}:{}", (PET_LAT)min_pre_delay, (PET_LAT)min_post_delay);
+                corrections += peat_format(":{}:{}", (PET_LAT)avg_pre_delay, (PET_LAT)avg_post_delay);
+                corrections += peat_format(":{}:{}", (PET_LAT)median_pre_delay, (PET_LAT)median_post_delay);
+                corrections += peat_format(":{}:{}", (PET_LAT)max_pre_delay, (PET_LAT)max_post_delay);
                 if (global_min_pre_delay > min_pre_delay || global_min_pre_delay == 0)
                     global_min_pre_delay = min_pre_delay;
                 if (global_min_post_delay > min_post_delay || global_min_post_delay == 0)
@@ -1213,48 +1221,48 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
                     global_max_post_delay = max_post_delay;
             }
             PEAT_Ratio ratio_bw = most_bw_corrected[t].at(bw_pair) / most_bw_all, ratio_lat = 1.0;
-            PEAT_Clock rts_size = PEAT_CONTROL_SIZE;
+            PEAT_Clock rts_size = PET_CONTROL_SIZE;
             corrections += peat_format(":{}:{:.6g}:{:.6g}", rts_size, ratio_bw, ratio_lat);
-            corrections += peat_format(":{}:{}", (PEAT_LAT)global_min_pre_delay, (PEAT_LAT)global_min_post_delay);
-            corrections += peat_format(":{}:{}", (PEAT_LAT)global_avg_pre_delay, (PEAT_LAT)global_avg_post_delay);
-            corrections += peat_format(":{}:{}", (PEAT_LAT)global_median_pre_delay, (PEAT_LAT)global_median_post_delay);
-            corrections += peat_format(":{}:{}", (PEAT_LAT)global_max_pre_delay, (PEAT_LAT)global_max_post_delay);
+            corrections += peat_format(":{}:{}", (PET_LAT)global_min_pre_delay, (PET_LAT)global_min_post_delay);
+            corrections += peat_format(":{}:{}", (PET_LAT)global_avg_pre_delay, (PET_LAT)global_avg_post_delay);
+            corrections += peat_format(":{}:{}", (PET_LAT)global_median_pre_delay, (PET_LAT)global_median_post_delay);
+            corrections += peat_format(":{}:{}", (PET_LAT)global_max_pre_delay, (PET_LAT)global_max_post_delay);
             std::string &delays = general_delays[fid_pair];
-            delays += peat_format(":{}:{}", (PEAT_LAT)global_min_pre_delay, (PEAT_LAT)global_min_post_delay);
-            delays += peat_format(":{}:{}", (PEAT_LAT)global_avg_pre_delay, (PEAT_LAT)global_avg_post_delay);
-            delays += peat_format(":{}:{}", (PEAT_LAT)global_median_pre_delay, (PEAT_LAT)global_median_post_delay);
-            delays += peat_format(":{}:{}", (PEAT_LAT)global_max_pre_delay, (PEAT_LAT)global_max_post_delay);
+            delays += peat_format(":{}:{}", (PET_LAT)global_min_pre_delay, (PET_LAT)global_min_post_delay);
+            delays += peat_format(":{}:{}", (PET_LAT)global_avg_pre_delay, (PET_LAT)global_avg_post_delay);
+            delays += peat_format(":{}:{}", (PET_LAT)global_median_pre_delay, (PET_LAT)global_median_post_delay);
+            delays += peat_format(":{}:{}", (PET_LAT)global_max_pre_delay, (PET_LAT)global_max_post_delay);
         }
         if (correction_lines.empty())
             continue;
         is_empty = false;
-        // the profile itself, as PEAT_Transport::parse() reads it. The trace does not tell the parallelism, packet, unit,
+        // the profile itself, as PET_Transport::parse() reads it. The trace does not tell the parallelism, packet, unit,
         // chains, ratios and cross-packet delay: default values, to be tuned by hand. A message takes whole packets
         // or units (see SEQ_Timeline::get_unit_length): the packet is the one the bandwidth was measured in. In memory
         // messages do not hinder each other, elsewhere they share the channel unit by unit
         const PEAT_Message_Size packet = get_effective_size(t, 64);
-        const PEAT_Bool in_memory = t == PEAT_TRANSPORT_DDR || t == PEAT_TRANSPORT_HBM;
+        const PEAT_Bool in_memory = t == PET_TRANSPORT_DDR || t == PET_TRANSPORT_HBM;
         const PEAT_Message_Size unit = in_memory ? packet : 4096;
         // a network may be shared memory in fact (libfabric shm): to be set by hand
-        const PEAT_Copied_By copied_by = t == PEAT_TRANSPORT_NIC ? PEAT_COPIED_BY_ADAPTER : PEAT_COPIED_BY_RECEIVER;
-        PEAT_Func_ID_Pair general(MPI_SEND_ID, MPI_SEND_ID); // stands for the functions the profile does not have
+        const PET_Copied_By copied_by = t == PET_TRANSPORT_NIC ? PET_COPIED_BY_ADAPTER : PET_COPIED_BY_RECEIVER;
+        PET_Func_ID_Pair general(MPI_SEND_ID, MPI_SEND_ID); // stands for the functions the profile does not have
         if (correction_lines.count(general) < 1)
             general = correction_lines.begin()->first;
-        const PEAT_LAT latency_ns = latency[t] < 0 ? 100 : __max__((PEAT_LAT)(latency[t] * (1000000000.0 / timer_freq)), (PEAT_LAT)1);
+        const PET_LAT latency_ns = latency[t] < 0 ? 100 : __max__((PET_LAT)(latency[t] * (1000000000.0 / timer_freq)), (PET_LAT)1);
         if (latency[t] < 0)
             peat_print(stderr, "The transport profile {}, transport {}: latency {} ns is a guess, the trace has no short messages sent both ways between two waiting ranks (a ping-pong, see tune_pet.c).\n", name, (int)t, latency_ns);
         if (eager_threshold[t] == 0)
             peat_print(stderr, "The transport profile {}, transport {}: the eager threshold is unknown, no jump in the time of MPI_Send over its sizes; --eager-thresholds or the default is used with the profile.\n", name, (int)t);
-        profile_file.printf(0, "%d:tune by hand: parallel, packet, unit, chains, left/right ratios, cross-packet delay, whose CPU copies (not 0 for a network that is shared memory in fact)%s\n", PEAT_RT_Remark, latency[t] < 0 ? ", latency(ns): the trace does not tell it" : "");
-        profile_file.printf(0, "%d:id:parallel:packet:unit:chains:freq of the delays (cpu clocks):bw freq:bw:latency:left num:left ratio:right num:right ratio:cross-packet delay:pre/post delays min,avg,median,max:cpu freq:eager threshold (rendezvous from this size on, 0: unknown):whose CPU copies rendezvous data (0: nobody's, 1: the receiver's, 2: the sender's)\n", PEAT_RT_Remark);
-        profile_file.printf(0, "%d:%d:%d:%lld:%lld:0:%lld:1000000000:%.6lf:%lld:0:1.00:1:1.00:0.0%s:%lld:%lld:%d\n", PEAT_RT_TRANSPORT_Vars, t, (int)in_memory, packet, unit, cpu_freq,
+        profile_file.printf(0, "%d:tune by hand: parallel, packet, unit, chains, left/right ratios, cross-packet delay, whose CPU copies (not 0 for a network that is shared memory in fact), data of a network at once, messages of a pair at once%s\n", PEAT_RT_Remark, latency[t] < 0 ? ", latency(ns): the trace does not tell it" : "");
+        profile_file.printf(0, "%d:id:parallel:packet:unit:chains:freq of the delays (cpu clocks):bw freq:bw:latency:left num:left ratio:right num:right ratio:cross-packet delay:pre/post delays min,avg,median,max:cpu freq:eager threshold (rendezvous from this size on, 0: unknown):whose CPU copies rendezvous data (0: nobody's, 1: the receiver's, 2: the sender's):data of a network at once (1: without RTS/CTS, the send ends with the answer of the receiver):messages of a rank to another that share the channel at once (0: any number, 1: one after another, as in one connection)\n", PEAT_RT_Remark);
+        profile_file.printf(0, "%d:%d:%d:%lld:%lld:0:%lld:1000000000:%.6lf:%lld:0:1.00:1:1.00:0.0%s:%lld:%lld:%d:0:0\n", PEAT_RT_TRANSPORT_Vars, t, (int)in_memory, packet, unit, cpu_freq,
                             most_bw_all * timer_freq / 1000000000.0, latency_ns, general_delays.at(general).c_str(), ptp->get_trace_cpu_freq(0), eager_threshold[t], (int)copied_by);
         profile_file.printf(0, "%d:id:freq (cpu clocks):function:parent, then for each size (-1: RTS/CTS/ACK) size:bw ratio:latency ratio:pre/post delays min,avg,median,max\n", PEAT_RT_Remark);
         // puts: a line of all sizes may be longer than the buffer of printf
         std::string line;
         line += peat_format("{}:{}:{}:0:0", (int)PEAT_RT_TRANSPORT_Correction_Vars, (int)t, cpu_freq);
         profile_file.puts(0, line + correction_lines.at(general) + "\n");
-        for (std::map<PEAT_Func_ID_Pair, std::string>::const_iterator line_it = correction_lines.begin(); line_it != correction_lines.end(); ++line_it) {
+        for (std::map<PET_Func_ID_Pair, std::string>::const_iterator line_it = correction_lines.begin(); line_it != correction_lines.end(); ++line_it) {
             line.clear();
             line += peat_format("{}:{}:{}:{}:{}", (int)PEAT_RT_TRANSPORT_Correction_Vars, (int)t, cpu_freq,
                                 global_func_id.name_by_idx(line_it->first.id), global_func_id.name_by_idx(line_it->first.parent_id));
@@ -1287,7 +1295,7 @@ struct PET_Part_Stat {
         st_dev = sqrt(sum_sq / num) * clocks_per_tick;
     }
 };
-/* the file PEAT_Function_Splitter reads (see there), with a table for the reader as remarks. Only calls whose parts were
+/* the file PET_Function_Splitter reads (see there), with a table for the reader as remarks. Only calls whose parts were
    measured: --no-pe-split puts the whole call into one part, that is no statistics */
 void PET_Core::write_function_split_profile(const std::string &name)
 {
@@ -1319,7 +1327,7 @@ void PET_Core::write_function_split_profile(const std::string &name)
                             func_split->get_cpu_clocks(item.second.inner, item.second.frequency), func_split->get_cpu_clocks(item.second.outer, item.second.frequency));
     }
     PEAT_LNum measured = 0;
-    for (PEAT_Transports t = PEAT_TRANSPORT_DDR; t < PEAT_TRANSPORT_MAX; t = t_inc(t)) {
+    for (PET_Transports t = PET_TRANSPORT_DDR; t < PET_TRANSPORT_MAX; t = t_inc(t)) {
         for (auto &func_stat : stat.get_split_stat(t)) {
             const char *func_name = global_func_id.name_by_idx(func_stat.first.id);
             const char *parent_name = global_func_id.name_by_idx(func_stat.first.parent_id);

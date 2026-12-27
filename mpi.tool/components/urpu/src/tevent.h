@@ -27,18 +27,7 @@
 
 #define USE_LOCAL_PARSE
 
-struct PEAT_MPI_R4Status {
-    PEAT_Signed_Num index = 0;
-    PEAT_MPI_Tag tag = 0;
-    PEAT_Rank src = 0;
-    PEAT_Message_Size transfer_bytes = 0;
-    PEAT_MPI_R4Status() : index(0), tag(0), src(0), transfer_bytes(0) {}
-    /*
-    PEAT_MPI_R4Status& operator=(int v) {
-        index = v; tag = v; src = v; transfer_bytes = v;
-        return *this;
-    }*/
-};
+typedef long long URPU_HWC_Value;
 
 struct Tractor_Event {
     Tractor_Event(const PEAT_Rank r, const String_Split &line_trace, const PEAT_Num num_tscs, const PEAT_Num num_hwcs, const PEAT_Num num_addrs, Address_File_Storage *user_region_file);
@@ -48,7 +37,7 @@ struct Tractor_Event {
     int level;                    // nesting depth (0: top-level record)
     // class specific values
     User_Address_Key addr_key;
-    std::vector<PEAT_HWC_Value> hwc_values;
+    std::vector<URPU_HWC_Value> hwc_values;
 
     PEAT_Num pack_size() const
     { // Not object size. Just size for data serialization.

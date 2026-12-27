@@ -164,15 +164,15 @@ struct MAT_Request_Record {
     PEAT_Event_IDs ids;
     int pc_level;
 };
-struct PEAT_P2P_Record {
+struct MAT_P2P_Stat_Record {
     PEAT_MPI_Func_ID func_id;
     PEAT_LNum bytes;
     PEAT_Rank rank, peer;
-    PEAT_P2P_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM)
+    MAT_P2P_Stat_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM)
     {
         func_id = TMPI_FUNC_ID_NONE;
     };
-    PEAT_Bool operator<(const PEAT_P2P_Record &right) const
+    PEAT_Bool operator<(const MAT_P2P_Stat_Record &right) const
     {
         if (rank < right.rank)
             return true;
@@ -193,16 +193,16 @@ struct PEAT_P2P_Record {
         return false;
     }
 };
-struct PEAT_GPUT_Record {
+struct MAT_GPUT_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_LNum bytes;
     PEAT_Rank rank;
-    PEAT_GPUT_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM)
+    MAT_GPUT_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
     };
-    PEAT_Bool operator<(const PEAT_GPUT_Record &right) const
+    PEAT_Bool operator<(const MAT_GPUT_Record &right) const
     {
         if (rank < right.rank)
             return true;
@@ -224,16 +224,16 @@ struct PEAT_GPUT_Record {
     }
 };
 
-struct PEAT_GPUE_Record {
+struct MAT_GPUE_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_Rank rank;
     PEAT_Handle handle;
-    PEAT_GPUE_Record() : rank(PEAT_ERROR_INVALID_PARAM), handle(0)
+    MAT_GPUE_Record() : rank(PEAT_ERROR_INVALID_PARAM), handle(0)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
     };
-    PEAT_Bool operator<(const PEAT_GPUE_Record &right) const
+    PEAT_Bool operator<(const MAT_GPUE_Record &right) const
     {
         if (rank < right.rank)
             return true;

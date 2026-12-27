@@ -34,14 +34,14 @@ PET_Node::PET_Node()
 {
     verbose = 1;
 }
-void PET_Node::create_transenvs(const PEAT_Transport *transports)
+void PET_Node::create_transenvs(const PET_Transport *transports)
 {
-    for (int i = 0; i < PEAT_TRANSPORT_MAX; i++) {
+    for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
         if (transports->te_orig[i].initialized) {
             if (transports->te_orig[i].is_parallel) {
                 abstract_transenvs[i] = new PAR_Timeline(transports->te_orig[i].chain_num, transports->te_orig[i].unit_size, transports->te_orig[i].packet_size);
             } else {
-                abstract_transenvs[i] = new SEQ_Timeline(transports->te_orig[i].chain_num, transports->te_orig[i].unit_size, transports->te_orig[i].packet_size);
+                abstract_transenvs[i] = new SEQ_Timeline(transports->te_orig[i].chain_num, transports->te_orig[i].unit_size, transports->te_orig[i].packet_size, transports->te_orig[i].pair_num);
             }
             abstract_transenvs[i]->set_estimate_read(transports->globals.estimate_read);
         } else {
@@ -51,7 +51,7 @@ void PET_Node::create_transenvs(const PEAT_Transport *transports)
 }
 PET_Node::~PET_Node()
 {
-    for (int i = 0; i < PEAT_TRANSPORT_MAX; i++) {
+    for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
         if (abstract_transenvs[i]) {
             delete abstract_transenvs[i];
             abstract_transenvs[i] = NULL;
@@ -88,7 +88,7 @@ TE_Event *PET_Node::update_te_timelines_write(PEAT_Clock clk)
 {
     TE_Event *e = NULL;
     TE_Event *e_tmp = NULL;
-    for (int i = 0; i < PEAT_TRANSPORT_MAX; i++) {
+    for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
         if (abstract_transenvs[i]) {
             e_tmp = abstract_transenvs[i]->update_write(clk, false);
             compare(e_tmp, e);
@@ -100,7 +100,7 @@ TE_Event *PET_Node::update_te_timelines_read(PEAT_Clock clk)
 {
     TE_Event *e = NULL;
     TE_Event *e_tmp = NULL;
-    for (int i = 0; i < PEAT_TRANSPORT_MAX; i++) {
+    for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
         if (abstract_transenvs[i]) {
             e_tmp = abstract_transenvs[i]->update_read(clk, false);
             compare(e_tmp, e);

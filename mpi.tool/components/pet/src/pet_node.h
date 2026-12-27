@@ -19,7 +19,7 @@
 #ifndef __PET_NODE_H__
 #define __PET_NODE_H__
 
-#include "common_types.h"
+#include "pet_types.h"
 #include "pet_event.h"
 #include "pet_rank.h"
 #include "stat.h"
@@ -31,11 +31,11 @@ class PET_Node
 {
     std::map<PEAT_Rank, PET_Rank> ranks;
     int verbose; // if true, add algo debug output
-    TE_Timeline *abstract_transenvs[PEAT_TRANSPORT_MAX];
+    TE_Timeline *abstract_transenvs[PET_TRANSPORT_MAX];
     Estimation_Timeline e_timeline;
 
   public:
-    TE_Timeline *get_transenv(PEAT_Transports t_id)
+    TE_Timeline *get_transenv(PET_Transports t_id)
     {
         return abstract_transenvs[t_id];
     }
@@ -74,7 +74,7 @@ class PET_Node
         return abstract_transenvs[evt->tr_env.t_id]->insert(evt);
     }
     void collect_garbage();
-    void create_transenvs(const PEAT_Transport *transports);
+    void create_transenvs(const PET_Transport *transports);
     PET_Node();
     ~PET_Node();
     friend PET_Core;
