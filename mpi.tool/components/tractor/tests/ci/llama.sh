@@ -162,7 +162,9 @@ check_trace() {
     if grep -h "not in the trace's function name/ID table" "$d/serial/mat.log" "$d/ctt.log" "$d/ctt.err" ; then
         fail "$run: function ids missing from the .app name/ID table"
     fi
-    grep "^Function " "$d/ctt.log" | sed 's/^Function //' | awk '{print $1}' | sort -u > "$d/functions.txt"
+    # a function name is an unindented line followed by "  Rank <r>: ..." lines
+    awk '/^[^ \t]/ { name = $1 } /^  Rank [0-9]+: / { print name }' "$d/ctt.log" | sort -u > "$d/functions.txt"
+    [ -s "$d/functions.txt" ] || [ "$run" = off ] || fail "$run: no functions in the ctt report"
     echo "    $(wc -l < "$d/functions.txt") functions in ctt report"
 }
 

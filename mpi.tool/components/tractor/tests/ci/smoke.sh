@@ -93,7 +93,7 @@ elif is_engineering ; then
 else
     engineering=0
 fi
-internal_re='^Function (MPIC_|MPID_|mpi_internal_|ompi_coll_p2p_)'
+internal_re='^(MPIC_|MPID_|mpi_internal_|ompi_coll_p2p_)'
 
 # Same tractor settings as func-classes/run.sh; PEAT_TRACTOR_PRINT_FUNC_NAMES is set per run below.
 export PEAT_TRACTOR_STORE_MAP=1
@@ -148,7 +148,7 @@ new_run_dir() {
 
 # show_crash <log>: the error lines of a failed run (MPI aborts, exceptions, signals), then its last lines
 show_crash() {
-    grep -iE "abort|fatal|error|unmatched|terminate|exception|signal|segmentation|killed" "$1" | grep -v "^Model contains" | head -10 | sed 's/^/        /'
+    grep -iE "abort|fatal|error|unmatched|terminate|exception|signal|segmentation|killed" "$1" | head -10 | sed 's/^/        /'
     echo "        ... last lines:"; tail -n 8 "$1" | sed 's/^/        /'
 }
 
@@ -235,6 +235,11 @@ compare_exact() {
     return $same
 }
 
+# ctt_functions <ctt report>: the function names, i.e. the unindented lines followed by "  Rank <r>: ..." lines
+ctt_functions() {
+    awk '/^[^ \t]/ { name = $0 } /^  Rank [0-9]+: / { print name }' "$1" | sort -u
+}
+
 # trace_and_analyse <test> <names:1|0> -> traces, mat and ctt output in $work/<test>.<names|ids>
 trace_and_analyse() {
     local t=$1 names=$2 mode d r
@@ -295,7 +300,8 @@ trace_and_analyse() {
     if grep -h "not in the trace's function name/ID table" serial/mat.log ctt.log ctt.err ; then
         fail "$t/$mode: function ids missing from the .app name/ID table"
     fi
-    grep "^Function " ctt.log | sort -u > functions.txt
+    ctt_functions ctt.log > functions.txt
+    [ -s functions.txt ] || fail "$t/$mode: no functions in the ctt report"
     echo "    $mode: $(wc -l < functions.txt) functions in ctt report"
 }
 
@@ -325,8 +331,7 @@ for t in $tests ; do
         # every MPI function the test calls must be in its trace
         expected_calls "$t" > "$work/$t.expected.txt"
         [ -s "$work/$t.expected.txt" ] || fail "$t: no MPI calls found in $t""_test.c (preprocessing with ${MPICC:-mpicc} failed?)"
-        sed 's/^Function //' "$work/$t.names/functions.txt" | sort -u > "$work/$t.traced.txt"
-        missing=$(comm -23 "$work/$t.expected.txt" "$work/$t.traced.txt")
+        missing=$(comm -23 "$work/$t.expected.txt" "$work/$t.names/functions.txt")
         echo "    $(wc -l < "$work/$t.expected.txt") MPI functions called by $t""_test.c, $(echo -n "$missing" | grep -c .) missing in the trace"
         [ -z "$missing" ] || { echo "$missing" | sed 's/^/      missing: /' ; fail "$t: MPI functions called by the test are missing in the trace" ; }
         # MPI-internal functions: recorded by an engineering library (coll always uses them), never by a stock one
