@@ -719,7 +719,7 @@ struct PET_Transport_Stat {
    the message is copied, a rendezvous one takes a round trip at least: its shortest time jumps by more than the latency. */
 static PEAT_Message_Size find_eager_threshold(std::map<PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>> &stat_local, const PEAT_Clock latency)
 {
-    const size_t near = 5; // sizes on each side of the jump: one size may have been disturbed
+    const size_t num_near = 5; // sizes on each side of the jump: one size may have been disturbed
     for (PEAT_MPI_Func_ID func_id : {MPI_SEND_ID, MPIC_SEND_ID}) {
         std::map<PEAT_Message_Size, PEAT_Clock> shortest;
         for (const auto &func_stat : stat_local) {
@@ -745,8 +745,8 @@ static PEAT_Message_Size find_eager_threshold(std::map<PET_Func_ID_Pair, std::ma
         };
         PEAT_Ratio best = 2.0; // a smaller jump is no change of the protocol
         PEAT_Message_Size threshold = 0;
-        for (size_t i = near; i + near <= sizes.size(); i++) { // sizes[i]: the first rendezvous one
-            const PEAT_Clock before = median(i - near, i), after = median(i, i + near);
+        for (size_t i = num_near; i + num_near <= sizes.size(); i++) { // sizes[i]: the first rendezvous one
+            const PEAT_Clock before = median(i - num_near, i), after = median(i, i + num_near);
             // the medians are the same for some sizes around the jump: it is where the time itself changes
             if (after - before < latency || sizes[i].second - sizes[i - 1].second < (after - before) / 2)
                 continue;
