@@ -506,9 +506,9 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Num handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check);
 #ifdef PET_QUEUE_HANDLING
     // A message that needs an action of its receiver (CTS, ACK) gets it only from a call that polls the network
-    PEAT_Bool polls() const;        // this call does
-    PEAT_Bool rank_polls();         // such a call is being estimated on this rank
-    PEAT_Bool rank_in_call() const; // the same, and its estimation has started; this event itself counts too
+    PEAT_Bool polls() const;        // this call does; --progress-engine 0: the blocking ones, MPI_Test* and probes, 1 and 2: all
+    PEAT_Bool rank_polls();         // such a call of this rank, other than this event, has begun and is not over; --progress-engine 2: always
+    PEAT_Bool rank_in_call() const; // the same, this event itself counts too
     PEAT_Bool is_running() const { return estimation_started && !is_estimated(); }
     void release_held_arrivals(PEAT_Clock clk);
 #endif

@@ -1378,6 +1378,8 @@ PET_Event *PET_Event::get_prev_child_event()
 #ifdef PET_QUEUE_HANDLING
 PEAT_Bool PET_Event::polls() const
 {
+    if (get_core()->get_pe_type() > 0) // every call does
+        return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID;
     if (get_event_type() == PET_EVENT_TYPE_COMPLETION && !driver_event)
         return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; // MPI_Test* too, though it does not block
     if (global_func_id.check_property(func_id, PEAT_PROP_CLASS_PROBE)) // so does MPI_Iprobe
@@ -1387,15 +1389,19 @@ PEAT_Bool PET_Event::polls() const
 }
 PEAT_Bool PET_Event::rank_polls()
 {
+    if (get_core()->get_pe_type() == 2) // the progress needs no call
+        return true;
     for (const PET_Thread *thread : get_rank()->threads) {
         const PET_Event *call = thread ? thread->event_being_estimated : NULL;
-        if (call && call != this && call->polls())
+        if (call && call != this && call->polls() && call->is_running()) // picked as the next call of its thread, it may not have begun yet
             return true;
     }
     return false;
 }
 PEAT_Bool PET_Event::rank_in_call() const
 {
+    if (get_core()->get_pe_type() == 2)
+        return true;
     for (const PET_Thread *thread : get_rank()->threads) {
         const PET_Event *call = thread ? thread->event_being_estimated : NULL;
         if (call && call->polls() && call->is_running())

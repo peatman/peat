@@ -350,7 +350,7 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
         PEAT_Clock min_start = LLONG_MAX;
 #ifdef PET_QUEUE_HANDLING
         const PEAT_Clock first_poll = e_time.mpi.in + event_parts.prolog;
-        const PEAT_Clock first_turn = get_core()->get_pe_type() == 0 ? first_poll : 0; // else the progress did not wait for this call
+        const PEAT_Clock first_turn = get_core()->get_pe_type() != 2 ? first_poll : 0; // else the progress did not wait for this call
         find_started([first_turn](PET_Event *evt) { // the short messages that have come before this call
             if (evt->get_event_type() == PET_EVENT_TYPE_TOR)
                 static_cast<PET_ToR_Event *>(evt)->handle_arrived(first_turn);

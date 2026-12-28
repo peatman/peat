@@ -50,7 +50,8 @@ tractor_t.mpi.<rank>.out.gz has a comment after ';' in every record, for the rea
 Options list:
 --verbose - produce debug output (a line on stderr for every event written and destroyed among it: large on big traces)
 --func-id-print - print func ids at the begining
---parallel-progress - enables parallel progress for messages in progress engines if not specified handling progress will be limited to MPI functons
+--progress-engine= [0,1,2] - when a rank handles its messages: 0 (default) in blocking calls, MPI_Test* and probes only, 1 in any MPI call, 2 all the time
+  (a progress thread). Data moved by an adapter waits for no call of the receiver
 --use-up - turns on unreliable protocol (usualy UD). In this case ack packets will be produced.
 --input= (-i) - name of input file mask (tractor_t is the default)
 --transport-file= (-t) - name of transport profile file (required)
@@ -89,7 +90,7 @@ Options list:
   of the epilog of MPI_Recv in the function split file (-f; without it they take no time). The receiver spends it on the RTS of a
   rendezvous message too when that finds it busy (an idle one does it within the latency), and the sender on the news that the
   copy is over. A copy of the receiver begins only when a call of its rank polls (MPI_Wait*, MPI_Test*, blocking calls), not in
-  MPI_Start(all) or a nonblocking call. The messages of nonblocking and persistent collectives follow the same rules, and so do
+  MPI_Start(all) or a nonblocking call; with --progress-engine 1 in any call, with 2 at once. The messages of nonblocking and persistent collectives follow the same rules, and so do
   those that a blocking collective sends and receives with nonblocking calls inside (MPIC_Isend, MPIC_Irecv, MPIC_Waitall); for its
   blocking calls the handling is in the trace already. When a message ends a nonblocking collective inside another call, the next one
   handled in that call, its own one included, costs this time once more: MPICH leaves such a pass of its progress engine early. A

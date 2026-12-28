@@ -53,7 +53,7 @@
    progress engine without a look at the queue of messages (PET_Completion_Event::get_pass_before_message(), for the message of the call
    itself PET_ToR_Event::get_pass_before_end()). A call that sends handles the messages of others after its own send
    (PET_ToR_Event::send_cost()). And a message is copied or handled only when a call of the rank polls: MPI_Wait*, MPI_Test* and the
-   blocking calls do, MPI_Start(all) and the nonblocking calls do not (--progress-engine 0). Off: nothing of it takes time, a copy may
+   blocking calls do, MPI_Start(all) and the nonblocking calls do not (--progress-engine 0); with 1 every call does, with 2 nothing waits for a call. Off: nothing of it takes time, a copy may
    start in any call. */
 #define PET_QUEUE_HANDLING
 /* Sanity check, off by default (-DPET_CHECK_REFS): a transfer in a TE timeline is counted in the events it names

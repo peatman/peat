@@ -70,7 +70,7 @@ PEAT_Bool PET_ToR_Event::is_answered(PET_DIRECTION direction) const
 void PET_ToR_Event::answer_arrived(PEAT_Clock clk)
 {
 #ifdef PET_QUEUE_HANDLING
-    if (get_core()->get_pe_type() == 0 && !rank_in_call()) {
+    if (!rank_in_call()) {
         get_rank()->held_arrivals.push_back(this);
         return;
     }
@@ -277,15 +277,18 @@ void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
 #endif
 PEAT_Clock PET_ToR_Event::copy_time(const TE_Event &message)
 {
-    return message.tr_env.get_cpu_times() + (PEAT_Clock)(message.size / message.tr_env.general_bw);
+    return (PEAT_Clock)(message.size / message.tr_env.general_bw);
 }
 /* The processor of this rank copies the data of rendezvous messages (PET_Copied_By), one message after another: the next one waits
-   until the copy before it and its cost are over. Returns when the turn of this message comes */
+   until the copy before it is over. The delays of a rendezvous send (pre_delay, post_delay) are a part of the time its call waits: they
+   do not keep the processor of the receiver busy. Returns when the turn of this message comes */
 PEAT_Clock PET_ToR_Event::queue_copy(PEAT_Clock clk_start, const TE_Event &message)
 {
     PEAT_Clock &copy_free = get_rank()->copy_free;
     clk_start = __max__(clk_start, copy_free);
     copy_free = clk_start + copy_time(message);
+    if (message.src == rank) // the sender copies, its delays are in its queue
+        copy_free += message.tr_env.get_cpu_times();
     return clk_start;
 }
 PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
@@ -1071,8 +1074,8 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Persistent requests inits handled other way.\n");
         }
 #ifdef PET_QUEUE_HANDLING
-        if (pe_type == 0 && ((driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) || (is_non_block() && costs_handling())) &&
-            get_core()->copied_by(p_rts.tr_env.t_id) == PET_COPIED_BY_RECEIVER && !rank_polls()) {
+        if (((driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) || (is_non_block() && costs_handling())) &&
+            get_core()->copied_by(p_rts.tr_env.t_id) == PET_COPIED_BY_RECEIVER && !rank_in_call()) {
             get_rank()->held_arrivals.push_back(this); // the call that polls sends this event again
             break;
         }
@@ -1343,7 +1346,7 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
 #ifdef PET_QUEUE_HANDLING
         if (driver_event ? driver_event->get_event_type() == PET_EVENT_TYPE_COMPLETION && driver_event->is_running() : estimation_started && !is_non_block())
             handle_arrived(0);
-        else if (!is_handled && container_event && costs_handling()) { // a nonblocking or persistent collective
+        else if (!is_handled && !is_rdv(PET_DIRECTION_RX) && (container_event || pe_type == 1) && costs_handling()) { // a nonblocking or persistent collective; any message if every call handles them
             if (rank_polls())
                 handle_arrived(0);
             else
@@ -1352,7 +1355,7 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
 #endif
         get_core()->repeat_last_ee_entry(this);
         if (estimation_started) {
-            submit(rx_message.finish + te_event->tr_env.post_delay, EET_MSG_RECV, this, this, te_event);
+            submit(rx_message.finish + te_event->tr_env.post_delay, EET_MSG_RECV, this, this, &rx_message); // with the delay of handle_arrived()
         }
         if (is_answered(PET_DIRECTION_RX))
             answer_arrived(rx_message.finish + te_event->tr_env.post_delay);
