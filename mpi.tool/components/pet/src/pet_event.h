@@ -770,6 +770,7 @@ struct PET_ToR_Event : public PET_Local_Event {
         if (check_rx() && b >= 0)
             t_bytes = b;
     }
+    void adjust_message_size(); // the size mat has found for the message of this receive, instead of its buffer's
     virtual void set_recv_tag(PEAT_MPI_Tag t)
     {
         if (!check_rx() || t < 0)

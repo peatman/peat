@@ -419,6 +419,7 @@ PEAT_Bool PET_Start_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
                 evt->start_func_id = func_id;
                 evt->ids = ids;
                 evt->set_sub_index(i);
+                evt->adjust_message_size();
                 if (evt->check_tx()) { // its transfer is the next send of this call (collectives' sends are their records')
                     evt->started_tx_index = 0;
                     for_each_started([evt](PET_Event *other) {

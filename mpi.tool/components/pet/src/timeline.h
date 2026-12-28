@@ -114,17 +114,6 @@ struct Estimation_Timeline {
     }
 };
 
-static Estimation_Event *min_ee_event(Estimation_Event *e, Estimation_Event *e_tmp)
-{
-    if (e == NULL) {
-        return e_tmp;
-    }
-    if (e_tmp == NULL) {
-        return e;
-    }
-    if (e_tmp->start < e->start)
-        return e_tmp;
-    return e;
-}
+Estimation_Event *min_ee_event(Estimation_Event *e, Estimation_Event *e_tmp); // the earlier one, of the same time the one of the first node
 
 #endif

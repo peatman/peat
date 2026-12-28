@@ -111,3 +111,14 @@ PEAT_Bool Estimation_Timeline::delete_event(Estimation_Event *event, PEAT_Bool i
     event_mutex.unlock();
     return true;
 }
+/* The nodes are searched in parallel: without the node the order of the threads would decide between events of the same time */
+Estimation_Event *min_ee_event(Estimation_Event *e, Estimation_Event *e_tmp)
+{
+    if (e == NULL)
+        return e_tmp;
+    if (e_tmp == NULL)
+        return e;
+    if (e_tmp->start != e->start)
+        return e_tmp->start < e->start ? e_tmp : e;
+    return e_tmp->owner->node < e->owner->node ? e_tmp : e;
+}

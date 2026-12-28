@@ -140,12 +140,23 @@ PEAT_Bool PET_ToR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
         if (is_non_block())
             tag = PEAT_ERROR_INVALID_PARAM; // its completion tells
     }
+    adjust_message_size();
     if (moves_nothing())
         set_treat_as_local(); // before the copy: what the persistent request starts is local too
     if (global_func_id.check_property(func_id, PEAT_PROP_PERSISTENT_REQUEST_INIT)) {
         get_core()->add_persistent_request(rank, request, new PET_ToR_Event(*this));
     }
     return true;
+}
+/* A nonblocking receive is traced with the size of its buffer, the real one is known when its wait or test is read. The protocol, the copy
+   and the handling of the message go by the size sent. It comes from mat's bind files: PET_Core loads them whole before any event is read,
+   so neither the record of the sender nor bind() is needed for it */
+void PET_ToR_Event::adjust_message_size()
+{
+    PEAT_MPI_Func_ID send_func_id = TMPI_FUNC_ID_NONE;
+    PEAT_LNum size = PEAT_INVALID_SIZE;
+    if (check_rx() && partitions <= 0 && get_core()->get_bind_store().find_send_info(bind_key(), send_func_id, size))
+        set_t_bytes(size);
 }
 PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
 {

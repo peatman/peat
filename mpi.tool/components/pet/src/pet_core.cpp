@@ -749,9 +749,13 @@ TE_Event *min_te_event(TE_Event *e, TE_Event *e_tmp)
     if (e_tmp == NULL) {
         return e;
     }
-    if (e_tmp->t_finish < e->t_finish)
-        return e_tmp;
-    return e;
+    if (e_tmp->t_finish != e->t_finish)
+        return e_tmp->t_finish < e->t_finish ? e_tmp : e;
+    // the same time: those being sent first, then the first node; the nodes are searched in parallel, the order of the threads must not decide
+    const PEAT_Bool sent = e->get_evt_tr_type() == TR_TYPE_TRANSMIT, sent_tmp = e_tmp->get_evt_tr_type() == TR_TYPE_TRANSMIT;
+    if (sent != sent_tmp)
+        return sent_tmp ? e_tmp : e;
+    return (sent ? e_tmp->n_src < e->n_src : e_tmp->n_dst < e->n_dst) ? e_tmp : e;
 }
 
 TE_Event *PET_Core::update_te_timelines_parallel(PEAT_Clock clk)

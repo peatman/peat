@@ -57,6 +57,7 @@ PEAT_Bool PET_TaR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
         extract(request, mpi_string.at(hdr.payload + 3), 16); // MPI_Isendrecv*: the request of the whole call (0 when blocking)
         extract(tag_2, mpi_string.at(hdr.payload + 5));
         extract(t_bytes_2, mpi_string.at(hdr.payload + 6));
+        adjust_message_size();
     }
     return true;
 }
