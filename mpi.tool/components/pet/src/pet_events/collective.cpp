@@ -156,109 +156,18 @@ PEAT_Clock PET_Collective_Event::get_message_start() const
     // pet_throw_error(pet_core, this, NULL, "Function is not implemented.\n");
     // return -1;
 }
-#ifndef PET_HOST_OWNS_PROGRESS
-static PEAT_Clock record_finish(PET_Event *evt)
-{
-    // a transfer ends when its message (or ack) is through; if that is not modelled yet fall back to the record end
-    PEAT_Clock finish = evt->e_time.func.out;
-    if (evt->get_event_type() == PET_EVENT_TYPE_TOR || evt->get_event_type() == PET_EVENT_TYPE_TAR) {
-        PET_ToR_Event *tor = static_cast<PET_ToR_Event *>(evt);
-        PEAT_Clock msg = tor->get_ack_finish(PET_DIRECTION_AUTO_SELECT);
-        if (msg > 0)
-            finish = __max__(finish, msg);
-    }
-    return finish;
-}
 
-PEAT_Bool PET_Collective_Event::progress_events_estimated() const
-{
-    // note: a completion that re-evaluates a record clears its estimated flag for good (override_children),
-    // finish_calculations is the reliable "this record is done" mark
-    PEAT_Num size = progress_events.size();
-    for (PEAT_Num i = 0; i < size; i++) {
-        if (!progress_events[i]->finish_calculations && !progress_events[i]->is_estimated())
-            return false;
-    }
-    return true;
-}
-
-PEAT_Clock PET_Collective_Event::get_records_finish() const
-{
-    // note: the completion (MPI_Wait) clears the estimated flag of this collective while it re-evaluates it,
-    // so only the progress records are required to be done here
-    if (!progress_events_estimated())
-        return PEAT_INVALID_CLOCK;
-    PEAT_Clock finish = e_time.mpi.out + event_parts.epilog;
-    const std::vector<PET_Event *> &kids = child_iteration_list();
-    for (PEAT_Num i = 0; i < kids.size(); i++) {
-        if (kids[i])
-            finish = __max__(finish, record_finish(kids[i]));
-    }
-    for (PEAT_Num i = 0; i < progress_events.size(); i++) {
-        finish = __max__(finish, record_finish(progress_events[i]));
-    }
-    return finish;
-}
-#endif
-
+/* A nonblocking collective ends with its own records. The steps of its schedule that the progress engine runs inside a later call belong to
+   that call: they are its nested records, its statistics include their time */
 PEAT_Clock PET_Collective_Event::get_message_finish() const
 {
-#ifdef PET_HOST_OWNS_PROGRESS
     return e_time.mpi.out + event_parts.epilog;
-#else
-    if (progress_events.empty())
-        return e_time.mpi.out + event_parts.epilog;
-    // a nonblocking collective driven from other calls ends with its last record, wherever that ran
-    return get_records_finish();
-#endif
 }
 PEAT_Clock PET_Collective_Event::get_ack_finish() const
 {
     return get_message_finish();
 }
 
-#ifndef PET_HOST_OWNS_PROGRESS
-PEAT_Bool PET_Collective_Event::uses_tag(PEAT_MPI_Comm c, PEAT_MPI_Tag t) const
-{
-    if (c != comm)
-        return false;
-    const std::vector<PET_Event *> &kids = child_iteration_list();
-    for (PEAT_Num i = 0; i < kids.size(); i++) {
-        PET_Event *kid = kids[i];
-        if (kid == NULL)
-            continue;
-        if (kid->get_event_type() == PET_EVENT_TYPE_TOR || kid->get_event_type() == PET_EVENT_TYPE_TAR) {
-            if (kid->get_send_tag() == t || kid->get_recv_tag() == t)
-                return true;
-        }
-    }
-    for (PEAT_Num i = 0; i < progress_events.size(); i++) {
-        PET_Event *evt = progress_events[i];
-        if (evt->get_event_type() == PET_EVENT_TYPE_TOR || evt->get_event_type() == PET_EVENT_TYPE_TAR) {
-            if (evt->get_send_tag() == t || evt->get_recv_tag() == t)
-                return true;
-        }
-    }
-    return false;
-}
-
-void PET_Collective_Event::add_progress_event(PET_Event *event)
-{
-    event->progress_owner = this;
-    progress_events.push_back(event);
-}
-
-void PET_Collective_Event::notify_before_destroy(PET_Event *event)
-{
-    PET_Event::notify_before_destroy(event); // drops it from nested_events and flat_events
-    for (std::vector<PET_Event *>::iterator it = progress_events.begin(); it != progress_events.end(); ++it) {
-        if (*it == event) {
-            progress_events.erase(it);
-            break;
-        }
-    }
-}
-#endif
 PEAT_Message_Size PET_Collective_Event::get_real_tx_bytes() const
 {
     return tx_bytes.get_total();
@@ -284,11 +193,6 @@ void PET_Collective_Event::post_read_event()
 {
     PET_Event::post_read_event();
     get_core()->handle_coll(this);
-#ifndef PET_HOST_OWNS_PROGRESS
-    if (is_nonblocking_collective()) {
-        get_rank()->register_nb_collective(this); // later calls may progress it, see PET_Core::attribute_progress_records()
-    }
-#endif
 }
 
 PEAT_Bool PET_Collective_Event::is_assembled() const
@@ -381,11 +285,4 @@ PET_Collective_Event::~PET_Collective_Event()
         driver_event->notify_before_destroy(this);
     if (starter_event && starter_event != driver_event) // its completion destroys it first
         starter_event->notify_before_destroy(this);
-#ifndef PET_HOST_OWNS_PROGRESS
-    for (PEAT_Num i = 0; i < progress_events.size(); i++) {
-        progress_events[i]->progress_owner = NULL;
-    }
-    if (is_nonblocking_collective() && get_rank())
-        get_rank()->unregister_nb_collective(this);
-#endif
 }

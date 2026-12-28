@@ -116,16 +116,11 @@ void Stat::add_mpi_stat(const PEAT_MPI_Func_ID func, const PEAT_Thread thread, c
     }
     // The events of one thread have to come in the order of their ends (nested records are not counted here). The threads of a
     // rank (OpenMP workers) are estimated independently, so the events of the rank as a whole do not: it ends with its latest event.
+    // An OpenMP worker may report its implicit_task end after the master's parallel_end; such an end is read late and
+    // comes here after later events of its thread. It is counted but does not move the thread's end back.
     std::map<PEAT_Thread, PEAT_Clock>::iterator last = thread_last_out.find(thread);
-    if (last == thread_last_out.end() || out >= last->second) {
+    if (last == thread_last_out.end() || out >= last->second)
         thread_last_out[thread] = out;
-    } else {
-#ifndef PET_STAT_CLIP_LATE_THREAD_END
-        assert(0); //supposedly it should be monotonic within a thread
-#endif
-        // An OpenMP worker may report its implicit_task end after the master's parallel_end; such an end is read late and
-        // comes here after later events of its thread. It is counted but does not move the thread's end back.
-    }
     if (rank_end < out) {
         rank_end = out;
     }
@@ -349,8 +344,5 @@ std::string Stat::to_string() const
     std::string out = peat_format(" {}-{}, msg_len {}-{}, event_len {}-{}, Events {}({})", rank_start, rank_end, get_min_msg_length(), get_max_msg_length(), get_min_event_length(), get_max_event_length(), num_events, changed_UR_num);
     out += peat_format(", user_code_len {}+{}({:.2f}+{:.2f})", covered_UR_length, uncovered_UR_length, PEAT_Ratio(covered_UR_length) / rank_len, PEAT_Ratio(uncovered_UR_length) / rank_len);
     out += peat_format(", mpi_active_len {}, mpi_passive_len {}", cpu_len, transport_len);
-#ifndef PET_HOST_OWNS_PROGRESS
-    out += peat_format(", mpi_progress_len {}", progress_len_total);
-#endif
     return out + peat_format("({:.2f})", PEAT_Ratio(cpu_len + transport_len) / rank_len);
 }

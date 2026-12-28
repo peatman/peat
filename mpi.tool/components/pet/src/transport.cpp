@@ -102,7 +102,6 @@ void PET_Transport::convert_profiles()
 {
     PEAT_Ratio cpi_ratio = 1.0 / globals.MPI_CPI_ratio;
     for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
-        PEAT_Rank target_numa_pp = globals.target_numa_pp;
         PET_Ext_Transport_Environment &cte_orig = te_orig[i];
         Transport_Correction_Environment &cte_mod = te_mod[i];
         if (cte_orig.initialized) {

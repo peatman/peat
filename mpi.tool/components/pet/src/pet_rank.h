@@ -138,20 +138,13 @@ class PET_Rank
     static PEAT_LNum total_transport_events_removed;
     PET_Event *last_read_event;
     PEAT_Bool orphans_processed;
-#ifndef PET_HOST_OWNS_PROGRESS
-    std::list<PET_Collective_Event *> nb_collectives; // outstanding nonblocking collectives (owners of foreign progress records)
-#endif
     std::map<PEAT_Event_IDs, PET_Event *> events_by_ids; // every currently-live event of this rank, keyed by its full id path (any nesting depth)
     PEAT_Mutex ids_mutex; // events_by_ids: changed by the rank's reader, searched by the threads of other nodes too (binding)
-    /* per thread: the sync_regions being read whose end has not been passed yet, outermost first (PET_OMPT_NEST_IN_SYNC_REGION).
+    /* per thread: the sync_regions being read whose end has not been passed yet, outermost first.
        The records of the thread that begin before the end of the last one are its nested records. */
     std::map<PEAT_Thread, std::vector<PET_OMPT_Event *>> open_sync_regions;
 
   public:
-#ifndef PET_HOST_OWNS_PROGRESS
-    void register_nb_collective(PET_Collective_Event *event) { nb_collectives.push_back(event); }
-    void unregister_nb_collective(PET_Collective_Event *event) { nb_collectives.remove(event); }
-#endif
     void register_event_by_ids(PET_Event *event)
     {
         std::unique_lock<PEAT_Mutex> guard(ids_mutex);
@@ -170,17 +163,6 @@ class PET_Rank
         std::map<PEAT_Event_IDs, PET_Event *>::iterator it = events_by_ids.find(ids);
         return it == events_by_ids.end() ? NULL : it->second;
     }
-#ifndef PET_HOST_OWNS_PROGRESS
-    PET_Collective_Event *find_nb_collective(PEAT_MPI_Comm comm, PEAT_MPI_Tag tag, const PET_Event *exclude)
-    {
-        // most recent first: tags are reused once a collective is done
-        for (std::list<PET_Collective_Event *>::reverse_iterator it = nb_collectives.rbegin(); it != nb_collectives.rend(); ++it) {
-            if (*it != exclude && (*it)->uses_tag(comm, tag))
-                return *it;
-        }
-        return NULL;
-    }
-#endif
     PET_Rank() : tractor_overhead_time(0), sub_time(0), rank_finished(false), last_progress_notify(0), last_read_event(NULL), orphans_processed(false)
     {
         verbose = 1;
@@ -251,12 +233,13 @@ class PET_Rank
         return false;
     }
     void collect_garbage();
-    PEAT_Clock copy_free = 0; // the processor copies rendezvous messages one by one (PET_Copied_By): busy until then
+    /* A processor that copies the data of rendezvous messages (PET_Copied_By) is busy with arrived messages until then, one after another:
+       with the copies, the short messages (PET_ToR_Event::handling_cost()), the RTS that finds it busy (an idle one handles it within the
+       latency) and the news to the sender that its copy is over */
+    PEAT_Clock copy_free = 0;
     std::map<std::pair<PEAT_MPI_Comm, PEAT_MPI_Tag>, PEAT_Signed_Num> schedule_transfers; // MPIC_Isend, MPIC_Irecv of a collective: started and not released yet
     PEAT_UID schedule_over_in = PEAT_INVALID_INDEX;                                      // the call whose last handled message has ended a nonblocking collective
-#ifdef PET_QUEUE_HANDLING
     std::vector<PET_ToR_Event *> held_arrivals; // messages that have come and wait for a call that polls: rendezvous copies, short messages of nonblocking collectives, data to be answered (is_answered())
-#endif
     std::map<std::pair<PEAT_MPI_Func_ID, PEAT_Num>, PEAT_Clock> shortest_wait; // by the function and its requests: the shortest time to the first cell
     friend PET_Core;
     PEAT_Bool add_request_to_chain(Completion_Entry &entry, PEAT_Num index, PEAT_MPI_Request req, PET_Completion_Event *event, PEAT_Bool completed, PEAT_Bool kept)

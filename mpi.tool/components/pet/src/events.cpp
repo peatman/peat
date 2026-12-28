@@ -34,58 +34,6 @@
 #include <mpi.h>
 #endif
 
-
-#ifndef PET_HOST_OWNS_PROGRESS
-/* The progress engine, spun by a blocking call, executes the schedules of outstanding nonblocking collectives:
-   their transfers show up as colt records of the spinning call. Match them by communicator and tag to the
-   collective that owns them (its own records carry the tag); internal completions follow the records they complete. */
-void PET_Core::attribute_progress_records(PET_Event *host)
-{
-    PET_Rank *pet_rank = host->get_rank();
-    if (pet_rank == NULL)
-        return;
-    const std::vector<PET_Event *> &kids = host->child_iteration_list();
-    for (PEAT_Num i = 0; i < kids.size(); i++) {
-        PET_Event *evt = kids[i];
-        if (evt == NULL || evt->is_foreign_progress())
-            continue;
-        PET_Collective_Event *owner = NULL;
-        PET_Event_Type type = evt->get_event_type();
-        if (type == PET_EVENT_TYPE_TOR || type == PET_EVENT_TYPE_TAR) {
-            PEAT_MPI_Tag tag = evt->check_tx() ? evt->get_send_tag() : evt->get_recv_tag();
-            owner = pet_rank->find_nb_collective(evt->get_comm(), tag, host);
-        } else if (type == PET_EVENT_TYPE_COMPLETION) {
-            // an internal wait/release belongs to whoever owns the records it completes
-            PET_Completion_Event *cevt = static_cast<PET_Completion_Event *>(evt);
-            for (std::vector<PET_Request>::iterator req_it = cevt->started.begin(); req_it != cevt->started.end(); ++req_it) {
-                PET_Event *target = req_it->event;
-                if (target == NULL)
-                    continue;
-                PET_Collective_Event *o = target->progress_owner;
-                if (o == NULL && target->host_event && target->host_event != host && target->host_event->get_event_type() == PET_EVENT_TYPE_COLLECTIVE) {
-                    PET_Collective_Event *h = static_cast<PET_Collective_Event *>(target->host_event);
-                    if (h->is_nonblocking_collective())
-                        o = h; // completes an own record of that collective (e.g. release of its irecv)
-                }
-                if (o == NULL || (owner && owner != o)) {
-                    owner = NULL;
-                    break;
-                }
-                owner = o;
-            }
-        }
-        if (owner) {
-            owner->add_progress_event(evt);
-            if (globals.verbose) {
-                fprintf(stderr, "Rank %d %s(%lld): %s(%s) progressed %s(%lld) tag %d\n", host->rank, global_func_id.name_by_idx(host->func_id), (long long)host->ids[0],
-                        global_func_id.name_by_idx(evt->func_id), evt->ids_str().c_str(), global_func_id.name_by_idx(owner->func_id), (long long)owner->ids[0],
-                        (int)(evt->check_tx() ? evt->get_send_tag() : evt->get_recv_tag()));
-            }
-        }
-    }
-}
-#endif
-
 // fill_next_event
 PET_Event *PET_Core::get_next_event(PET_Event *event)
 {
@@ -267,7 +215,6 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     assert(com_store);
     assert(user_region_file);
     PET_Event *event = NULL;
-#ifdef PET_OMPT_NEST_IN_SYNC_REGION
     // the end of the trace of the rank: the sync_regions still open have all their nested records
     auto close_open_sync_regions = [this](PEAT_Rank r) {
         PET_Rank *pet_rank = get_pet_rank(r);
@@ -277,21 +224,16 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
             thread_regions.second.clear();
         }
     };
-#endif
     // a record is two lines: the function-specific one (trace_line_MPI) and the trace-specific one (trace_line_TRC)
     if (!input_MPI->read_record(trace_line_MPI, trace_line_TRC, rank, ':')) {
-#ifdef PET_OMPT_NEST_IN_SYNC_REGION
         close_open_sync_regions(rank);
-#endif
         return NULL;
     }
     if (trace_line_TRC.size() < 2) {
         if (!input_MPI->is_file_good(rank)) {
             set_rank_read(rank);
         }
-#ifdef PET_OMPT_NEST_IN_SYNC_REGION
         close_open_sync_regions(rank);
-#endif
         return NULL;
     }
 
@@ -349,13 +291,6 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     // event->node = ptp->get_tgt_node(rank);
     // An implicit barrier (OMPT sync_region) contains its sync_region_wait, which the trace has as the next record of the
     // same thread: hold the barrier until the wait is read (below), so that the wait can become its nested record
-#ifndef PET_OMPT_NEST_IN_SYNC_REGION
-    PET_OMPT_Event *ompt_barrier = NULL;
-    if (host_evt == NULL && container == NULL && func_id == OMPT_SYNC_REGION_ID) {
-        ompt_barrier = static_cast<PET_OMPT_Event *>(event);
-        ompt_barrier->set_hold_for_child(true);
-    }
-#endif
     if (global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX)) {
         input_MPI->read_lines(trace_line_MPI, rank, ':'); // the receive part is only a function-specific line
         if (event->get_event_type() == PET_EVENT_TYPE_TAR) {
@@ -374,9 +309,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     // event->assign_cache_pointers();
     // every record start is relative to the previous record at any level (the predictor follows every record)
     update_time_predictor(tsc_corrector[rank], event, NULL );
-#ifdef PET_TRANSPORT_RECORD_COST
     take_out_transport_cost(event);
-#endif
     event->e_time.func.in = ptp->get_real_time(event->e_time.func.in, rank);
     event->e_time.mpi.in = ptp->get_real_time(event->e_time.mpi.in, rank);
     event->e_time.mpi.out = ptp->get_real_time(event->e_time.mpi.out, rank);
@@ -398,11 +331,6 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         if (child_event == NULL)
             break; // truncated trace
     }
-#ifndef PET_HOST_OWNS_PROGRESS
-    // some records were issued from progress for another, still outstanding nonblocking collective
-    if (host_evt == NULL && event->has_nested())
-        attribute_progress_records(event);
-#endif
 #ifdef _DEBUG
 	// just to display in local variables in debugger
     PET_Node *event_node = get_pet_node(event->node);
@@ -410,7 +338,6 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     PET_Rank* event_rank = get_pet_rank(event);
     event->o_time = event->e_time;
     if (host_evt == NULL) {
-#ifdef PET_OMPT_NEST_IN_SYNC_REGION
         // OMPT records of a thread that begin inside a sync_region of the same thread (tasks run in a taskwait or a barrier,
         // a taskwait inside such a task, ...) are its nested records: the thread runs them inside the region, not after it.
         // A region stays open (hold_for_child: not bound, so pet reads on) until a record of its thread begins after its end
@@ -446,7 +373,6 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
                 open_regions.push_back(ompt_event); // a region inside the region: may have nested records of its own
             return event; // not a record of the thread's chain: no insert(), the region estimates and writes it
         }
-#endif
         PEAT_Clock prev_o_out, prev_e_out = 0;
         PET_Event *prev_event = get_last_event_long(event);       // previous event from the same thread
         PET_Event *prev_read_event = event_rank->last_read_event; // previous read event from the rank
@@ -474,37 +400,6 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
                 event->move_event(difference);
             }
         }
-#ifndef PET_OMPT_NEST_IN_SYNC_REGION
-        if (func_id == OMPT_SYNC_REGION_WAIT_ID && prev_event && event->ids.size() >= 2) {
-            // the wait of an implicit barrier lies inside the barrier (OMPT spec, implicit-barrier-wait-begin/end): a record
-            // nested in it, not the next one of the thread: the thread does not wait after the barrier but in it
-            PET_OMPT_Event *barrier = dynamic_cast<PET_OMPT_Event *>(prev_event);
-            PET_OMPT_Event *wait = dynamic_cast<PET_OMPT_Event *>(event);
-            if (barrier && wait && barrier->can_nest_wait(wait)) {
-                event_rank->unregister_event_by_ids(event);
-                PEAT_Event_IDs nested_ids(barrier->ids.size(), PEAT_INVALID_INDEX); // id path of a nested record: id of the container, index in it
-                nested_ids[0] = barrier->ids[0];
-                nested_ids[1] = static_cast<PEAT_UID>(barrier->nested_events.size());
-                event->ids = nested_ids;
-                event_rank->register_event_by_ids(event);
-                event->container_event = barrier;
-                event->host_event = barrier;
-                // a nested record does not begin before its container (the timeline would take it as an event of the past)
-                if (event->e_time.func.in < barrier->e_time.func.in)
-                    event->e_time.func.in = barrier->e_time.func.in;
-                if (event->e_time.mpi.in < barrier->e_time.mpi.in)
-                    event->e_time.mpi.in = barrier->e_time.mpi.in;
-                if (event->e_time.mpi.out < event->e_time.mpi.in)
-                    event->e_time.mpi.out = event->e_time.mpi.in;
-                if (event->e_time.func.out < event->e_time.mpi.out)
-                    event->e_time.func.out = event->e_time.mpi.out;
-                barrier->nested_events.push_back(event);
-                barrier->flat_events.push_back(event);
-                barrier->set_hold_for_child(false);
-                return event; // not a record of the thread's chain: no insert(), the barrier writes and estimates it
-            }
-        }
-#endif
         if (event->thread_id == 0) {
             event_rank->tractor_overhead_time += sub_t;
             // if (event->func_id!= OMPT_PARALLEL_ID) move_openmp_regions(sub_t, event);
@@ -513,7 +408,6 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         if (prev_event) {
             event_rank->sub_time = difference + event->apply_user_code(get_user_code_ratio(prev_event, event), prev_event);
         }
-#ifdef PET_OMPT_CLAMP_LATE_WORKER_JOIN
         // before insert(): it places the copies of parallel_end on the other threads after their last records
         if (ompt_event && func_id == OMPT_PARALLEL_END_ID && event->thread_id == 0) {
             const PEAT_Signed_Num barrier_implicit_parallel = 9; // ompt_sync_region_barrier_implicit_parallel: the join barrier
@@ -548,34 +442,16 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
                 regions.clear();
             }
         }
-#endif
-#ifndef PET_TRANSPORT_RECORD_COST
-        read_transport_events(event);
-#endif
         event->insert();
         // event->split_event();
         event->post_read_event();
         event->set_sub_t(event_rank->tractor_overhead_time, event_rank->sub_time);
         event_rank->last_read_event = event;
-#ifdef PET_OMPT_NEST_IN_SYNC_REGION
         if (ompt_event && func_id == OMPT_SYNC_REGION_ID) { // open until a record of its thread begins after its end
             ompt_event->set_hold_for_child(true);
             open_regions.push_back(ompt_event);
         }
-#endif
     }
-#ifndef PET_OMPT_NEST_IN_SYNC_REGION
-    if (ompt_barrier) {
-        // read on until its wait (the next record of the same thread; records of the other threads can come in between)
-        const int lookahead = 2 * static_cast<int>(get_max_thread_id(rank) + 1) + 2;
-        for (int i = 0; i < lookahead && !ompt_barrier->has_nested(); i++) {
-            String_Split t_trace_line_MPI, t_trace_line_TRC;
-            if (get_event(rank, t_trace_line_MPI, t_trace_line_TRC) == NULL)
-                break; // end of the trace
-        }
-        ompt_barrier->set_hold_for_child(false);
-    }
-#endif
     return event;
 }
 /*
@@ -704,7 +580,6 @@ PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
         extract(evt.total_clocks_bitween_calls, trace_line_f.at(7), 10);
         extract(evt.l_num_calls, trace_line_f.at(8), 10);
         update_time_predictor(transport_tsc_corrector[rank], &evt, NULL);
-#ifdef PET_TRANSPORT_RECORD_COST
         PET_Rank &pet_rank = nodes.at(node).ranks.at(rank);
         const PEAT_Clock in = evt.ut_time.func.in, out = evt.ut_time.func.out;
         PEAT_Clock inner = 0, outer = 0;
@@ -726,11 +601,6 @@ PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
         pet_rank.insert_transport_event(evt);
         if (in >= event->ut_time.func.out) // both as traced
             break;
-#else
-        nodes.at(node).ranks.at(rank).insert_transport_event(evt);
-        if (evt.ut_time.func.in >= event->ut_time.func.out)
-            break;
-#endif
     };
     return true;
 }
@@ -821,9 +691,11 @@ PEAT_Bool PET_Core::update_time_predictor(PEAT_Clock &predictor, PET_Time_Event 
     return true;
 }
 
+/* The clock of a thread runs without the time the tracer spends on the transport records (their stamps and both parts of
+   get_record_cost() of the transport function), for the calls and for the transport records alike: the prologs, the epilogs, the latency
+   and the bandwidth of pet -g have none of it */
 void PET_Core::take_out_transport_cost(PET_Event *event)
 {
-#ifdef PET_TRANSPORT_RECORD_COST
     PET_Rank *r = get_pet_rank(event);
     const PEAT_Thread thread = event->thread_id;
     const PEAT_Clock begin = event->ut_time.func.in;
@@ -837,7 +709,6 @@ void PET_Core::take_out_transport_cost(PET_Event *event)
         if (*clk > 0)
             *clk = r->without_transport_cost(thread, *clk);
     event->ut_time = event->e_time;
-#endif
 }
 
 void PET_Core::build_transport_events_list(PET_Event *event)

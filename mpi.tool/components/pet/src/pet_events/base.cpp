@@ -41,9 +41,6 @@ PET_Event::PET_Event(PET_Core *p) : PET_Time_Event(), pet_core(p), pet_node(NULL
                                     is_user_code_applied(false), estimation_started(false), is_written(false), is_initiated(false),
                                     pending_reason(pr_event_not_estimated), addrs(p->model_id.num_addrs),
                                     driver_event(NULL), host_event(NULL), container_event(NULL), starter_event(NULL), nested_index_being_estimated(PEAT_INVALID_INDEX),
-#ifndef PET_HOST_OWNS_PROGRESS
-                                    progress_owner(NULL),
-#endif
                                     parallel_section_begin(NULL), prev_event(NULL), next_event(NULL),
                                     sub_t_applied(false), sub_t_ae(0), sub_t_t(0), sub_t_ae_t(0), sub_t_t_t(0),
                                     uc_length(0), uco_length(0), finish_calculations(false), remaining_ee_events(0),
@@ -76,12 +73,6 @@ PET_Event::~PET_Event()
 #endif
     if (pet_rank) // cached pointer, set in assign_cache_pointers(): safe even during PET_Core teardown, unlike re-deriving via nodes[node].ranks[rank]
         pet_rank->unregister_event_by_ids(this);
-#ifndef PET_HOST_OWNS_PROGRESS
-    if (progress_owner) {
-        progress_owner->notify_before_destroy(this);
-        progress_owner = NULL;
-    }
-#endif
     while (!nested_events.empty()) { // nested records are owned by their container
         PET_Event *evt = nested_events.back();
         nested_events.pop_back();
@@ -291,24 +282,6 @@ PEAT_Clock PET_Event::move_nested_from(PET_Event *from, PEAT_Clock sub_t)
     return found ? sub_t : 0;
 }
 
-#ifndef PET_HOST_OWNS_PROGRESS
-PEAT_Clock PET_Event::foreign_progress_time(int which) const
-{
-    PEAT_Clock total = 0;
-    PEAT_Num size = nested_events.size();
-    for (PEAT_Num i = 0; i < size; i++) {
-        const PET_Event *child = nested_events[i];
-        if (child->is_foreign_progress()) {
-            const PEAT_Time &t = which == 0 ? child->o_time : (which == 1 ? child->t_time : child->e_time);
-            total += t.func.duration(); // whole record incl. whatever it nests
-        } else {
-            total += child->foreign_progress_time(which);
-        }
-    }
-    return total;
-}
-#endif
-
 PEAT_Num PET_Event::nested_count_total() const
 {
     PEAT_Num size = nested_events.size();
@@ -344,10 +317,8 @@ PEAT_Bool PET_Event::split_from_records()
     parts_measured = get_event_type() != PET_EVENT_TYPE_COMPLETION; // a completion polls before its first record
     // TODO get better approxiamtion
     event_parts.meat = nested_events[size - 1]->e_time.func.out - nested_events[0]->e_time.func.in;
-#ifdef PET_SPLIT_OWN_PARTS
     if (get_event_type() == PET_EVENT_TYPE_COMPLETION)
         split_by_polls();
-#endif
     measure_cpu_parts();
     if (!parts_measured && split_by_profile())
         parts_from_profile = true;
@@ -736,12 +707,10 @@ PEAT_Bool PET_Event::initiate()
     if (is_initiated || is_estimated()) {
         return true;
     }
-#ifdef PET_QUEUE_HANDLING
     if (func_id == MPIC_IRECV_ID)
         get_rank()->schedule_transfers[{get_comm(), get_recv_tag()}]++;
     if (func_id == MPIC_ISEND_ID && static_cast<PET_ToR_Event *>(this)->request != 0) // one without a request is over at once
         get_rank()->schedule_transfers[{get_comm(), get_send_tag()}]++;
-#endif
     // place func start into estmation queue
     submit(e_time.mpi.in, EET_FUNC_START, this, this, NULL);
     is_initiated = true;
@@ -767,10 +736,8 @@ PEAT_Bool PET_Event::estimate(Estimation_Event *event)
         } else if (!get_core()->no_estimation()) {
             split_event();
             concatenate_event();
-#ifdef PET_QUEUE_HANDLING
             if (global_func_id.check_property(func_id, PEAT_PROP_CLASS_PROBE)) // a loop of MPI_Iprobe drives the progress as well
                 release_held_arrivals(__max__(e_time.mpi.in + event_parts.prolog, event->start));
-#endif
         }
         if (has_nested()) {
             initiate_nested(); // the records run one after another, see handle_nested_completed(); FUNC_END follows the last
@@ -1047,9 +1014,11 @@ void PET_Event::post_read_event()
     }
 }
 
+/* Takes the tracer's time out of this call and its nested records: what the stamps show and the cost of a record that they miss
+   (get_record_cost()): the inner one from both ends of the window of the call, the outer one from the code after a nested record, at most
+   what is there */
 PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead, const PET_Event *parent)
 {
-#ifdef PET_RECORD_COST
     // a record without a prolog and an epilog has the times of somebody else (a GPU activity) or no length
     if (e_time.mpi.in > e_time.func.in || e_time.func.out > e_time.mpi.out) {
         PEAT_Clock inner = 0, outer = 0;
@@ -1072,7 +1041,6 @@ PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead, const
             }
         }
     }
-#endif
     PEAT_Clock prolog = e_time.mpi.in - e_time.func.in, epilog = e_time.func.out - e_time.mpi.out;
     e_time.mpi.move(prolog);
     if (e_time.pe > 0)
@@ -1096,7 +1064,6 @@ PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead, const
         }
         ct_overhead += overhead;
         child->sub_t_t_t = get_core()->get_tractor_overhead(rank) + ct_overhead + prolog;
-#ifdef PET_RECORD_COST
         // the unstamped cost of the record, in the code up to the next record (not moved by the prolog yet) or to the end of
         // the call (not shortened by the overhead of the record yet)
         const PEAT_Clock code_after = (i + 1 < size ? nested_events[i + 1]->e_time.func.in - prolog : e_time.mpi.out - overhead) - child->e_time.func.out;
@@ -1108,7 +1075,6 @@ PEAT_Clock PET_Event::remove_tractor_overhead(PEAT_Clock *prolog_overhead, const
         }
         ct_overhead += unstamped;
         overhead += unstamped;
-#endif
         e_time.mpi.adjust(overhead);
         e_time.func.adjust(overhead);
         if (e_time.pe > 0)
@@ -1192,13 +1158,9 @@ PEAT_Bool PET_Event::split_event()
     if (duration_from_records() && has_nested())
         return split_from_records();
     get_core()->build_transport_events_list(this);
-#ifdef PET_SPLIT_OWN_PARTS
     const PEAT_Bool nested_transport = drop_transport_of_nested();
     get_bounds();
     fit_bounds_to_nested(nested_transport);
-#else
-    get_bounds();
-#endif
     if (e_time.pe.in > 0) {
         if (e_time.pe.in < e_time.mpi.in) {
             pet_throw_error(pet_core, this, NULL, peat_format("PE Time (in) is outside function time bounds. ({})\n", e_time.mpi.out - e_time.pe.out).c_str());
@@ -1220,9 +1182,7 @@ PEAT_Bool PET_Event::split_event()
         case PET_Part_Receiver_PROLOG:
             event_parts.prolog = e_time.mpi.duration();
             event_parts.meat = event_parts.epilog = 0;
-#ifdef PET_SPLIT_OWN_PARTS
             nested_in_prolog = __min__(nested_time(e_time.mpi.out), event_parts.prolog);
-#endif
             break;
         case PET_Part_Receiver_MEAT:
             event_parts.meat = e_time.mpi.duration();
@@ -1231,9 +1191,7 @@ PEAT_Bool PET_Event::split_event()
         case PET_Part_Receiver_EPILOG:
             event_parts.epilog = e_time.mpi.duration();
             event_parts.meat = event_parts.prolog = 0;
-#ifdef PET_SPLIT_OWN_PARTS
             nested_in_epilog = __min__(nested_time(e_time.mpi.out), event_parts.epilog);
-#endif
             break;
         default:
             pet_throw_error(get_core(), this, NULL, "Wrong Receiver Part.\n");
@@ -1375,7 +1333,6 @@ PET_Event *PET_Event::get_prev_child_event()
     return kids.at(int_event_index);
 }
 
-#ifdef PET_QUEUE_HANDLING
 PEAT_Bool PET_Event::polls() const
 {
     if (get_core()->get_pe_type() > 0) // every call does
@@ -1422,13 +1379,10 @@ void PET_Event::release_held_arrivals(PEAT_Clock clk)
             evt->handle_arrived(clk);
     }
 }
-#endif
 PEAT_Num PET_Event::handle_progress_messages(PEAT_Clock clk, PEAT_Bool just_check)
 {
-#ifdef PET_QUEUE_HANDLING
     if (!get_rank()->held_arrivals.empty() && polls() && (rank_polls() || get_thread()->event_being_estimated == this))
         release_held_arrivals(clk);
-#endif
     Estimation_Event *evt;
     PEAT_Num num_event_submitted = 0;
     PEAT_Bool can_handle_progress = !(driver_event ? driver_event->is_estimated() : is_estimated());

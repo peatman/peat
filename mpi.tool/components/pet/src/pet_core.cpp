@@ -398,7 +398,6 @@ PEAT_Bool PET_Core::process_events()
             trace_line_TRC.clear();
 #pragma omp for schedule(dynamic)
             for (std::vector<PET_Node>::iterator node_it = nodes.begin(); node_it != nodes.end(); ++node_it) {
-                PEAT_Clock clk;
                 for (std::map<PEAT_Rank, PET_Rank>::iterator rank_it = node_it->ranks.begin(); rank_it != node_it->ranks.end(); ++rank_it) {
                     for (std::vector<PET_Thread *>::iterator thread_it = rank_it->second.threads.begin(); thread_it != rank_it->second.threads.end(); ++thread_it) {
 #ifdef PEAT_OMP
@@ -469,7 +468,6 @@ PEAT_Bool PET_Core::process_events()
                                     break;
                                 }
                             }
-                            clk = listed->e_time.func.in;
                             evt = listed;
                             if (evt->is_written)
                                 continue;
@@ -513,7 +511,6 @@ PEAT_Bool PET_Core::process_events()
                                         read_event = get_event(r, trace_line_MPI, trace_line_TRC);
                                         // assert(event);
                                         if (read_event == NULL) {
-#ifdef PET_OMPT_NEST_IN_SYNC_REGION
                                             // the end of the trace has closed the sync_region this event held open
                                             if (r == evt->rank && evt->get_event_type() == PET_EVENT_TYPE_OMPT && evt->bind()) {
 #ifdef PEAT_OMP
@@ -521,7 +518,6 @@ PEAT_Bool PET_Core::process_events()
 #endif
                                                 goto handle_again;
                                             }
-#endif
                                             if (remove_orphans(r)) {
                                                 if (r == rank_it->first) {
 #ifdef PEAT_OMP
@@ -654,7 +650,6 @@ PEAT_Bool PET_Core::process_events()
             TE_Event *te_evt;
             re_fill_queue = false;
             if (min_event) {
-                Estimation_Event *min_event_save = min_event;
                 do {
                     te_evt = update_te_timelines(min_event->start);
                     if (te_evt) {
@@ -917,7 +912,6 @@ void PET_Core::dump_stall_state(FILE *fp)
 void PET_Core::estimate()
 {
     const PEAT_UID total_event_num = user_region_file->get_num_events(globals.my_ranks);
-    long long last_tsc = 0;
     int cur_percent = 1;
     // sort();
     // timeline.clear();
@@ -1111,46 +1105,28 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
             //		stat.add_ts_fs_event_stat(Event_Set_Stat::tst_post, event);
         }
 
-#ifdef PET_HOST_OWNS_PROGRESS
-        const PEAT_Clock foreign_orig = 0, foreign_trc = 0, foreign_post = 0;
-#else
-        // time this call spent progressing other (nonblocking) collectives is not its own: subtract it here, credit the owners below
-        PEAT_Clock foreign_orig = event->foreign_progress_time(0), foreign_trc = event->foreign_progress_time(1), foreign_post = event->foreign_progress_time(2);
-#endif
         stat.add_mpi_event_stat(Event_Set_Stat::tst_orig, event->rank, event->func_id, event->thread_id,
                                 event->o_time.func.in,
                                 event->o_time.func.out,
-                                event->o_time.func.duration() - foreign_orig,
+                                event->o_time.func.duration(),
                                 event->o_event_parts.prolog + event->o_event_parts.epilog +
                                     event->o_time.mpi.in - event->o_time.func.in + event->o_time.func.out - event->o_time.mpi.out);
         stat.add_mpi_event_stat(Event_Set_Stat::tst_trc, event->rank, event->func_id, event->thread_id,
                                 event->t_time.func.in,
                                 event->t_time.func.out,
-                                event->t_time.func.duration() - foreign_trc,
+                                event->t_time.func.duration(),
                                 event->o_event_parts.prolog + event->o_event_parts.epilog);
         if (!no_estimation()) {
             stat.add_mpi_event_stat(Event_Set_Stat::tst_post, event->rank, event->func_id, event->thread_id,
                                     event->e_time.func.in,
                                     event->e_time.func.out,
-                                    event->e_time.func.duration() - foreign_post,
+                                    event->e_time.func.duration(),
                                     event->event_parts.prolog + event->event_parts.epilog);
         }
         if (event->get_first_child_event() != event) {
             for (PET_Event *evt = event->get_first_child_event(); evt != event; evt = event->get_next_child_event()) {
-                PEAT_MPI_Func_ID stat_parent_func = event->parent_func_id;
                 // a nested record of the trace, or a part pet split the compound call into (no container): one level down
                 const PEAT_Num stat_level = __max__(evt->nesting_level(), (PEAT_Num)1);
-#ifndef PET_HOST_OWNS_PROGRESS
-                if (evt->is_foreign_progress()) { // owned by another collective: its statistics go there
-                    stat_parent_func = evt->progress_owner->func_id;
-                    if (evt->container_event == NULL || !evt->container_event->is_foreign_progress()) { // count a foreign subtree once
-                        stat.add_progress_stat(Event_Set_Stat::tst_orig, evt->rank, stat_parent_func, evt->o_time.func.duration());
-                        stat.add_progress_stat(Event_Set_Stat::tst_trc, evt->rank, stat_parent_func, evt->t_time.func.duration());
-                        if (!no_estimation())
-                            stat.add_progress_stat(Event_Set_Stat::tst_post, evt->rank, stat_parent_func, evt->e_time.func.duration());
-                    }
-                }
-#endif
                 if (evt->check_real_tx()) {
                     stat.add_mpi_length_stat(Event_Set_Stat::tst_orig, evt->rank, evt->func_id, evt->get_real_tx_bytes(), evt->o_event_parts.meat);
                     stat.add_mpi_length_stat(Event_Set_Stat::tst_trc, evt->rank, evt->func_id, evt->get_real_tx_bytes(), evt->o_event_parts.meat);
@@ -1166,14 +1142,14 @@ PEAT_Bool PET_Core::write_event_and_update_stat(PET_Event *event)
                         is_not_verified = evt_x->guess_blocking();
                     }
                 }
-                stat.add_event_stat(Event_Set_Stat::tst_orig, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
+                stat.add_event_stat(Event_Set_Stat::tst_orig, evt->get_msg_transport_id(), evt->rank, evt->func_id, event->parent_func_id, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                     evt->o_event_parts.prolog, evt->o_event_parts.meat, evt->get_centre_code(Event_Set_Stat::tst_orig), evt->o_event_parts.epilog,
                                     evt->o_event_parts.stat.wait, evt->o_event_parts.stat.overlap, is_rndv, is_not_verified);
-                stat.add_event_stat(Event_Set_Stat::tst_trc, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
+                stat.add_event_stat(Event_Set_Stat::tst_trc, evt->get_msg_transport_id(), evt->rank, evt->func_id, event->parent_func_id, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                     evt->o_event_parts.prolog, evt->o_event_parts.meat, evt->get_centre_code(Event_Set_Stat::tst_trc), evt->o_event_parts.epilog,
                                     evt->o_event_parts.stat.wait, evt->o_event_parts.stat.overlap, is_rndv, is_not_verified);
                 if (!no_estimation()) {
-                    stat.add_event_stat(Event_Set_Stat::tst_post, evt->get_msg_transport_id(), evt->rank, evt->func_id, stat_parent_func, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
+                    stat.add_event_stat(Event_Set_Stat::tst_post, evt->get_msg_transport_id(), evt->rank, evt->func_id, event->parent_func_id, stat_level, evt->stat_counts_volume(), evt->get_ranks_num(), evt->get_real_tx_bytes(), evt->get_real_rx_bytes(),
                                         evt->event_parts.prolog, evt->event_parts.stat.transport, evt->get_centre_code(Event_Set_Stat::tst_post), evt->event_parts.epilog,
                                         evt->event_parts.stat.wait, evt->event_parts.stat.overlap, is_rndv, is_not_verified);
                 }
@@ -1425,20 +1401,16 @@ void PET_Core::write_event_profile(const std::string &name, const Event_Set_Stat
     if (!profile_file.is_file_good(0)) {
         pet_throw_error(NULL, NULL, NULL, peat_format("Can't open file (to write) {}\n", name).c_str());
     }
-    PEAT_Clock all_ranks_mpi_len = 0, all_ranks_user_len = 0;
     PEAT_Clock max_ranks_mpi_len = 0, max_ranks_user_len = 0;
     const std::map<PEAT_Rank, Stat> &stat_local = stat.get_stat(type);
     for (std::map<PEAT_Rank, Stat>::const_iterator stat_it = stat_local.begin(); stat_it != stat_local.end(); ++stat_it) {
         const Stat &st = stat_it->second;
         PEAT_Clock cur_ranks_mpi_len = st.transport_len + st.cpu_len, cur_ranks_user_len = st.covered_UR_length + st.uncovered_UR_length;
-        all_ranks_mpi_len += cur_ranks_mpi_len;
-        all_ranks_user_len += cur_ranks_user_len;
         if (max_ranks_mpi_len + max_ranks_user_len < cur_ranks_mpi_len + cur_ranks_user_len) {
             max_ranks_mpi_len = cur_ranks_mpi_len;
             max_ranks_user_len = cur_ranks_user_len;
         }
     }
-    const PEAT_Clock all_ranks_app_len = __max__(all_ranks_mpi_len + all_ranks_user_len, 1);
     const PEAT_Clock max_ranks_app_len = __max__(max_ranks_mpi_len + max_ranks_user_len, 1);
     const int name_len = 30;
     const int len = 16;
@@ -1619,7 +1591,7 @@ void PET_Core::write_trace_info(const std::string &name)
 PEAT_Ratio PET_Core::analyze(const std::string &output_file)
 {
     assert(0 == globals.comm_rank);
-    PEAT_Ratio original = print_report(Event_Set_Stat::tst_orig);
+    print_report(Event_Set_Stat::tst_orig);
     PEAT_Ratio tractor = print_report(Event_Set_Stat::tst_trc);
     PEAT_Ratio estimated;
     if (!no_estimation()) {

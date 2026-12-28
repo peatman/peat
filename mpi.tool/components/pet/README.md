@@ -70,7 +70,7 @@ Options list:
   twice faster on huge pages: make a second profile with PET_TUNE_PAGES=huge for programs whose data are there (large malloc'ed arrays, as a rule).
   The bandwidth and the CPU time of a send come from a line through the shortest times of all its eager sizes (20 at least; with fewer
   the size with the best bandwidth stands for all, a rendezvous one less the two latencies its send waits). The CPU time of a rendezvous send is taken from that line too, the rest of its
-  time is the transfer, less the two latencies the model adds itself (off: PET_FIT_EAGER_SENDS in src/pet_defines.h).
+  time is the transfer, less the two latencies the model adds itself.
   Delays are CPU work and are written in clocks of the CPU, with its frequency in the freq field of lines 80 and 81; the bandwidth is in
   bytes per ns and the latency in ns. The tables in the remarks are in ticks of the timer.
   The eager threshold is the size where the shortest time of MPI_Send jumps by more than the latency; --eager-thresholds overrides it.
@@ -94,7 +94,7 @@ Options list:
   those that a blocking collective sends and receives with nonblocking calls inside (MPIC_Isend, MPIC_Irecv, MPIC_Waitall); for its
   blocking calls the handling is in the trace already. When a message ends a nonblocking collective inside another call, the next one
   handled in that call, its own one included, costs this time once more: MPICH leaves such a pass of its progress engine early. A
-  call that sends handles the messages of others after its own send (off: PET_QUEUE_HANDLING in src/pet_defines.h).
+  call that sends handles the messages of others after its own send.
   On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty (pet tells it)
 --no-pe-split= (-p) [prolog,meat,epilog] the part that gets the whole time of a call without transport-API records
   (default epilog: CPU time; meat: transfer time)

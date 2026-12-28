@@ -350,9 +350,6 @@ class PET_Core
     {
         return get_pet_rank(rank)->find_event_by_pers_request(request);
     };
-#ifndef PET_HOST_OWNS_PROGRESS
-    void attribute_progress_records(PET_Event *host); // hand records issued for another nonblocking collective to it
-#endif
     PEAT_Bool is_rank_read(PEAT_Rank rank)
     {
         PEAT_Bool &flag = ranks_read.at(rank);

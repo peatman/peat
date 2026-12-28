@@ -69,12 +69,10 @@ PEAT_Bool PET_ToR_Event::is_answered(PET_DIRECTION direction) const
    answers with its next call that polls */
 void PET_ToR_Event::answer_arrived(PEAT_Clock clk)
 {
-#ifdef PET_QUEUE_HANDLING
     if (!rank_in_call()) {
         get_rank()->held_arrivals.push_back(this);
         return;
     }
-#endif
     submit(clk, EET_ACK, this, this, NULL);
 }
 PEAT_Bool PET_ToR_Event::is_smp(PET_DIRECTION direction) const
@@ -220,7 +218,6 @@ PEAT_Bool PET_ToR_Event::place_rts(PEAT_Clock clk_start)
     }
     return false;
 }
-#ifdef PET_QUEUE_HANDLING
 /* Does the handling of this message take time of its own: that of the blocking calls inside a blocking collective is in the trace already,
    between the nested records. MPIC_Isend and MPIC_Irecv are waited for by MPIC_Waitall, and the profile of a wait has no message in it */
 PEAT_Bool PET_ToR_Event::costs_handling() const
@@ -232,7 +229,8 @@ PEAT_Bool PET_ToR_Event::costs_handling() const
             return false;
     return true;
 }
-/* What the processor of this rank spends on an arrived message besides the copy of a rendezvous one: the epilog of MPI_Recv */
+/* What the processor of this rank spends on an arrived message besides the copy of a rendezvous one: the epilog of MPI_Recv
+   in the function split profile, nothing without it */
 PEAT_Clock PET_ToR_Event::handling_cost(PET_Transports t, PEAT_Message_Size bytes) const
 {
     PET_Time_Parts parts;
@@ -261,7 +259,7 @@ PEAT_Clock PET_ToR_Event::get_pass_before_end() const
     const PEAT_Clock gap = t_time.func.out - nested_events.back()->t_time.func.out - event_parts.epilog;
     return __max__(__min__(handling_cost(rx_message.tr_env.t_id, get_rx_bytes()), gap), (PEAT_Clock)0);
 }
-/* The turn of an arrived short message on the processor of this rank (see PET_QUEUE_HANDLING), clk: not before. The message counts as
+/* The turn of an arrived short message on the processor of this rank (PET_Rank::copy_free), clk: not before. The message counts as
    received when its turn comes: the time to handle the last one is in the epilog of the waiting call */
 void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
 {
@@ -274,7 +272,6 @@ void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
     rx_message.finish = __max__(__max__(copy_free, clk), rx_message.finish);
     copy_free = rx_message.finish + handling_cost(t, get_rx_bytes());
 }
-#endif
 PEAT_Clock PET_ToR_Event::copy_time(const TE_Event &message)
 {
     return (PEAT_Clock)(message.size / message.tr_env.general_bw);
@@ -310,16 +307,12 @@ PEAT_Bool PET_ToR_Event::place_cts(PEAT_Clock clk_start)
             message.owner = this;
             const PEAT_MPI_Func_ID send_func_id = translate_func_id(p_rts.tr_env.func_id);
             get_core()->assign_transport(message, send_func_id, send_func_id);
-#ifdef PET_QUEUE_HANDLING
             // the latency of the RTS has its handling by an idle processor in it, a busy one gets to it only now
             if (costs_handling())
                 clk_start = __max__(clk_start, get_rank()->copy_free + handling_cost(cts_evt.tr_env.t_id, PET_CONTROL_SIZE));
-#endif
             clk_start = queue_copy(clk_start, message);
-#ifdef PET_QUEUE_HANDLING
             if (costs_handling())
                 get_rank()->copy_free += cts_evt.tr_env.get_cpu_times(); // the sender is told that the copy is over
-#endif
             cts_evt.tr_env.general_lat = 1; // nothing is asked for: the receiver copies as soon as it knows of the message (a tick: an event can't be due at once on another node)
         }
         cts_evt.start = clk_start + cts_evt.tr_env.pre_delay;
@@ -585,15 +578,12 @@ PEAT_Bool PET_ToR_Event::estimate_nonblocked()
             /* if (f_in > 0 && f_in < m_in) {
                 event_parts.stat.wait = m_in - f_in;
             } */
-            if (is_blocking) {
+            if (is_blocking) { // otherwise the NIC protocol assumes no waiting (delayed send)
                 PEAT_Clock sub_t = f_out - m_out;
                 sub_t = clamp_sub_t_to_nested(sub_t, f_out);
                 if (sub_t > event_parts.meat)
                     sub_t = event_parts.meat;
                 event_parts.adjust(0, sub_t, 0);
-            } else {
-                // NIC protocol assumes no waiting (delayed send)
-                //  sub_t_ae = 0; // all events here are CPU based event_parts.meat;
             }
             fit_meat_to_nested();
             concatenate_event();
@@ -996,10 +986,8 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Estimation not started.\n");
         }
         set_estimated();
-#ifdef PET_QUEUE_HANDLING
         if (get_pass_before_end() > 0) // the pass is in this call
             get_rank()->schedule_over_in = PEAT_INVALID_INDEX;
-#endif
         if (!is_persistent_init())
             put_transport_event_stat();
         if (container_event && is_non_block()) { // issued by the progress inside of another call: the processor does not copy meanwhile
@@ -1073,13 +1061,11 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         if (is_persistent_init()) {
             pet_throw_error(pet_core, this, event, "Persistent requests inits handled other way.\n");
         }
-#ifdef PET_QUEUE_HANDLING
         if (((driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_START) || (is_non_block() && costs_handling())) &&
             get_core()->copied_by(p_rts.tr_env.t_id) == PET_COPIED_BY_RECEIVER && !rank_in_call()) {
             get_rank()->held_arrivals.push_back(this); // the call that polls sends this event again
             break;
         }
-#endif
         {
             PEAT_Clock start = event->start;
 #if 0
@@ -1319,7 +1305,6 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
         if (te_event->last_part && is_rdv(PET_DIRECTION_TX) && get_core()->copied_by(te_event->tr_env.t_id) == PET_COPIED_BY_RECEIVER) {
             tx_message.finish += rts.tr_env.general_lat; // the receiver has copied the data, the sender has yet to hear of it
             tx_message.ideal_finish += rts.tr_env.general_lat; // on a free channel too: no overlap
-#ifdef PET_QUEUE_HANDLING
             PEAT_Clock &copy_free = get_rank()->copy_free;
             if (copy_free > tx_message.finish && costs_handling()) { // a busy processor gets to the news only when its turn comes
                 const PEAT_Clock delay = copy_free + handling_cost(te_event->tr_env.t_id, PET_CONTROL_SIZE) - tx_message.finish;
@@ -1327,7 +1312,6 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
                 tx_message.ideal_finish += delay;
                 copy_free = tx_message.finish;
             }
-#endif
         }
         submit(te_event->last_part ? tx_message.finish : te_event->finish, EET_NOTIFY, this, this, te_event);
         if (pe_type == 2) {
@@ -1343,7 +1327,6 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
         if (!te_event->last_part) // the receive is complete with the last part of a partitioned send
             break;
         rx_message = *te_event;
-#ifdef PET_QUEUE_HANDLING
         if (driver_event ? driver_event->get_event_type() == PET_EVENT_TYPE_COMPLETION && driver_event->is_running() : estimation_started && !is_non_block())
             handle_arrived(0);
         else if (!is_handled && !is_rdv(PET_DIRECTION_RX) && (container_event || pe_type == 1) && costs_handling()) { // a nonblocking or persistent collective; any message if every call handles them
@@ -1352,7 +1335,6 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
             else
                 get_rank()->held_arrivals.push_back(this);
         }
-#endif
         get_core()->repeat_last_ee_entry(this);
         if (estimation_started) {
             submit(rx_message.finish + te_event->tr_env.post_delay, EET_MSG_RECV, this, this, &rx_message); // with the delay of handle_arrived()
@@ -1455,10 +1437,8 @@ PET_ToR_Event::~PET_ToR_Event()
         starter_event->notify_before_destroy(this);
     for (size_t i = 0; i < waiting_probes.size(); i++)
         waiting_probes[i]->recv_destroyed();
-#ifdef PET_QUEUE_HANDLING
     if (get_rank()) // the record of a persistent init has none
         std::erase(get_rank()->held_arrivals, this);
-#endif
 }
 
 void PET_Probe_Event::detach()

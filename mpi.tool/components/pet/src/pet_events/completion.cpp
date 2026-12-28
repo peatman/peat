@@ -348,7 +348,6 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
     if (override_children()) {
         PEAT_Clock max_finish = 0;
         PEAT_Clock min_start = LLONG_MAX;
-#ifdef PET_QUEUE_HANDLING
         const PEAT_Clock first_poll = e_time.mpi.in + event_parts.prolog;
         const PEAT_Clock first_turn = get_core()->get_pe_type() != 2 ? first_poll : 0; // else the progress did not wait for this call
         find_started([first_turn](PET_Event *evt) { // the short messages that have come before this call
@@ -357,7 +356,6 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             return false;
         });
         release_held_arrivals(__max__(first_poll, event_start));
-#endif
         PET_Event *unfinished = find_started([&min_start, &max_finish](PET_Event *evt) { // all requests' transfers through
             PEAT_Clock start = evt->get_transfer_start();
             PEAT_Clock finish = evt->get_transfer_finish();
@@ -424,10 +422,8 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             // event_parts.prolog = o_event_parts.prolog;
             requests_finish = max_finish;
             if (is_request_release() && container_event) {
-#ifdef PET_QUEUE_HANDLING
                 if (copy_from > 0)
                     max_finish = __max__(max_finish, copy_from + __min__(get_copy_before_message(static_cast<PET_ToR_Event *>(started.front().event)), copy_limit));
-#endif
                 max_finish += work_after_arrival;
             }
             if (is_request_release() && container_event && max_finish > e_time.mpi.in) {
@@ -732,7 +728,6 @@ PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, 
     }
     return 0;
 }
-#ifdef PET_QUEUE_HANDLING
 /* The progress engine does one thing after another. What it does between the record before this release and the handling of its message,
    no more than the trace has there (gap, without the handling itself):
    - one more pass if the message before it has ended a nonblocking collective: MPICH leaves that pass without a look at the queue of
@@ -771,7 +766,6 @@ PEAT_Bool PET_Completion_Event::ends_schedule(PET_ToR_Event *request) const
     }
     return true;
 }
-#endif
 PEAT_Bool PET_Completion_Event::initiate()
 {
     if (is_initiated || is_estimated()) {
@@ -802,23 +796,19 @@ PEAT_Bool PET_Completion_Event::initiate()
             }
             if (prev_sibling)
                 floor = __max__(floor, prev_sibling->e_time.func.out);
-#ifdef PET_QUEUE_HANDLING
             else if (get_core()->get_pe_type() == 0 &&
                      (container_event->get_event_type() == PET_EVENT_TYPE_TOR || container_event->get_event_type() == PET_EVENT_TYPE_TAR))
                 floor = __max__(floor, __min__(e_time.func.in, floor + static_cast<PET_ToR_Event *>(container_event)->send_cost())); // sends first, polls then
-#endif
             if (!started.empty()) {
                 PET_ToR_Event *request = static_cast<PET_ToR_Event *>(started.front().event);
                 const PEAT_Clock gap = e_time.func.in - floor;
                 work_after_arrival = get_work_after_arrival(request, gap);
-#ifdef PET_QUEUE_HANDLING
                 if (work_after_arrival > 0 && get_core()->get_pe_type() == 0) {
                     floor += get_pass_before_message(request, gap - work_after_arrival);
                     copy_from = floor;
                     copy_limit = __max__(e_time.func.in - work_after_arrival - floor, (PEAT_Clock)0);
                 }
                 get_rank()->schedule_over_in = ends_schedule(request) ? ids[0] : PEAT_INVALID_INDEX;
-#endif
             }
             // work_after_arrival is not here yet: estimate() adds it when the request is over
             PEAT_Clock sub_t = e_time.func.in - __max__(max_finish, floor);

@@ -202,12 +202,8 @@ PEAT_Bool PET_OMPT_Event::estimate(Estimation_Event *event)
         if (handle_nested_completed(event) && nested_all_estimated() && !finish_calculations) {
             PEAT_Clock finish = __max__(e_time.func.out, get_nested_finish());
             if (finish > e_time.func.out) {
-#ifdef PET_OMPT_NEST_IN_SYNC_REGION
                 // the region ends later than read: the later records of its thread were placed after the old end
                 grow_to(finish);
-#else
-                e_time.mpi.out = e_time.func.out = finish;
-#endif
             }
             finish_calculations = true;
             submit(e_time.func.out, EET_FUNC_END, this, this, NULL);
@@ -249,15 +245,6 @@ PEAT_Bool PET_OMPT_Event::can_be_destroyed()
         answer = pair->is_all_estimated;
     }
     return answer && PET_Event::can_be_destroyed();
-}
-
-PEAT_Bool PET_OMPT_Event::can_nest_wait(const PET_OMPT_Event *wait) const
-{
-    return func_id == OMPT_SYNC_REGION_ID && wait != NULL && wait->func_id == OMPT_SYNC_REGION_WAIT_ID && wait->thread_id == thread_id &&
-           wait->rank == rank && wait->kind == kind && nested_events.empty() && host_event == NULL &&
-           wait->e_time.func.in < e_time.func.out && wait->e_time.func.out > e_time.func.in; // overlaps the barrier. The wait begins after
-                                                                                              // the barrier begins, but the times of the records are
-                                                                                              // reconstructed from their differences and can be off by some clocks
 }
 
 PEAT_Bool PET_OMPT_Event::initiate()

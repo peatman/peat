@@ -19,9 +19,6 @@
 #ifndef __STAT_H__
 #define __STAT_H__
 
-// Clip a thread end that comes after later ends of its thread instead of asserting (late OpenMP worker implicit_task end).
-#define PET_STAT_CLIP_LATE_THREAD_END
-
 #include <climits>
 #include <cstring>
 #include <map>
@@ -115,15 +112,6 @@ struct Stat {
     PEAT_Clock get_min_msg_length() const;
     void add_mpi_msg_len_stat(const PEAT_MPI_Func_ID func_id, const PEAT_Message_Size msg_send_size, const PEAT_Clock msg_length);
     void add_mpi_stat(const PEAT_MPI_Func_ID func, const PEAT_Thread thread, const PEAT_Clock in, const PEAT_Clock out, const PEAT_Clock len_in, const PEAT_Clock cpu_len_in);
-#ifndef PET_HOST_OWNS_PROGRESS
-    std::map<PEAT_MPI_Func_ID, PEAT_Clock> progress_len; // time spent inside other calls progressing this (nonblocking) function
-    PEAT_Clock progress_len_total = 0;
-    void add_progress_stat(const PEAT_MPI_Func_ID owner_func, const PEAT_Clock len)
-    {
-        progress_len[owner_func] += len;
-        progress_len_total += len;
-    }
-#endif
     void add_uc_stat(const PEAT_Clock len_in, PEAT_Bool changed);
 
     // MPI_Pcontrol mode start
@@ -529,12 +517,6 @@ struct Event_Set_Stat {
     void add_mpi_event_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_Thread thread, const PEAT_Clock in, const PEAT_Clock out, const PEAT_Clock len_in, const PEAT_Clock cpu_len_in);
     void add_uc_event_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_Clock len_in, const PEAT_Bool changed);
     void add_mpi_length_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID func, const PEAT_Message_Size msg_size, const PEAT_Clock msg_len);
-#ifndef PET_HOST_OWNS_PROGRESS
-    void add_progress_stat(const t_stat_type t, const PEAT_Rank rank, const PEAT_MPI_Func_ID owner_func, const PEAT_Clock len)
-    {
-        stat[t][rank].add_progress_stat(owner_func, len);
-    }
-#endif
 
   private:
     std::map<PEAT_Rank, Stat> stat[tst_size];
