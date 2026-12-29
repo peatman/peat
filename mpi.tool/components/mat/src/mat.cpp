@@ -866,6 +866,7 @@ void Mat::write_trace_info(const std::string &name)
                              globals.mpi_files.c_str(), globals.bind_files.c_str(), globals.transport_files.c_str(), globals.com_ext.c_str(), globals.app_ext.c_str());
         traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_CPU_Freq, ptp->get_trace_freq(0));
         traceinfo_file.printf(0, "%d|%zu|%zu|%zu\n", PEAT_RT_Var_Block_Info, model_id.num_tscs, model_id.num_hwcs, model_id.num_addrs);
+        traceinfo_file.printf(0, "%d|%d|%d\n", PEAT_RT_Mat_Ranks, (int)globals.comm_size, globals.print_location ? 1 : 0); // pet: whose bind file has a line
         if (coll_func_store->collectives_bound > 0)
             traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_Bind_Collective, coll_func_store->collectives_bound);
         if (!p2p_func_store->messages_bound.empty()) {

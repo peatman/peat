@@ -46,6 +46,7 @@ PEAT_Bool PET_Collective_Event::read_event(PEAT_Rank r_rank, const String_Split 
     extract(srb[1], mpi_string.at(hdr.payload + 5));
 
     ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm, rank);
+    bind_file_rank = get_core()->get_bind_store().collective_file_rank(rank, comm, func_id, ranks.begin()->first);
     PEAT_Message_Size size_msg_collective = PEAT_INVALID_SIZE;
     if (srb[0] > 0) {
         if (srb[0] == 1) {
@@ -281,6 +282,8 @@ PEAT_Bool PET_Collective_Event::can_be_destroyed()
 }
 PET_Collective_Event::~PET_Collective_Event()
 {
+    if (!is_persistent_init()) // its end is looked up by the MPI_Request_free (PET_Core::remove_persistent_request)
+        get_core()->get_bind_store().drop_operation(bind_key());
     if (driver_event)
         driver_event->notify_before_destroy(this);
     if (starter_event && starter_event != driver_event) // its completion destroys it first

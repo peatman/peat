@@ -19,6 +19,7 @@
 #ifndef __PET_RANK_H__
 #define __PET_RANK_H__
 
+#include <algorithm>
 #include <deque>
 #include <mutex>
 #include <shared_mutex>
@@ -54,6 +55,26 @@ struct Completion_Chain {
                 return false;
         }
         return true;
+    }
+    PEAT_Bool is_in_other_slot(PET_Completion_Event *event, PEAT_Num index) const
+    {
+        for (PEAT_Num i = 0; i < entry.size(); i++) {
+            if (i != index && std::find(entry[i].events.begin(), entry[i].events.end(), event) != entry[i].events.end())
+                return true;
+        }
+        return false;
+    }
+    /* the discarded calls of the chain: they are in no list of events */
+    std::set<PET_Completion_Event *> get_discarded() const
+    {
+        std::set<PET_Completion_Event *> calls;
+        for (const Extended_Request &slot : entry) {
+            for (PET_Completion_Event *call : slot.events) {
+                if (call->discarded)
+                    calls.insert(call);
+            }
+        }
+        return calls;
     }
     PEAT_Bool is_locked()
     {
@@ -176,6 +197,10 @@ class PET_Rank
         }
         for (std::map<PEAT_MPI_Request, PET_Event *>::iterator it = pers_store.begin(); it != pers_store.end(); ++it)
             delete it->second;
+        for (std::map<Completion_Entry, Completion_Chain>::iterator it = completion_chains.begin(); it != completion_chains.end(); ++it) { // completed by no call of theirs
+            for (PET_Completion_Event *call : it->second.get_discarded())
+                delete call;
+        }
     }
     void init_threads(PEAT_Thread max_thread_id)
     {
@@ -263,7 +288,8 @@ class PET_Rank
             if (e_req.request != req) { // handle zombie request (buffer address has been changed unexpectively)
                 for (std::list<PET_Completion_Event *>::iterator evt_it = e_req.events.begin(); evt_it != e_req.events.end(); ++evt_it) {
                     if ((*evt_it)->can_be_destroyed()) {
-                        delete *evt_it;
+                        if ((*evt_it)->discarded && !chain.is_in_other_slot(*evt_it, index))
+                            delete *evt_it;
                     } else {
                         pet_throw_error(event->get_core(), event, NULL, peat_format("Rank {}, record {}: the array of requests has changed while earlier calls with it are not estimated.\n", event->rank, event->ids_str()).c_str());
                     }

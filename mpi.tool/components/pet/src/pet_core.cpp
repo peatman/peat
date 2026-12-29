@@ -85,14 +85,12 @@ PET_Core::PET_Core(const PET_Parameters &glob, const Model_ID &model_id_storage)
 
     user_region_file = new Address_File_Storage(globals, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, &model_id_storage);
     {
-        // mat's peer/completion/collective bindings, computed once offline over the whole trace (see PET_Bind_Store);
+        // mat's peer/completion/collective bindings, computed once offline over the whole trace and read on demand (see PET_Bind_Store);
         // mat writes them next to the raw trace by default when run with -m/--matching-only.
         std::vector<PEAT_Rank> all_ranks;
         for (PEAT_Rank r = 0; r < ptp->get_rank_num(); r++)
             all_ranks.push_back(r);
         bind_store.load(globals, *user_region_file, all_ranks, globals.verbose);
-        if (globals.verbose)
-            bind_store.print_stats(stderr);
     }
     func_split = new PET_Function_Splitter(globals, get_trace_freq(), ptp->get_trace_cpu_freq(0), ptp->get_trace_info());
     transport = new PET_Transport(glob, get_trace_freq(), ptp->get_trace_cpu_freq(0), get_target_freq());
@@ -159,6 +157,8 @@ PET_Rank *PET_Core::find_pet_rank(PEAT_Node node, PEAT_Rank rank)
 PET_Core::~PET_Core()
 {
     pet_print_repeated_warnings();
+    if (globals.verbose)
+        bind_store.print_stats(stderr);
     delete ptp;         // ptp = 0;
     delete transport;   // prof_hw = 0;
     delete com_store;   // com_store = 0;
@@ -212,6 +212,7 @@ PEAT_Bool PET_Core::new_coll(PET_Collective_Event *event, const std::vector<PET_
         for (size_t i = 0; i < members->size(); i++)
             collective.expected_ranks[(*members)[i].rank] = (PEAT_Rank)i;
         collective.members = members;
+        collective.bind_file_rank = event->bind_file_rank;
     } else {
         collective.expected_ranks = com_store->get_ranks_map_from_comm(event->comm, event->rank);
     }
@@ -250,8 +251,8 @@ PEAT_Bool PET_Core::get_coll_const(const PET_Collective_Event *event, std::list<
 
 PEAT_Bool PET_Core::find_coll(PET_Collective_Event *event, std::list<Coll_Storage>::iterator &collective)
 {
-    // mat bound the members of the call (Bind_Collective): the storage of exactly them
-    const std::vector<PET_Bind_Key> *members = bind_store.find_collective(event->bind_key());
+    // mat bound the members of the call (Bind_Collective; of a persistent one - of its starts): the storage of exactly them
+    const std::vector<PET_Bind_Key> *members = event->is_persistent_init() ? NULL : bind_store.find_collective(event->bind_key(), event->bind_file_rank);
     if (members) {
         for (std::list<Coll_Storage>::iterator coll_it = coll_store[event->comm].begin(); coll_it != coll_store[event->comm].end(); ++coll_it) {
             if (coll_it->members == members) {
@@ -336,9 +337,11 @@ void PET_Core::process_exhaust_events()
     coll_store_emptied = false;
     for (std::vector<std::list<Coll_Storage>>::iterator com_it = coll_store.begin(); com_it != coll_store.end(); ++com_it) {
         for (std::list<Coll_Storage>::iterator coll_it = com_it->begin(); coll_it != com_it->end();) {
-            if (coll_it->assembled && coll_it->events.empty())
+            if (coll_it->assembled && coll_it->events.empty()) {
+                if (coll_it->members)
+                    bind_store.drop_collective(coll_it->members, coll_it->bind_file_rank);
                 coll_it = com_it->erase(coll_it);
-            else
+            } else
                 ++coll_it;
         }
     }

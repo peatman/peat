@@ -107,7 +107,7 @@ class PET_Core
 
     void register_parallel_region(PET_Event *event) { nodes.at(event->node).ranks.at(event->rank).register_parallel_region(event); }
     PEAT_Thread get_max_thread_id(const PEAT_Rank rank) const { return user_region_file->last_thread_idx.at(rank); }
-    const PET_Bind_Store &get_bind_store() const { return bind_store; }
+    PET_Bind_Store &get_bind_store() { return bind_store; }
     int get_id_columns(const PEAT_Rank rank) const { return user_region_file->get_id_columns(rank); }
     PEAT_Addr get_addr_by_id(const PEAT_Rank rank, const PEAT_UID addr) const { return user_region_file->get_addr_by_id(rank, addr)->addr; }
 
@@ -398,6 +398,9 @@ class PET_Core
     };
     PEAT_Bool remove_persistent_request(PEAT_Rank rank, PEAT_MPI_Request request)
     {
+        PET_Event *init = find_event_by_pers_request(rank, request);
+        if (init)
+            bind_store.drop_operation(init->bind_key()); // its end, looked up by the MPI_Request_free
         return get_pet_rank(rank)->remove_persistent_request(request);
     };
     PEAT_Bool assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id);
@@ -478,6 +481,7 @@ class PET_Core
     };
 
   protected:
+    PET_Bind_Store bind_store; // mat's precomputed peer/completion/collective bindings; before nodes: their events drop what they had in it
     std::vector<PET_Node> nodes; // events in ranks
     PET_Rank *find_pet_rank(PEAT_Node node, PEAT_Rank rank); // every rank is created in the constructor; an unknown one is fatal
 #ifdef PEAT_OMP
@@ -510,7 +514,6 @@ class PET_Core
     Address_File_Storage *user_region_file;
     PET_Function_Splitter *func_split;
     PET_Parameters globals;
-    PET_Bind_Store bind_store; // mat's precomputed peer/completion/collective bindings; see PET_Bind_Store
 
     std::map<PEAT_Rank, User_Region_Store> addr_idx;
     PEAT_FREQ freq;

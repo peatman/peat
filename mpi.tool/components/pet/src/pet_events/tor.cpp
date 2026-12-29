@@ -149,13 +149,14 @@ PEAT_Bool PET_ToR_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_st
     return true;
 }
 /* A nonblocking receive is traced with the size of its buffer, the real one is known when its wait or test is read. The protocol, the copy
-   and the handling of the message go by the size sent. It comes from mat's bind files: PET_Core loads them whole before any event is read,
-   so neither the record of the sender nor bind() is needed for it */
+   and the handling of the message go by the size sent. It comes from mat's bind files (the one of
+   this rank is read up to the line of the receive), so neither the record of the sender nor bind() is needed for it. mat names the
+   started operation, a line of a persistent init does not exist */
 void PET_ToR_Event::adjust_message_size()
 {
     PEAT_MPI_Func_ID send_func_id = TMPI_FUNC_ID_NONE;
     PEAT_LNum size = PEAT_INVALID_SIZE;
-    if (check_rx() && partitions <= 0 && get_core()->get_bind_store().find_send_info(bind_key(), send_func_id, size))
+    if (check_rx() && partitions <= 0 && !is_persistent_init() && get_core()->get_bind_store().find_send_info(bind_key(), send_func_id, size))
         set_t_bytes(size);
 }
 PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
@@ -417,8 +418,8 @@ PEAT_Bool PET_ToR_Event::bind_own()
     // from the bind files; none there means mat itself could not resolve it
     if (!ready_to_bind())
         return false;
-    const PET_Bind_Store &bind_store = get_core()->get_bind_store();
-    const PET_Bind_Key *peer_key = check_tx() ? bind_store.find_send_peer(bind_key()) : bind_store.find_recv_peer(bind_key());
+    PET_Bind_Store &bind_store = get_core()->get_bind_store();
+    const PET_Bind_Key *peer_key = check_tx() ? bind_store.find_send_peer(bind_key(), peer_rank) : bind_store.find_recv_peer(bind_key());
     if (!peer_key)
         return false;
     PET_Event *peer_event = get_core()->find_bound_event(*peer_key);
@@ -1416,6 +1417,8 @@ PEAT_Bool PET_ToR_Event::on_update(TE_Event *te_event)
 #endif
 PEAT_Bool PET_ToR_Event::check_completion()
 {
+    if (is_cancelled())
+        return true;
     if (check_real_tx()) {
         if (waits_for_receiver(PET_DIRECTION_TX) && get_up_status(PET_DIRECTION_TX)) {
             if (p_ack.finish < 0)
@@ -1450,6 +1453,33 @@ PET_ToR_Event::~PET_ToR_Event()
         waiting_probes[i]->recv_destroyed();
     if (get_rank()) // the record of a persistent init has none
         std::erase(get_rank()->held_arrivals, this);
+    if (!is_persistent_init()) { // its end is looked up by the MPI_Request_free (PET_Core::remove_persistent_request)
+        get_core()->get_bind_store().drop_operation(bind_key());
+        if (PET_Local_Event::check_tx()) // no check_tx(): the communicators may be gone at the end
+            get_core()->get_bind_store().drop_send(bind_key(), peer_rank);
+    }
+}
+
+/* What mat knows of the message is asked for now: the receive that got it follows the probe in the trace, its lines are
+   dropped with it. */
+PEAT_Bool PET_Probe_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
+{
+    PET_ToR_Event::read_event(r_rank, mpi_string, trace_string, host, hdr);
+    const PEAT_Bool found = request != 0 || (func_id != MPI_IPROBE_ID && func_id != MPI_IMPROBE_ID); // the flag: mat binds no probe that saw nothing
+    if (host != NULL || !found || moves_nothing())
+        return true; // inside a collective its container models it
+    PET_Bind_Store &bind_store = get_core()->get_bind_store();
+    const PET_Bind_Key *key = bind_store.find_probe_recv(bind_key(), &recv_func_id);
+    if (key == NULL)
+        return true; // never received
+    recv_ids = key->ids; // passed on to the output bind file whatever the model does with the probe
+    recv_init_ids = key->init_ids;
+    bind_store.drop_probe(bind_key());
+    const PET_Bind_Key recv_key(rank, recv_ids, recv_init_ids);
+    const PET_Bind_Key *send_key = bind_store.find_recv_peer(recv_key);
+    if (send_key && bind_store.find_send_info(recv_key, send_func_id, send_size))
+        send_rank = send_key->rank;
+    return true;
 }
 
 void PET_Probe_Event::detach()
@@ -1469,34 +1499,22 @@ PEAT_Bool PET_Probe_Event::bind_own()
 {
     if (is_bound())
         return true;
-    const PET_Bind_Store &bind_store = get_core()->get_bind_store();
-    PEAT_MPI_Func_ID bound_recv_func = TMPI_FUNC_ID_NONE;
-    const PET_Bind_Key *recv_key = host_event == NULL ? bind_store.find_probe_recv(bind_key(), &bound_recv_func) : NULL;
-    if (recv_key == NULL) { // no message found or never received, or a probe inside a collective (its container models it)
+    // no message found or never received, its sender is not known, or a probe inside a collective
+    if (host_event != NULL || recv_ids.empty() || send_func_id == TMPI_FUNC_ID_NONE) {
         set_treat_as_local();
         return true;
     }
-    recv_ids = recv_key->ids; // passed on to the output bind file whatever the model does with the probe
-    recv_init_ids = recv_key->init_ids;
-    recv_func_id = bound_recv_func;
     // eager or rendezvous, as the sender decides it (PET_ToR_Event::is_rdv(TX)) - from mat's binding of the receive: the
     // send itself may be estimated and gone by now
-    const PET_Bind_Key *send_key = bind_store.find_recv_peer(*recv_key);
-    PEAT_MPI_Func_ID send_func_id = TMPI_FUNC_ID_NONE;
-    PEAT_LNum size = PEAT_INVALID_SIZE;
-    if (send_key == NULL || !bind_store.find_send_info(*recv_key, send_func_id, size) || send_func_id == TMPI_FUNC_ID_NONE) {
-        set_treat_as_local();
-        return true;
-    }
-    const PEAT_Bool smp = get_core()->get_ptp()->is_SMP_tgt(send_key->rank, rank);
-    const PEAT_Bool rdv = (size >= get_core()->get_eager_threshold(smp, global_func_id.check_property(send_func_id, PEAT_PROP_NON_BLOCK)) ||
+    const PEAT_Bool smp = get_core()->get_ptp()->is_SMP_tgt(send_rank, rank);
+    const PEAT_Bool rdv = (send_size >= get_core()->get_eager_threshold(smp, global_func_id.check_property(send_func_id, PEAT_PROP_NON_BLOCK)) ||
                            global_func_id.check_property(send_func_id, PEAT_PROP_DATA_SYNC)) &&
                           (smp || !get_core()->network_data_at_once());
     if (!rdv) { // no RTS: the message is there as soon as it is sent - nothing to wait for
         set_treat_as_local();
         return true;
     }
-    PET_Event *recv = get_core()->find_bound_event(*recv_key);
+    PET_Event *recv = get_core()->find_bound_event(PET_Bind_Key(rank, recv_ids, recv_init_ids));
     if (recv == NULL) {
         wait_rank = rank; // the receive follows the probe: read on
         return false;

@@ -91,14 +91,6 @@ PEAT_Num PET_Start_Event::adopted_from(PEAT_Num i, int step) const
     return (PEAT_Num)PEAT_INVALID_INDEX;
 }
 
-PEAT_Bool PET_Start_Event::any_driven() const
-{
-    for (size_t i = 0; i < started.size(); i++)
-        if (started[i].driven)
-            return true;
-    return false;
-}
-
 PET_Event *PET_Start_Event::driven_by_request(PEAT_MPI_Request req, PEAT_Bool p2p, PEAT_Bool open_only) const
 {
     for (size_t i = 0; i < started.size(); i++) {
@@ -266,7 +258,8 @@ PEAT_Bool PET_Start_Event::remove_event(PET_Event *evt)
 
 PEAT_Bool PET_Start_Event::safe_to_delete()
 {
-    PEAT_Bool is_safe = is_written && !any_driven() && PET_Event::safe_to_delete();
+    // no completion takes over a cancelled operation
+    PEAT_Bool is_safe = is_written && !find_started([](PET_Event *evt) { return !evt->is_cancelled(); }) && PET_Event::safe_to_delete();
     return is_safe;
 }
 

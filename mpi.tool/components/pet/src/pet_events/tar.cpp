@@ -39,6 +39,7 @@ PET_TaR_Event::~PET_TaR_Event()
 {
     if (!get_core()->no_estimation() && !check_completion()) // its peer may still have the transfer to start
         refs_error("destroyed before its transfer is over");
+    get_core()->get_bind_store().drop_send(bind_key(), peer_rank);
     peer_rank = static_cast<PEAT_Rank>(get_core()->get_comm()->get_MPI_PROC_NULL()); // checked: the base class's destructor knows nothing of the two peers
 }
 #endif
@@ -122,10 +123,10 @@ PEAT_Bool PET_TaR_Event::bind_own()
     // directional maps under the same key (see PET_Bind_Store).
     if (!ready_to_bind())
         return false;
-    const PET_Bind_Store &bind_store = get_core()->get_bind_store();
+    PET_Bind_Store &bind_store = get_core()->get_bind_store();
     PET_ToR_Event *recv_event = static_cast<PET_ToR_Event *>(get_peer_for_send());
     if (recv_event == NULL && check_tx()) {
-        const PET_Bind_Key *peer_key = bind_store.find_send_peer(bind_key());
+        const PET_Bind_Key *peer_key = bind_store.find_send_peer(bind_key(), peer_rank);
         if (peer_key) {
             PET_Event *peer_event = get_core()->find_bound_event(*peer_key);
             if (peer_event) {

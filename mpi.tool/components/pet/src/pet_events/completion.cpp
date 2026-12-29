@@ -196,8 +196,9 @@ PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
                 PET_Completion_Event *event = *event_it;
                 PET_Request *req = event->find_triggered_request(input_requests[i]);
                 if (req) {
-                    PET_Request entry = *req; // the other call's: not taken over by this one
-                    entry.adopted = entry.driven = false;
+                    PET_Request entry = *req; // the other call's: not modelled by this one
+                    entry.adopted = take_merged_operation(entry.event);
+                    entry.driven = false;
                     started.push_back(entry);
                     bfound = true;
                     break;
@@ -209,7 +210,34 @@ PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
             // assert(bfound);
         }
     }
+    // the discarded calls go with this one, but those an operation still names as its completion
+    for (PET_Completion_Event *call : chain->get_discarded()) {
+        PEAT_Bool is_named = false;
+        for (const PET_Request &req : call->started)
+            is_named = is_named || req.event->get_completion() == call;
+        if (!is_named)
+            merged_calls.push_back(call);
+    }
     return true;
+}
+/* The operation a discarded call completed: from now on it belongs to this call, that is deleted with it.
+   Not one that is not written yet (issued by another thread): its own thread has it to do. */
+PEAT_Bool PET_Completion_Event::take_merged_operation(PET_Event *event)
+{
+    if (!event->is_written)
+        return false;
+    if (event->get_driver_event())
+        static_cast<PET_Start_Event *>(event->get_driver_event())->remove_event(event);
+    else if (event->get_host_event() == NULL)
+        get_core()->remove_entry(event); // standalone mpi_i_xxx
+    event->set_driver_event(this);
+    event->set_completion(this);
+    return true;
+}
+PET_Completion_Event::~PET_Completion_Event()
+{
+    for (PET_Completion_Event *call : merged_calls)
+        delete call;
 }
 void PET_Completion_Event::handle_event(Estimation_Event *event)
 {
@@ -472,6 +500,10 @@ PEAT_Bool PET_Completion_Event::safe_to_delete()
 }
 PEAT_Bool PET_Completion_Event::can_be_destroyed()
 {
+    for (const PET_Completion_Event *call : merged_calls) {
+        if (call->remaining_ee_events > 0)
+            return false;
+    }
     PEAT_Bool is_safe = PET_Start_Event::can_be_destroyed() || discarded; // straight call to coll since we have to skip tor and collective queues check
     return is_safe;
 }
@@ -486,6 +518,41 @@ PET_Event *find_event_by_request(PEAT_MPI_Request request, PET_Event *event)
             return found;
     }
     return NULL;
+}
+
+// is the operation completed by this record: 1 - yes, 0 - by another one, -1 - mat has not bound it
+int PET_Completion_Event::completes(PET_Event *evt)
+{
+    if ((evt->get_event_type() == PET_EVENT_TYPE_TOR || evt->get_event_type() == PET_EVENT_TYPE_TAR) && static_cast<PET_ToR_Event *>(evt)->moves_nothing())
+        return -1; // no peer: mat has no line for it, do not look through the whole file
+    const PET_Bind_Key *completion = get_core()->get_bind_store().find_completion(evt->bind_key());
+    if (completion == NULL)
+        return -1;
+    const PET_Bind_Key own_key = bind_key();
+    return !(*completion < own_key) && !(own_key < *completion);
+}
+
+/* The active operation of the request that mat completes with this record. Another thread may hold the same handle, its
+   operation is completed by another record. unbound: the newest one mat has not bound to any completion.
+   mat's lines are looked up from the operation to its completion and never the other way round: a completion does not
+   tell how many of its requests have a line. */
+PET_Event *PET_Completion_Event::find_completed_operation(PEAT_MPI_Request req, PET_Event *host, PET_Event *&unbound)
+{
+    unbound = NULL;
+    if (req == 0 || req == get_core()->get_comm()->get_MPI_REQUEST_NULL())
+        return NULL; // no request: any operation that was complete at once has the same 0
+    PET_Event *found = get_core()->get_pet_rank(rank)->find_event_by_request(req, [this, &unbound](PET_Event *evt) {
+        const int bound = completes(evt);
+        if (bound < 0 && unbound == NULL)
+            unbound = evt;
+        return bound == 1;
+    });
+    if (found == NULL && unbound == NULL) { // issued inside the call that is being read
+        PET_Event *evt = find_event_by_request(req, host);
+        if (evt && !evt->is_persistent_init() && completes(evt) == 1)
+            found = evt;
+    }
+    return found;
 }
 
 PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
@@ -525,24 +592,7 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
 		}
 #endif
     }
-    // the operations mat completes with this record, by their request; NULL: several on one handle, told apart below
-    std::unordered_map<PEAT_MPI_Request, PET_Event *> completed;
-    if (triggered_request_num > 0) {
-        const PET_Bind_Store &bind_store = get_core()->get_bind_store();
-        const PET_Bind_Key this_key = bind_key();
-        const std::vector<PET_Bind_Key> *keys = bind_store.find_completed_events(this_key);
-        for (size_t i = 0; keys && i < keys->size(); i++) {
-            const PET_Bind_Key *completion = bind_store.find_completion((*keys)[i]);
-            if (*completion < this_key || this_key < *completion)
-                continue; // freed here, completed by another call
-            PET_Event *evt = get_core()->find_bound_event((*keys)[i]);
-            if (evt && !evt->is_persistent_init() && evt->get_completion() == NULL && evt->get_mpi_request() != 0) {
-                std::pair<std::unordered_map<PEAT_MPI_Request, PET_Event *>::iterator, bool> added = completed.insert(std::make_pair(evt->get_mpi_request(), evt));
-                if (!added.second && added.first->second != evt)
-                    added.first->second = NULL;
-            }
-        }
-    }
+    PET_Event *completed = NULL; // the last operation below that mat completes with this record
     // 4 - tuples(index, tag, source, transferred_bytes)
     for (int i = 0; i < triggered_request_num; i++) {
         PET_Request req;
@@ -556,17 +606,12 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
         req.index = index;
         if (input_requests.at(index) == get_core()->get_comm()->get_MPI_REQUEST_NULL() || input_requests.at(index)==0) // NULL or inactive request
             continue;
-        // the operation mat completes with this record, if mat bound it: another thread may hold the same handle
-        const PET_Bind_Store &bind_store = get_core()->get_bind_store();
-        const PET_Bind_Key own_key = bind_key();
-        const std::unordered_map<PEAT_MPI_Request, PET_Event *>::const_iterator bound = completed.find(input_requests.at(index));
-        PET_Event *event = bound != completed.end() ? bound->second : NULL;
-        if (event == NULL || event->get_completion() != NULL) { // mat did not bind it: look through all that is active
-            event = get_core()->get_pet_rank(rank)->find_event_by_request(input_requests.at(index), [&bind_store, &own_key](PET_Event *evt) {
-                const PET_Bind_Key *completion = bind_store.find_completion(evt->bind_key());
-                return completion == NULL || (!(*completion < own_key) && !(own_key < *completion));
-            });
-        }
+        PET_Event *unbound = NULL;
+        PET_Event *event = find_completed_operation(input_requests.at(index), host, unbound);
+        if (event == NULL)
+            event = unbound;
+        else
+            completed = event;
         if (event == NULL) {
             event = find_event_by_request(input_requests.at(index), host);
         }
@@ -597,12 +642,12 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
         started.push_back(req);
     }
     if (func_id == MPI_REQUEST_FREE_ID || func_id == MPI_CANCEL_ID) {
-        PET_Event *event = NULL;
-        // single input request, so mat's 1:1 completed_map (built from the same-rank PEAT_RT_Bind_Completion
-        // line mat writes for this exact release) is sufficient - no need for PET's own live request lookup.
-        const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(bind_key());
-        if(post_key) {
-            event = get_core()->find_bound_event(*post_key);
+        PET_Event *unbound = NULL;
+        PET_Event *event = find_completed_operation(input_requests.at(0), host, unbound); // without mat's binding it is left alone
+        if (event == NULL && func_id == MPI_REQUEST_FREE_ID) { // the end of a persistent request: mat names its init
+            PET_Event *init = get_core()->find_event_by_pers_request(rank, input_requests.at(0));
+            if (init && completes(init) == 1)
+                event = get_core()->find_bound_event(init->bind_key());
         }
         if (event) {
             event->set_completion(this);
@@ -615,10 +660,8 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
     }
 
     if (is_request_release()) { // OpenMPI's request-release equivalent
-        PET_Event *event = NULL;
-        const PET_Bind_Key *post_key = get_core()->get_bind_store().find_completed_event(bind_key());
-        if (post_key)
-            event = get_core()->find_bound_event(*post_key);
+        PET_Event *unbound = NULL;
+        PET_Event *event = completed ? completed : find_completed_operation(input_requests.at(0), host, unbound); // found above it has its completion and is not looked for again
         if (event) {
             event->set_completion(this);
             // mat's binding names the operation: an entry the status above found by the handle is replaced, not doubled

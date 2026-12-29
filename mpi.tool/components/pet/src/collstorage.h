@@ -26,7 +26,7 @@
 #include "pet_event.h"
 
 struct Coll_Storage {
-    Coll_Storage() : size(0), comm(0), func_id(TMPI_FUNC_ID_NONE), assembled(false), members(NULL) {}
+    Coll_Storage() : size(0), comm(0), func_id(TMPI_FUNC_ID_NONE), assembled(false), members(NULL), bind_file_rank(PEAT_ERROR_INVALID_PARAM) {}
     std::map<PEAT_Rank, PEAT_Rank> expected_ranks;
     std::map<PEAT_Rank, PET_Collective_Event *> events;
     std::map<PEAT_Rank, PET_Bind_Key> coll_uids; // every member record, as bind files name it
@@ -36,6 +36,7 @@ struct Coll_Storage {
     PEAT_MPI_Func_ID func_id;
     PEAT_Bool assembled; // true is all events assembled
     const std::vector<PET_Bind_Key> *members; // mat's members of this collective call (Bind_Collective); NULL: matched by comm and order
+    PEAT_Rank bind_file_rank; // whose bind file they are from
     PEAT_Bool shutdown_rank(PEAT_Rank rank)
     {
         if (events.count(rank) == 1) {
@@ -59,6 +60,7 @@ struct Coll_Storage {
         comm = s.comm;
         func_id = s.func_id;
         members = s.members;
+        bind_file_rank = s.bind_file_rank;
         assembled = s.assembled;
     }
 };

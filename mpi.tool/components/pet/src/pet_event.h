@@ -133,6 +133,7 @@ struct PET_Event : public PET_Time_Event {
 
   public:
     void set_treat_as_local() { treat_as_local = true; }
+    PEAT_Bool is_cancelled() const { return treat_as_local && get_completion() && get_completion()->func_id == MPI_CANCEL_ID; } // no transfer will come
 
     PET_Event(PET_Core *p);
     virtual PEAT_Bool is_bound() const; // a compound call: when all its children are
@@ -1155,11 +1156,15 @@ struct PET_Probe_Event : public PET_ToR_Event {
     PEAT_Event_IDs recv_ids;      // its id path (bind output)
     PEAT_Event_IDs recv_init_ids; // and its init ids (a started receive)
     PEAT_MPI_Func_ID recv_func_id;
+    PEAT_Rank send_rank = PEAT_ERROR_INVALID_PARAM; // the sender of the message, its function and the size
+    PEAT_MPI_Func_ID send_func_id = TMPI_FUNC_ID_NONE;
+    PEAT_LNum send_size = PEAT_INVALID_SIZE;
     PEAT_Rank wait_rank;          // rank to read until the receive and its send are there
 
   public:
     PET_Probe_Event(PET_Core *p) : PET_ToR_Event(p), probe_recv(NULL), recv_func_id(TMPI_FUNC_ID_NONE), wait_rank(PEAT_ERROR_INVALID_PARAM) {}
     virtual ~PET_Probe_Event() { detach(); }
+    virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     void detach(); // leave the receive's waiting list
     void recv_destroyed() { probe_recv = NULL; }
     virtual PEAT_Bool bind_own();
@@ -1183,13 +1188,14 @@ struct PET_Collective_Event : public PET_Local_Event { // a collective operation
     PEAT_Collective_Bytes tx_bytes, rx_bytes;
     PET_Event *completion_event;
     std::map<PEAT_Rank, PEAT_Rank> ranks;
+    PEAT_Rank bind_file_rank; // whose bind file has the members of this call (PET_Bind_Store::collective_file_rank); a started operation: its init's
     PEAT_Bool block_override;
 
   public:
-    PET_Collective_Event(PET_Core *p) : PET_Local_Event(p), comm(0), in_coll_store(false), root(PEAT_INVALID_INDEX), request(0), message(0), completion_event(NULL), block_override(false) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
+    PET_Collective_Event(PET_Core *p) : PET_Local_Event(p), comm(0), in_coll_store(false), root(PEAT_INVALID_INDEX), request(0), message(0), completion_event(NULL), bind_file_rank(PEAT_ERROR_INVALID_PARAM), block_override(false) { p_control_id = 0; /* for MPI_INIT/FINALIZE */ }
     PET_Collective_Event(const PET_Collective_Event &s) : PET_Local_Event(s.pet_core), comm(s.comm), in_coll_store(false), root(s.root), request(s.request), message(s.message),
                                                           tx_bytes(s.tx_bytes), rx_bytes(s.rx_bytes), completion_event(s.completion_event),
-                                                          ranks(s.ranks), block_override(s.block_override)
+                                                          ranks(s.ranks), bind_file_rank(s.bind_file_rank), block_override(s.block_override)
     {
         treat_as_local = s.treat_as_local;
         func_id = s.func_id;
@@ -1288,7 +1294,6 @@ struct PET_Start_Event : public PET_Local_Event {
     void add_started(PEAT_MPI_Request req, PET_Event *evt, PEAT_Num index); // a started operation, adopted and driven
     void adopt_started(PET_Request &entry);                                 // an entry of this call: adopted and driven
     PEAT_Num adopted_from(PEAT_Num i, int step) const;                      // the first adopted entry from i on, -1 if none
-    PEAT_Bool any_driven() const;
     // the first driven ToR (p2p) or collective operation of the request, with no completion yet if open_only
     PET_Event *driven_by_request(PEAT_MPI_Request req, PEAT_Bool p2p, PEAT_Bool open_only = false) const;
 
@@ -1399,7 +1404,10 @@ struct PET_Completion_Event : public PET_Start_Event {
 
   public:
     PET_Completion_Event(PET_Core *p) : PET_Start_Event(p), is_children_overridden(false), is_chained(false), end_submitted(false), requests_finish(0), discarded(false) {}
+    virtual ~PET_Completion_Event();
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_COMPLETION; }
+    int completes(PET_Event *evt);
+    PET_Event *find_completed_operation(PEAT_MPI_Request req, PET_Event *host, PET_Event *&unbound);
     virtual PEAT_Bool read_event(PEAT_Rank r, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
     virtual PEAT_Bool bind_own();
@@ -1424,6 +1432,8 @@ struct PET_Completion_Event : public PET_Start_Event {
     PEAT_Bool self_discard();
     PEAT_Bool discarded;
     PEAT_Bool patch_nd_event(Completion_Chain *);
+    PEAT_Bool take_merged_operation(PET_Event *event);
+    std::vector<PET_Completion_Event *> merged_calls; // the discarded calls of the chain this one completes (owned)
     void handle_event(Estimation_Event *event);
     virtual PEAT_Bool get_bounds();
     virtual PEAT_Bool check_tx() const;
