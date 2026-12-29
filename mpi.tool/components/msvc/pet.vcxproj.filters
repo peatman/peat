@@ -141,9 +141,6 @@
     <ClInclude Include="..\pet\src\te_event.h">
       <Filter>Headers</Filter>
     </ClInclude>
-    <ClInclude Include="..\pet\src\pet_fabric_event.h">
-      <Filter>Headers</Filter>
-    </ClInclude>
     <ClInclude Include="..\pet\src\te_timeline.h">
       <Filter>Headers</Filter>
     </ClInclude>

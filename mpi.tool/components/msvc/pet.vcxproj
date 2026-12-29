@@ -180,7 +180,6 @@
     <ClInclude Include="..\pet\src\func_split.h" />
     <ClInclude Include="..\pet\src\pet_bind.h" />
     <ClInclude Include="..\pet\src\pet_event.h" />
-    <ClInclude Include="..\pet\src\pet_fabric_event.h" />
     <ClInclude Include="..\pet\src\pet_rank.h" />
     <ClInclude Include="..\pet\src\pet_thread.h" />
     <ClInclude Include="..\pet\src\te_timeline.h" />
