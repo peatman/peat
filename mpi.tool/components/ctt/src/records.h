@@ -25,11 +25,12 @@
 #include <string>
 #include <vector>
 struct Phase {
-    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, -1), thread_id(-1) {} // ids: unset top-level id
+    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, PEAT_INVALID_INDEX), thread_id(PEAT_INVALID_INDEX) {} // ids: unset top-level id
     ~Phase()
     {
         addrs.clear();
     }
+    std::string to_string() const;
     PEAT_MPI_Func_ID func_id;
     PEAT_Event_IDs ids; // id path as written in the trace: ids[0] is the top-level id (2 entries in the legacy format)
     PEAT_UID thread_id;
@@ -75,7 +76,6 @@ struct Phase {
         ptr_it += unpack_pod(ptr + ptr_it, addrs);
         return ptr_it;
     }
-    friend std::ostream &operator<<(std::ostream &dbg, const Phase &ph);
 };
 
 struct Record {
@@ -91,7 +91,7 @@ struct PEAT_P2P_Record {
     PEAT_MPI_Func_ID func_id[3];
     PEAT_LNum bytes;
     PEAT_Rank rank, peer;
-    PEAT_P2P_Record() : bytes(0), rank(-1), peer(-1)
+    PEAT_P2P_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
@@ -130,7 +130,7 @@ struct PEAT_GPUT_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_LNum bytes;
     PEAT_Rank rank;
-    PEAT_GPUT_Record() : bytes(0), rank(-1)
+    PEAT_GPUT_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
@@ -161,7 +161,7 @@ struct PEAT_GPUE_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_Rank rank;
     PEAT_Handle handle;
-    PEAT_GPUE_Record() : rank(-1), handle(0)
+    PEAT_GPUE_Record() : rank(PEAT_ERROR_INVALID_PARAM), handle(0)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;

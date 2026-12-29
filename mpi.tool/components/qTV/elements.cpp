@@ -26,7 +26,6 @@
 #include <QHeaderView>
 #include <QProgressDialog>
 #include <algorithm>
-#include <sstream>
 #include <stdexcept>
 
 #include "../common/common_types.h"
@@ -122,7 +121,7 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
     String_Split &trace_line_bind = trace_line_binds[omp_get_thread_num()];
 #endif
     trace_line_bind.clear();
-    PEAT_Bool isReady = input_bind->read_lines(trace_line_bind, rank, ':', ';');
+    PEAT_Bool isReady = input_bind->read_lines(trace_line_bind, rank, ':');
     if (isReady) {
         int line_size = trace_line_bind.size();
         if (line_size > 3) {
@@ -140,7 +139,7 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
                 PEAT_Rank rank_num = 0;
                 /*  Following 2 events will be holding conditionaly sender and receiver parts of bytes in case they are different */
                 for (int i = 2; i < line_size;) { // rank:ids pairs, ids are the trace's id columns
-                    PEAT_Rank rank = -1;
+                    PEAT_Rank rank = PEAT_ERROR_INVALID_PARAM;
                     extract(rank, trace_line_bind.at(i));
                     rank_num++;
                     PEAT_Event_IDs coll_ids;
@@ -173,7 +172,7 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
                         }
                     }
                 }
-                size_t index = -1;
+                size_t index = PEAT_INVALID_INDEX;
                 if (tmp.events.size() > 1) {
                     if (!find_collective(tmp)) {
                         coll[rank].push_back(tmp);
@@ -184,12 +183,12 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
                     }
                 }
             } break;
-            case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:func_B:rank_B:idsB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
-                PEAT_Rank from_rank = -1;
+            case PEAT_RT_Bind_Peer: { // func_A:rank_A:idsA:initA:func_B:rank_B:idsB:initB:size - both sides at phase[1] (the post); see P2PAL::print_P2PF
+                PEAT_Rank from_rank = PEAT_ERROR_INVALID_PARAM;
                 extract(from_rank, trace_line_bind.at(2));
                 PEAT_Event_IDs from_ids;
                 int pos = bind_ids(trace_line_bind, 3, from_rank, from_ids);
-                PEAT_Rank to_rank = -1;
+                PEAT_Rank to_rank = PEAT_ERROR_INVALID_PARAM;
                 extract(to_rank, trace_line_bind.at(pos + 1));
                 PEAT_Event_IDs to_ids;
                 pos = bind_ids(trace_line_bind, pos + 2, to_rank, to_ids);
@@ -346,7 +345,14 @@ bool Elements::load_model_data(QProgressBar *pb, QScrollBar *sr,
                 max_clock = LLONG_MAX;
             do {
                 TV_Event *event = NULL;
-                rc = get_event(ranks_to_load_v[r], &mpi_files, min_clock, max_clock, &event, ptp);
+                try { // an exception must not leave the parallel region
+                    rc = get_event(ranks_to_load_v[r], &mpi_files, min_clock, max_clock, &event, ptp);
+                } catch (const std::exception &e) {
+                    peat_warning(peat_format("Rank:{}: a record can't be read, the rest of the rank is skipped. {}\n", ranks_to_load_v[r], e.what()).c_str());
+                    delete event;
+                    event = NULL;
+                    rc = false;
+                }
 
 #ifdef _OPENMP
                 if (omp_get_thread_num() == 0)
@@ -393,7 +399,12 @@ bool Elements::load_model_data(QProgressBar *pb, QScrollBar *sr,
                 // for (std::map<PEAT_Rank, std::string>::const_iterator bindFileIt = bindFileNames.cbegin(); bindFileIt != bindFileNames.cend(); ++bindFileIt) {
                 PEAT_Bool rc = true;
                 do {
-                    rc = get_message(r, &bind_files, tp);
+                    try {
+                        rc = get_message(r, &bind_files, tp);
+                    } catch (const std::exception &e) {
+                        peat_warning(peat_format("Bind file {}: a record can't be read, the rest of the file is skipped. {}\n", r, e.what()).c_str());
+                        rc = false;
+                    }
 #ifdef _OPENMP
                     if (omp_get_thread_num() == 0)
 #endif
@@ -447,11 +458,6 @@ bool Elements::parse_trace_info_file(
         PEAT_Rank rank = file_splitted.at(2).toInt();
         QString type = "." + file_splitted.at(1);
 
-#ifndef TV_IGNORE_PROCESSED_OUTPUT
-        if (type == trace_info.mpi_files && ranks_to_load.count(rank) == 1) {
-            mpi_file_names[rank] = it->absoluteFilePath().toStdString();
-        }
-#endif
         if (type == trace_info.bind_files) { // bind files all to be read
             bind_file_names[rank] = it->absoluteFilePath().toStdString();
         }
@@ -482,23 +488,18 @@ bool Elements::parse_trace_info_file(
         delete model_id;
         model_id = NULL;
     }
-    if (mpi_file_names.empty() && !ranks_to_load.empty()) {
-        // Either mat was run with --matching-only (no processed .mpi files exist in the
-        // output directory, only .bind), or TV_IGNORE_PROCESSED_OUTPUT is defined (default) so
-        // processed .mpi files are never read even when present. Either way, fall back to the
-        // original raw trace files and do our own PTP real-time correction (mat always writes .bind
-        // + trace.info, but only writes the per-rank timing sync boundaries into trace.info, not
-        // per-event corrected timestamps).
-        glob.mpi_files = trace_info.mpi_files.toStdString();
-        glob.ptpd_ext = ".ptp";
-        std::map<PEAT_Rank, std::string> raw_mpi_names = get_file_names(glob.input_path, glob.trace_files, glob.mpi_files, true);
-        for (std::map<PEAT_Rank, std::string>::const_iterator it = raw_mpi_names.begin(); it != raw_mpi_names.end(); ++it) {
+    glob.mpi_files = trace_info.mpi_files.toStdString();
+    glob.ptpd_ext = ".ptp";
+    if (!ranks_to_load.empty()) {
+        std::map<PEAT_Rank, std::string> mpi_names = get_file_names(trace_info.mpi_path.toStdString(), glob.trace_files, glob.mpi_files, true);
+        for (std::map<PEAT_Rank, std::string>::const_iterator it = mpi_names.begin(); it != mpi_names.end(); ++it) {
             if (ranks_to_load.count(it->first) == 1)
                 mpi_file_names[it->first] = it->second;
         }
 
         model_id = new Model_ID();
         model_id->initialize(glob);
+        add_unknown_functions();
         std::map<PEAT_Rank, std::string> file_input_com_names = get_file_names(glob.input_path, glob.trace_files, glob.com_ext, true);
         std::map<PEAT_Rank, std::string> file_input_app_names;
         file_input_app_names[0] = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
@@ -507,7 +508,7 @@ bool Elements::parse_trace_info_file(
         ptp = new PTP(glob);
         ptp->initialize(file_input_com_names, file_input_ptp_names, file_input_app_names, model_id);
 
-        tsc_predictor.assign(ranks_to_load.empty() ? 0 : (*ranks_to_load.rbegin() + 1), 0);
+        tsc_predictor.assign(*ranks_to_load.rbegin() + 1, 0);
     }
     eventsV.resize(user_regions->last_event_idx.size());
     events_tr.resize(user_regions->last_event_idx.size());
@@ -517,7 +518,7 @@ bool Elements::parse_trace_info_file(
             eventsV[i].resize(user_regions->last_event_idx.at(i) + 1);
 #ifdef QTV_TR_VECTOR
             events_tr[i].resize(user_regions->last_event_idx.at(i) + 1);
-            std::fill(events_tr[i].begin(), events_tr[i].end(), -1);
+            std::fill(events_tr[i].begin(), events_tr[i].end(), PEAT_INVALID_INDEX);
 #endif
         }
     }
@@ -976,6 +977,8 @@ bool Elements::find_idx(PEAT_Rank rank, PEAT_UID idx)
 }
 TV_Event *Elements::find_event(PEAT_Rank rank, PEAT_UID top_id) const
 {
+    if (rank < 0 || static_cast<size_t>(rank) >= events_tr.size()) // a bind line may name a rank that the trace doesn't have
+        return NULL;
 #ifdef QTV_TR_VECTOR
     if (top_id < 0 || events_tr[rank].size() <= static_cast<size_t>(top_id))
         return NULL;
@@ -1003,7 +1006,8 @@ TV_Event *Elements::find_event(PEAT_Rank rank, const PEAT_Event_IDs &ids) const
 
 int Elements::bind_ids(const String_Split &line, int pos, PEAT_Rank rank, PEAT_Event_IDs &ids) const
 {
-    return peat_ids_parse(line, pos, user_regions->get_id_columns(rank), ids);
+    PEAT_Event_IDs init_ids; // an operation started by MPI_Start(all) is drawn on its start (ids), whatever init it came from
+    return peat_bind_ids_parse(line, pos, user_regions->get_id_columns(rank), ids, init_ids);
 }
 
 TV_Event *Elements::find_event(PEAT_Rank rank, PEAT_Clock clk, int thread, int selector) const
@@ -1106,6 +1110,8 @@ bool Elements::add_event(TV_Event *event, TV_TraceParts &tp)
             max_tid = &max_mpi_tid;
             break;
         }
+        if (event->ids[0] < 0 || static_cast<size_t>(event->ids[0]) >= eventsV[event->rank].size())
+            return false; // a misread id, the trace has no such record
         if (!event->is_nested()) {
             eventsV[event->rank][event->ids[0]] = event;
             if (event->thread + 1 > (*max_tid)[event->rank])
@@ -1232,15 +1238,12 @@ void Elements::get_functions_in_region(QTableWidget *mpi_tw, QTableWidget *omp_t
             return;
         QString tt;
         QString source_file;
-        int source_line = -1;
+        int source_line = PEAT_INVALID_INDEX;
         QVariantMap userData;
         for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
             const PEAT_UID addr = e->addrs->addr[addr_num];
-            std::ostringstream itemObjectAddress;
             User_Address_Info *addr_info = user_regions->get_addr_by_id(e->rank, addr);
-            itemObjectAddress << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                              << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-            tt = tt + itemObjectAddress.str().c_str();
+            tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
             source_file = QString::fromStdString(addr_info->source);
             source_line = addr_info->line;
             QString file_key = "src_file" + QString::number(addr_num);
@@ -1299,12 +1302,12 @@ void Elements::get_functions_in_region(QTableWidget *mpi_tw, QTableWidget *omp_t
         tbl->setItem(row, 8, after);
         // Before ID
         QTableWidgetItem *before_id = new QTableWidgetItem();
-        before_id->setData(Qt::DisplayRole, prev_event ? prev_event->ids[0] : -1);
+        before_id->setData(Qt::DisplayRole, prev_event ? prev_event->ids[0] : PEAT_INVALID_INDEX);
         before_id->setTextAlignment(Qt::AlignRight);
         tbl->setItem(row, 9, before_id);
         // AfterID
         QTableWidgetItem *after_id = new QTableWidgetItem();
-        after_id->setData(Qt::DisplayRole, next_event ? next_event->ids[0] : -1);
+        after_id->setData(Qt::DisplayRole, next_event ? next_event->ids[0] : PEAT_INVALID_INDEX);
         after_id->setTextAlignment(Qt::AlignRight);
         tbl->setItem(row, 10, after_id);
 
@@ -1422,16 +1425,13 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                         QString tt;
                         QString ttf;
                         QString source_file;
-                        int source_line = -1;
+                        int source_line = PEAT_INVALID_INDEX;
                         QVariantMap userData;
 
                         for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                             const PEAT_UID addr = evt_it->second->addrs->addr[addr_num];
-                            std::ostringstream item_object_address;
                             User_Address_Info *addr_info = user_regions->get_addr_by_id(evt_it->second->rank, addr);
-                            item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                                              << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-                            tt = tt + item_object_address.str().c_str();
+                            tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
                             source_file = QString::fromStdString(addr_info->source);
                             source_line = addr_info->line;
                             QString file_key = "src_file" + QString::number(addr_num);
@@ -1444,12 +1444,10 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                         userData["func_name"] = global_func_id.name_by_idx(evt_it->second->func_id);
                         func_prop->setData(2, Qt::UserRole, userData);
                         func_prop->setToolTip(2, tt);
-                        std::ostringstream coll_prop;
-                        coll_prop << "Root: " << evt_it->second->get_root() << "\nSend: ";
-                        static_cast<TV_Collective_Event *>(evt_it->second)->print_tx_bytes(coll_prop);
-                        coll_prop << "Recv: ";
-                        static_cast<TV_Collective_Event *>(evt_it->second)->print_rx_bytes(coll_prop);
-                        ttf = coll_prop.str().c_str();
+                        if (evt_it->second->get_event_type() == TV_EVENT_TYPE_COLLECTIVE) {
+                            const TV_Collective_Event *coll_evt = static_cast<TV_Collective_Event *>(evt_it->second);
+                            ttf = peat_format("Root: {}\nSend: {}Recv: {}", coll_evt->get_root(), coll_evt->tx_bytes_string(), coll_evt->rx_bytes_string()).c_str();
+                        }
                         // Word-wrap ttf to make tooltip more square
                         {
                             int target_width = (int)sqrt((double)ttf.length());
@@ -1542,16 +1540,13 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                 if (user_regions) {
                     QString tt;
                     QString source_file;
-                    int source_line = -1;
+                    int source_line = PEAT_INVALID_INDEX;
                     QVariantMap userData;
 
                     for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                         const PEAT_UID addr = from->addrs->addr[addr_num];
-                        std::ostringstream item_object_address;
                         User_Address_Info *addr_info = user_regions->get_addr_by_id(from->rank, addr);
-                        item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                                            << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-                        tt = tt + item_object_address.str().c_str();
+                        tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
                         source_file = QString::fromStdString(addr_info->source);
                         source_line = addr_info->line;
                         QString file_key = "src_file" + QString::number(addr_num);
@@ -1568,11 +1563,8 @@ void Elements::get_messages_in_region(QTableWidget *initiation, QTableWidget *co
                     userData.clear();
                     for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                         const PEAT_UID addr = to->addrs->addr[addr_num];
-                        std::ostringstream item_object_address;
                         User_Address_Info *addr_info = user_regions->get_addr_by_id(to->rank, addr);
-                        item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset << "\n"
-                                            << addr_info->source << ":" << std::dec << addr_info->line << "\n";
-                        tt = tt + item_object_address.str().c_str();
+                        tt = tt + peat_format("{}+0x{:x}\n{}:{}\n", addr_info->full_path, (unsigned long long)addr_info->addr_offset, addr_info->source, addr_info->line).c_str();
                         source_file = QString::fromStdString(addr_info->source);
                         source_line = addr_info->line;
                         QString file_key = "src_file" + QString::number(addr_num);
@@ -1684,30 +1676,24 @@ void Elements::get_user_addresses_in_region(QTreeWidget *tw, const PEAT_Clock st
             if (user_regions) {
                 for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                     const PEAT_UID addr = cur_func_prev->addrs->addr[addr_num];
-                    std::ostringstream item_object_address, item_source_line;
                     User_Address_Info *addr_info = user_regions->get_addr_by_id(cur_func_prev->rank, addr);
-                    item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset;
-                    item_source_line << addr_info->source << ":" << std::dec << addr_info->line;
                     QStringList qItemChild1;
                     qItemChild1.append("");
                     qItemChild1.append(addr_info->func.c_str());
-                    qItemChild1.append(item_source_line.str().c_str());
-                    qItemChild1.append(item_object_address.str().c_str());
+                    qItemChild1.append(peat_format("{}:{}", addr_info->source, addr_info->line).c_str());
+                    qItemChild1.append(peat_format("{}+0x{:x}", addr_info->full_path, (unsigned long long)addr_info->addr_offset).c_str());
                     QTreeWidgetItem *i_child = new QTreeWidgetItem((QTreeWidget *)0, qItemChild1);
                     func_name_prev->addChild(i_child);
                 }
                 func_name_prev->addChild(func_name_next);
                 for (int addr_num = 0; addr_num < trace_info.num_addrs; addr_num++) {
                     const PEAT_UID addr = cur_func_next->addrs->addr[addr_num];
-                    std::ostringstream item_object_address, item_source_line;
                     User_Address_Info *addr_info = user_regions->get_addr_by_id(cur_func_next->rank, addr);
-                    item_object_address << addr_info->full_path << "+0x" << std::hex << addr_info->addr_offset;
-                    item_source_line << addr_info->source << ":" << std::dec << addr_info->line;
                     QStringList qItemChild1;
                     qItemChild1.append("");
                     qItemChild1.append(addr_info->func.c_str());
-                    qItemChild1.append(item_source_line.str().c_str());
-                    qItemChild1.append(item_object_address.str().c_str());
+                    qItemChild1.append(peat_format("{}:{}", addr_info->source, addr_info->line).c_str());
+                    qItemChild1.append(peat_format("{}+0x{:x}", addr_info->full_path, (unsigned long long)addr_info->addr_offset).c_str());
                     QTreeWidgetItem *i_child = new QTreeWidgetItem((QTreeWidget *)0, qItemChild1);
                     func_name_prev->addChild(i_child);
                 }
@@ -1728,12 +1714,22 @@ void Elements::get_user_addresses_in_region(QTreeWidget *tw, const PEAT_Clock st
     tw->setGeometry(rect);
     // tw->sortColumn();
 }
+// The functions of the trace that qTV does not know are shown as local ones, under the names they have in the function table
+// of the trace. A send-receive takes two function-specific lines, get_event() tells it by its property.
+void Elements::add_unknown_functions()
+{
+    for (const std::pair<const PEAT_MPI_Func_ID, std::string> &function : model_id->unknown_functions) {
+        const PEAT_Bool sendrecv = QString::fromStdString(function.second).contains("sendrecv", Qt::CaseInsensitive);
+        model_id->model_function_tags[function.first] = global_func_id.add_by_name(function.second.c_str(), sendrecv ? MPI_SENDRECV_ID : MPI_INITIALIZED_ID);
+    }
+}
+
 TV_Event *Elements::get_event(int x, int y, int width) const
 {
     // Implement the logic to generate the tooltip based on the x and y coordinates
     // simple linear search at the moment, can be optimized later
-    int rank = -1;
-    int thread = -1;
+    int rank = PEAT_ERROR_INVALID_PARAM;
+    int thread = PEAT_INVALID_INDEX;
     int selector = -1;
     for (int r = 0; r < ranks_to_load_v.size(); ++r) {
         long rank_top = paint.mpi_ulc.at(r);
@@ -1771,18 +1767,14 @@ PEAT_Bool Elements::get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, 
     trace_line_TRC.clear();
 
     // a record is two lines: the function-specific one (trace_line_MPI) and the trace-specific one (trace_line_TRC)
-    if (!input_MPI->read_record(trace_line_MPI, trace_line_TRC, rank, ':', ';'))
+    if (!input_MPI->read_record(trace_line_MPI, trace_line_TRC, rank, ':'))
         return false;
     if (trace_line_TRC.size() < 2) {
-        char tmp[256];
-        sprintf(tmp, "Not enough fields(%lu) on rank:%d\n", trace_line_TRC.size(), rank);
-        peat_warning(tmp);
+        peat_warning(peat_format("Not enough fields({}) on rank:{}\n", trace_line_TRC.size(), rank).c_str());
         return false;
     }
     if (trace_line_MPI.empty()) { // the function-specific line may hold just the function name
-        char tmp[256];
-        sprintf(tmp, "Not enough fields(%lu) on rank:%d\n", trace_line_MPI.size(), rank);
-        peat_warning(tmp);
+        peat_warning(peat_format("Not enough fields({}) on rank:{}\n", trace_line_MPI.size(), rank).c_str());
         return false;
     }
     PEAT_Record_Header hdr; // ids, thread and nesting of the record
@@ -1790,15 +1782,15 @@ PEAT_Bool Elements::get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, 
     const int b = hdr.payload;      // function name on the .mpi line
     const int hb = hdr.trace_payload; // first tsc on the trace-specific line
     // raw traces: names or the collector's numeric ids (translated via the .app name/ID table);
-    // mat's processed .mpi (read when model_id isn't loaded) always carries names
+    // the .mpi files of mat always carry names
     const PEAT_MPI_Func_ID func_id = model_id ? model_id->translate_function_id(trace_line_MPI.at(b)) : global_func_id.idx_by_name(trace_line_MPI.at(b));
     // the receive part of a send-receive is only a function-specific line: read it now, whether the record is used or not
     String_Split second_mpi;
     if (global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX))
-        input_MPI->read_lines(second_mpi, rank, ':', ';');
+        input_MPI->read_lines(second_mpi, rank, ':');
     PEAT_Time evt_time;
     PEAT_Clock func_start = 0, func_stop = 0;
-    if (ptp) {
+    if (!trace_info.absolute_times) {
         extract(evt_time.func.in, trace_line_TRC.at(hb), 10);
         extract(evt_time.mpi.in, trace_line_TRC.at(hb + 1), 10);
         extract(evt_time.mpi.out, trace_line_TRC.at(hb + 2), 10);

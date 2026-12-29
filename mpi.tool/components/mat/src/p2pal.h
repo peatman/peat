@@ -42,9 +42,12 @@ class P2PAL : public Outputs
         PEAT_Rank peer;
         PEAT_MPI_Message message;
         PEAT_MPI_Comm comm;
-        P2P_Event_Key(PEAT_MPI_Tag t, PEAT_Rank p, PEAT_MPI_Message m, PEAT_MPI_Comm c) : tag(t), peer(p), message(m), comm(c) {
-                                                                                          };
-        P2P_Event_Key(MAT_P2P_Record &r) : tag(r.tag), peer(r.peer_rank), message(r.message), comm(r.comm) {};
+        // MPI transfers the messages of its collectives in a context of their own: they never meet those of the application,
+        // whatever their tag on the same communicator
+        PEAT_Bool internal;
+        P2P_Event_Key(PEAT_MPI_Tag t, PEAT_Rank p, PEAT_MPI_Message m, PEAT_MPI_Comm c, PEAT_Bool i) : tag(t), peer(p), message(m), comm(c), internal(i) {}
+        P2P_Event_Key(const MAT_P2P_Record &r) : tag(r.tag), peer(r.peer_rank), message(r.message), comm(r.comm), internal(is_internal(r)) {}
+        static PEAT_Bool is_internal(const MAT_P2P_Record &r) { return global_func_id.check_property(r.ph.func_id, PEAT_PROP_MPI_INTERNAL); }
         PEAT_Bool operator<(const P2P_Event_Key &s) const
         {
             if (tag < s.tag)
@@ -63,7 +66,7 @@ class P2PAL : public Outputs
                 return true;
             if (message > s.message)
                 return false;
-            return false;
+            return internal < s.internal;
         }
     };
 
@@ -87,8 +90,8 @@ class P2PAL : public Outputs
 
     void parse_Local(PEAT_Rank rank, const Tractor_Event &event);
 
-    void write_HNT() const;
     PEAT_Bool empty() const;
+    std::string to_string() const; // the queues with their records
     PEAT_Num queue_size_at_rank(const PEAT_Rank rank, const PEAT_Num qN) const
     {
         return matching_queues[qN].at(rank).size();
@@ -115,13 +118,11 @@ class P2PAL : public Outputs
     typedef std::vector<std::map<PEAT_MPI_Request, std::list<MAT_P2P_Record *>>> request_queues_type;
     typedef std::vector<std::map<P2P_Event_Key, std::list<MAT_P2P_Record *>>> matching_event_type;
 
-    friend std::ostream &operator<<(std::ostream &dbg, const P2PAL &rec);
-    friend std::ostream &operator<<(std::ostream &dbg, const P2PAL::matching_event_type &queue);
-
   private:
     // typedef std::map<PEAT_Rank, std::map<PEAT_MPI_Request, std::list<MAT_P2P_Record> > >queues_type;
     matching_event_type matching_queues[qt_size]; // send - 0 recv - 1
     std::map<PEAT_Rank, std::map<PEAT_MPI_Message, PEAT_MPI_Translation_Message>> matching_messages;
+    std::vector<PEAT_Num> unknown_messages; // [receiving rank]: MPI_(I)mrecv whose MPI_(I)mprobe the trace doesn't have
     PTP *ptp;
     GPU *gpu;
     Communicators* comm_store;
@@ -135,21 +136,48 @@ class P2PAL : public Outputs
         matching_queues[0].resize(size);
         matching_queues[1].resize(size);
         held_receives.resize(size);
+        unknown_messages.resize(size);
+        waiting_probes.resize(size);
     }
     /* Wildcard receives. A nonblocking receive posted with MPI_ANY_SOURCE and/or MPI_ANY_TAG learns its source and tag
        only from its completion, and until then it could take any message on its communicator that a later receive
        would otherwise get. So from its posting on, every receive of that rank on that communicator is held back (in
        posting order) until all wildcard receives ahead of it are resolved; then they enter the matching queues in
        posting order and are paired with the sends already waiting. Sends are never held. */
-    void drop_wildcard_barrier(const PEAT_Rank rank, MAT_P2P_Record *record); // cancelled/freed before it completed
+    void drop_wildcard_barrier(const PEAT_Rank rank, MAT_P2P_Record *record); // freed before it completed
+    /* MPI_Cancel only marks the request: the completion tells whether the cancel succeeded, its size is PEAT_SIZE_CANCELLED then.
+       withdraw_request() takes the cancelled operation out of the matching and binds it to its MPI_Cancel; false: not cancelled,
+       or paired already. One freed after MPI_Cancel, or never seen completed, is taken as cancelled.
+       A peer may be read before that completion, so a rank that calls MPI_Cancel at all has its nonblocking operations
+       paired only after they complete (awaits_completion()), what is left at the end of the trace. */
+    void cancel_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &cancel);
+    PEAT_Bool withdraw_request(const PEAT_Rank rank, MAT_P2P_Record *record, PEAT_Bool is_remote);
 
   private:
     std::vector<std::map<PEAT_MPI_Comm, std::list<MAT_P2P_Record *>>> held_receives; // [receiving rank][comm], posting order
+    /* Probes (MPI_Probe, MPI_Mprobe, MPI_Iprobe/MPI_Improbe that found a message). A probe sees the message that the first
+       receive of its envelope posted after it gets (messages of one envelope match receives in posting order), so when
+       that receive is paired (bind_pair) every waiting probe of the receiving rank with the envelope of the pair posted
+       before it is bound to it: PEAT_RT_Bind_Probe, written in the probing rank's file. A probe whose message is never
+       received stays unbound. */
+    struct MAT_Probe_Record {
+        PEAT_MPI_Comm comm;
+        PEAT_Rank peer;
+        PEAT_MPI_Tag tag;
+        PEAT_MPI_Func_ID func_id;
+        PEAT_Event_IDs ids;
+    };
+    std::vector<std::list<MAT_Probe_Record>> waiting_probes; // [probing rank], posting order
+    void bind_probes(const MAT_P2P_Record &send, const MAT_P2P_Record &recv);
+    PEAT_Bool end_of_trace = false;
+    PEAT_Bool awaits_completion(const MAT_P2P_Record &r) const { return r.request > 0 && !r.completed && !end_of_trace && comm_store->cancelling_ranks.count(r.rank); }
+    void withdraw_cancelled(); // end of the trace
     PEAT_Bool unresolved_wildcard(const MAT_P2P_Record &r) const { return !r.is_send && r.request > 0 && is_wild_card(r); }
     PEAT_Bool hold_receive(const PEAT_Rank rank, MAT_P2P_Record *record);
     void release_receives(const PEAT_Rank rank, const PEAT_MPI_Comm comm);
     void release_all_receives(); // end of the trace: whatever is still held goes to the queues as it is
     void match_waiting_sends(const PEAT_Rank recv_rank, const MAT_P2P_Record &recv);
+    void match_waiting(const MAT_P2P_Record &record); // the same for a completed (or withdrawn) operation of either kind
     void bind_pair(std::list<MAT_P2P_Record *>::iterator send_it, std::list<MAT_P2P_Record *>::iterator recv_it);
 
   public:
@@ -188,6 +216,5 @@ class P2PAL : public Outputs
 
     friend class Request;
 };
-std::ostream &operator<<(std::ostream &dbg, const MAT_P2P_Record &rec);
 
 #endif // __P2PAL_H__

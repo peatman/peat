@@ -22,7 +22,6 @@
 #include "utils.h"
 
 #include <assert.h>
-#include <sstream>
 #include <stdexcept>
 
 Phase::Phase(Tractor_Event& t) : func_id(t.func_id), ids(t.ids), thread_id(t.thread_id), addrs(t.addrs), tsc_u_time(t.tsc_u_time), tsc_time(t.tsc_time) {}
@@ -38,6 +37,21 @@ void Tractor_Event::write_trace_line(File_Storage_GZ *out) const
                 tsc_time.pe.out);
     for (PEAT_Num i = 0; i < addrs.size(); i++) {
         out->printf(rank, ":%lld", addrs.at(i));
+    }
+    out->printf(rank, "\n");
+}
+
+void Tractor_Event::write_params_line(File_Storage_GZ *out) const
+{
+    out->printf(rank, "%s:%zu:%zu:%zu", global_func_id.name_by_idx(func_id), params.size(), out_params.size(), extra_params.size());
+    for (size_t p = 0; p < params.size(); p++) {
+        out->printf(rank, ":%llx", params[p]);
+    }
+    for (size_t p = 0; p < out_params.size(); p++) {
+        out->printf(rank, ":%llx", out_params[p]);
+    }
+    for (size_t p = 0; p < extra_params.size(); p++) {
+        out->printf(rank, ":%llx", extra_params[p]);
     }
     out->printf(rank, "\n");
 }
@@ -69,7 +83,7 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     num_children = hdr.num_children;
     const int b = hdr.payload;       // function name on the function-specific line, its parameters follow
     const int h = hdr.trace_payload; // first tsc on the trace-specific line
-    func_id = model_id.translate_function_id(line_mpi.at(b)); // names and the collector's numeric ids
+    func_id = model_id.get_function_id(line_mpi.at(b)); // names and the collector's numeric ids
 
     if (read_times) { // not in matching_only mode
         extract(tsc_time.func.in, line_trace.at(h), 10);
@@ -118,8 +132,8 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     }
 
     func_class = PEAT_PROP_CLASS_LOCAL; /* (default decision) */
-    landbuf.buf_size = -1;
-    landbuf.buf_count = -1;
+    landbuf.buf_size = PEAT_INVALID_SIZE;
+    landbuf.buf_count = PEAT_INVALID_SIZE;
     // class dependent part
     if (func_id >= MPI_START_FILE_GROUP && func_id < MPI_END_FILE_GROUP) {
         func_class = PEAT_PROP_CLASS_FIO;
@@ -260,16 +274,56 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     if (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) {
         func_class = PEAT_PROP_CLASS_OMPT;
         // tractor writes kind:endpoint:task_data:parallel_data:addr_id after the function id (tractor.cpp, OMPT group)
-        OMPT.kind = -1;
-        OMPT.endpoint = -1;
-        OMPT.task_data = -1;
-        OMPT.parallel_data = -1;
-        OMPT.addr_id = -1;
+        OMPT.kind = PEAT_INVALID_INDEX;
+        OMPT.endpoint = PEAT_INVALID_INDEX;
+        OMPT.task_data = PEAT_INVALID_INDEX;
+        OMPT.parallel_data = PEAT_INVALID_INDEX;
+        OMPT.addr_id = PEAT_INVALID_INDEX;
         extract(OMPT.kind, line_mpi.at(b + 1));
         extract(OMPT.endpoint, line_mpi.at(b + 2));
         extract(OMPT.task_data, line_mpi.at(b + 3));
         extract(OMPT.parallel_data, line_mpi.at(b + 4));
         extract(OMPT.addr_id, line_mpi.at(b + 5));
     }
+    if (read_times && func_class == PEAT_PROP_CLASS_LOCAL) {
+        for (PEAT_Num i = b + 1; i < static_cast<PEAT_Num>(line_mpi.size()); i++) {
+            function_fields += ":";
+            function_fields += line_mpi.at(i);
+        }
+    }
 }
- 
+
+
+std::string Phase::to_string() const
+{
+    return peat_format("{{{},{},{},{}}}", global_func_id.name_by_idx(func_id), peat_ids_string(ids), tsc_time.func.in, tsc_time.func.out);
+}
+
+std::string Tractor_Event::to_string() const
+{
+    std::string out = peat_format("r{} ", rank);
+    switch (func_class) {
+    case PEAT_PROP_CLASS_PROBE:
+    case PEAT_PROP_CLASS_P2P:
+        out += peat_format("comm:{} size:{} tag:{} peer:{} req:{} message:{}", P2P.comm, P2P.transfered_bytes, P2P.tag, P2P.peer, P2P.request, P2P.message);
+        break;
+    case PEAT_PROP_CLASS_REQUEST:
+        out += peat_format("req_in:{} req_done:{} flag:{}", Requests.input_request_num, Requests.triggered_request_num, Requests.flag);
+        break;
+    case PEAT_PROP_CLASS_COLLECTIVE:
+        out += peat_format("comm:{} size:{} rw_f0:{} rw_f1:{} root:{} req:{}", Collective.comm, Collective.bytes, Collective.rw_fields0, Collective.rw_fields1, Collective.root, Collective.request);
+        break;
+    case PEAT_PROP_CLASS_COMM:
+        out += peat_format("comm:{} newcomm:{} remote_comm:{} req:{}", Comms.comm, Comms.newcomm, Comms.remote_comm, Comms.request);
+        break;
+    case PEAT_PROP_CLASS_OSC:
+        out += peat_format("comm:{} size:{} peer:{} window:{} req:{}", one_sided_comm.comm, one_sided_comm.bytes, one_sided_comm.peer, one_sided_comm.window, one_sided_comm.request);
+        break;
+    case PEAT_PROP_CLASS_FIO:
+        out += peat_format("comm:{} size:{} offset:{} fh:{} req:{}", MPIFIO.comm, MPIFIO.bytes, MPIFIO.offset, MPIFIO.fh, MPIFIO.request);
+        break;
+    default:
+        break;
+    }
+    return out + peat_format(" requests:{} send_bytes:{} recv_bytes:{} phase:{}\n", peat_list_string(requests), peat_list_string(send_bytes), peat_list_string(recv_bytes), Phase::to_string());
+}

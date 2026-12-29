@@ -33,25 +33,16 @@
 
 #include "t_defines.h"
 
-/* return index of value in the vector if one has it. used for rank search.*/
+/* index of the value in the vector, -1 if it is not there. Used for rank search: the ranks of a group come in the order
+   the application gave them, not sorted */
 template <typename T>
 int get_val(const std::vector<T> &vec, T val)
 {
-    size_t l = 0, r = vec.size() - 1;
-    int res = -1;
-    while (l <= r) {
-        size_t m = l + (r - l) / 2;
-        if (vec[m] >= val) {
-            if (vec[m] == val) {
-                res = (int)m;
-                break;
-            }
-            r = m - 1;
-        } else {
-            l = m + 1;
-        }
+    for (size_t i = 0; i < vec.size(); ++i) {
+        if (vec[i] == val)
+            return (int)i;
     }
-    return res;
+    return -1;
 }
 
 #if defined(__CPLUSPLUS__) || defined(__cplusplus)
@@ -60,6 +51,14 @@ extern "C" {
 #define T_MPI_INVALID_COMM -1
 #define T_MPI_INTRA_COMM 0
 #define T_MPI_INTER_COMM 1
+
+#define T_RANK_OUTSIDE -1 /* in the rank lists of a communicator: a process that is not in MPI_COMM_WORLD */
+
+/* a peer outside MPI_COMM_WORLD has no records in the trace: to the tools it is no peer at all */
+static inline int known_peer(int world_rank)
+{
+    return world_rank == T_RANK_OUTSIDE ? MPI_PROC_NULL : world_rank;
+}
 
 static bool compare_ranks(const std::vector<int>& comm1_ranks, const std::vector<int>& comm2_ranks) {
     if (comm1_ranks.size() != comm2_ranks.size()) {

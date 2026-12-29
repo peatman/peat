@@ -79,9 +79,15 @@ enum PEAT_DIRECTION {
 };
 
 /******************************   End of scalar Common types ******************************/
+/* "Not known" of the scalar types. A rank, a peer, a tag, a request: PEAT_ERROR_INVALID_PARAM, since -1 is MPI_PROC_NULL and MPI_ANY_TAG of MPICH. */
 #define PEAT_ERROR_INVALID_PARAM (-16)
 #define PEAT_ERROR_INVALID_TX_PARAM (-17)
 #define PEAT_ERROR_INVALID_RX_PARAM (-18)
+#define PEAT_INVALID_INDEX (-1) // an id, an index, a line, a node, a thread; the root of a collective without one, as in the trace
+#define PEAT_INVALID_CLOCK (-1) // a time, a duration, a frequency
+#define PEAT_INVALID_SIZE (-1)  // a size or a number of something
+#define PEAT_SIZE_CANCELLED (-2) // in the trace: the size of a completed request that MPI_Cancel has cancelled
+#define PEAT_ANY_RANK (-1)      // of a file storage: a file that belongs to no rank, or any of the files
 /****************************   Common MPI related scalar types ****************************/
 enum PEAT_TAGS {
     INVALID_TAG,
@@ -169,6 +175,10 @@ typedef enum PEAT_Record_Type {
     PEAT_RT_TRANSPORT_Correction_Vars,
     PEAT_RT_Func_Dev,
     PEAT_RT_Func_Split,
+    PEAT_RT_Profile_Info, // key:value, the machine a trace or a profile was taken on: cpu, cpu_freq, memory, nic, transport, mpi
+    PEAT_RT_Record_Cost,  // cpu freq:function:parent:inner:outer cpu clocks, see PET_Function_Splitter
+    PEAT_RT_Mat_Ranks, // trace.info: number of MPI ranks of mat|the p2p lines are in the files of the senders (--print_on_send)
+    PEAT_RT_Trace_Times, // trace.info: the times of the .mpi files: 0 relative, as tractor writes them, 1 absolute, as mat and pet do|their directory
     PEAT_RT_VAPA_Translation = 88, // user under conditional compilation to provide special table with VirtualAddresses translated to Physical Addresses (kernel space addresses)
     PEAT_RT_MET_P2P_Record = 100,
     PEAT_RT_MET_COLLECTIVE_Record,
@@ -342,6 +352,18 @@ static const char *print_record_type(PEAT_Record_Type id)
         break;
     case PEAT_RT_Bind_Destroying:
         return "PEAT_RT_Bind_Destroying";
+        break;
+    case PEAT_RT_Mat_Ranks:
+        return "PEAT_RT_Mat_Ranks";
+        break;
+    case PEAT_RT_Trace_Times:
+        return "PEAT_RT_Trace_Times";
+        break;
+    case PEAT_RT_Profile_Info:
+        return "PEAT_RT_Profile_Info";
+        break;
+    case PEAT_RT_Record_Cost:
+        return "PEAT_RT_Record_Cost";
         break;
     case PEAT_RT_Sync_Point:
         return "PEAT_RT_Sync_Point";

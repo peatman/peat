@@ -22,7 +22,6 @@
 
 #include <assert.h>
 #include <iterator>
-#include <sstream>
 
 Request_Store::Request_Store(PTP *p,int v) 
 {
@@ -56,7 +55,7 @@ PEAT_Bool Request_Store::find_request(const PEAT_Rank rank, const PEAT_MPI_Reque
 }
 static PEAT_Clock created_at(const MAT_Request_Store_Record &rec)
 {
-    return rec.record ? rec.record->get_ph().tsc_u_time.func.out : -1;
+    return rec.record ? rec.record->get_ph().tsc_u_time.func.out : PEAT_INVALID_CLOCK;
 }
 PEAT_Bool Request_Store::add_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const MAT_Request_Store_Record* rec)
 {

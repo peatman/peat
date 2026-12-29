@@ -20,7 +20,6 @@
 #include "communicators.h"
 #include "utils.h"
 #include <assert.h>
-#include <sstream>
 
 GPU::GPU(
          /*
@@ -54,18 +53,7 @@ GPU::~GPU()
 void GPU::print_GPU_out(const Tractor_Event &event)
 {
 #ifdef MAT_PROCESS_MPI_OUTPUT
-    output_MPI->printf(event.rank, "%s", global_func_id.name_by_idx(event.func_id));
-    size_t num_params = event.params.size();
-    size_t num_out_params = event.out_params.size();
-    output_MPI->printf(event.rank, ":%zu", num_params);
-    output_MPI->printf(event.rank, ":%zu", num_out_params);
-    for (size_t p = 0; p < num_params; p++) {
-        output_MPI->printf(event.rank, ":%llx", event.params[p]);
-    }
-    for (size_t p = 0; p < num_out_params; p++) {
-        output_MPI->printf(event.rank, ":%llx", event.out_params[p]);
-    }
-    output_MPI->printf(event.rank, "\n");
+    event.write_params_line(output_MPI);
     event.write_trace_line(output_MPI);
 #endif
     print_GPU_bind(event);
@@ -76,9 +64,9 @@ void GPU::print_GPU_bind(const Tractor_Event &event)
     if (cur_transfer) {
         output_bind->printf(event.rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                             global_func_id.name_by_idx(cur_transfer->init.func_id),
-                            peat_ids_string(cur_transfer->init.ids).c_str(),
+                            peat_bind_ids_string(cur_transfer->init.ids).c_str(),
                             global_func_id.name_by_idx(cur_transfer->completion.func_id),
-                            peat_ids_string(cur_transfer->completion.ids).c_str());
+                            peat_bind_ids_string(cur_transfer->completion.ids).c_str());
         PEAT_Handle handle = cur_transfer->handle;
         transfers[event.rank].erase(handle);
         cur_transfer = NULL;
@@ -86,9 +74,9 @@ void GPU::print_GPU_bind(const Tractor_Event &event)
     if (cur_exec) {
         output_bind->printf(event.rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
                             global_func_id.name_by_idx(cur_exec->init.func_id),
-                            peat_ids_string(cur_exec->init.ids).c_str(),
+                            peat_bind_ids_string(cur_exec->init.ids).c_str(),
                             global_func_id.name_by_idx(cur_exec->completion.func_id),
-                            peat_ids_string(cur_exec->completion.ids).c_str());
+                            peat_bind_ids_string(cur_exec->completion.ids).c_str());
         PEAT_Handle handle = cur_exec->handle;
         executions[event.rank].erase(handle);
         cur_exec = NULL;

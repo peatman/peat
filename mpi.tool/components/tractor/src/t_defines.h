@@ -348,7 +348,13 @@ extern  ompt_finalize_tool_t ompt_finalize_tool;
 #define __msl_discard_event(tid_in, level, event, children_base) gt_info(discard_event(tid_in, level, event, children_base))
 
 #define __msl_get_tid() gt_info(get_tid())
-#define __msl_check_chain(tid, level) gt_info(t_check_chain(tid, level))
+/* A finished record: writes the full buffers out if they are written during the run. It has to follow the last stamp: that is
+   stored in the record, and one of a pair or with extras may be in a full buffer. */
+#define __msl_check_chain(tid, level) \
+    do { \
+        if (gt_info(use_realtime_dump)) \
+            gt_info(t_check_chain(tid, level)); \
+    } while (0)
 
 /* nesting: a traced call issued while another traced call of the thread is open is one level deeper */
 #define __msl_enter_call(tid) gt_info(enter_call(tid))

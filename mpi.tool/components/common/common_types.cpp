@@ -18,8 +18,6 @@
 
 #include <algorithm>
 #include <fstream>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 
 #include <cstdio>
@@ -29,12 +27,6 @@
 #include "math.h"
 #include "model_id.h"
 
-#define PEATCERR \
-    if (verbose) \
-    std::cerr
-#define PEATDBG(x)    \
-    if (verbose >= x) \
-    std::cerr
 static const char *protocol[]{
     "Reliable", "Unreliable"};
 static const char *onoff[]{
@@ -47,14 +39,6 @@ void Global_Parameters::check()
         if (target_freq != 0) {
             fprintf(stderr, "--matching-only is specified together with target frequency. Target frequency is ignored\n");
             target_freq = 0;
-        }
-        if (target_ppn != 0) {
-            fprintf(stderr, "--matching-only is specified together with target PPN. Target PPN is ignored\n");
-            target_ppn = 0;
-        }
-        if (target_numa_pp != 0) {
-            fprintf(stderr, "--matching-only is specified together with target Numa PPN. Target Numa PPN is ignored\n");
-            target_numa_pp = 0;
         }
         if (user_regions_CPI_ratio != 1.0) {
             fprintf(stderr, "--matching-only is specified together with User Regions Scale. User Regions Scale is ignored\n");
@@ -77,8 +61,6 @@ void Global_Parameters::print()
     printf("Trace Files: %s<%s|%s>.<rank>[.gz] %s%s.<rank>[.gz], %s%s[.gz].\n", trace_files.c_str(), mpi_files.c_str(), transport_files.c_str(), trace_files.c_str(), com_ext.c_str(), trace_files.c_str(), app_ext.c_str());
     if (mpi_time_file.length() > 0)
         printf("MPI Time File: %s.\n", mpi_time_file.c_str());
-    if (map_file.length() > 0)
-        printf("Map File: %s.\n", map_file.c_str());
     if (output_files.length() > 0)
         printf("Output Files : %s%s.<rank>%s[.gz].\n", trace_files.c_str(), mpi_files.c_str(), output_files.c_str());
     if (bind_files.length() > 0)
@@ -93,16 +75,6 @@ void Global_Parameters::print()
         printf("Target CPU Frequency: %lld.\n", target_freq);
     }
     printf("Eager Thresholds: intranode %lld, Internode:%lld\n", smp_eager_threshold, nic_eager_threshold);
-    if (target_ppn == 0) {
-        printf("Target PPN: as input,");
-    } else {
-        printf("Target PPN: %d,", target_ppn);
-    }
-    if (target_numa_pp == 0) {
-        printf("Numa PPN: as input.\n");
-    } else {
-        printf("Numa PPN: %d.\n", target_numa_pp);
-    }
     printf("Target User Regions CPI Ratio: %lf\n", user_regions_CPI_ratio);
     printf("Target MPI CPI Ratio: %lf.\n", MPI_CPI_ratio);
     if (matching_only) {
@@ -177,16 +149,14 @@ void User_Region::process(PEAT_Ratio window)
 // Address_File_Storage::Address_File_Storage(const std::string &path, const std::string &user_region_file_name, const std::string &file_name, const std::string &com_file_ext, const std::string &app_file_ext, const std::set <PEAT_Rank>& rank_set, int flags, const Model_ID* id)
 //	:  num_addrs(-1), m_id(id)
 Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int flags, const Model_ID *id)
-    : num_addrs(-1), m_id(id)
+    : num_addrs(PEAT_INVALID_SIZE), m_id(id)
 {
     //	user_region_store = new Address_File_Storage(globals.input_path, globals.user_region_file, globals.trace_files, globals.com_ext, globals.app_ext, globals.rank_set, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, &modelIdStorage);
 
-    std::map<PEAT_Rank, std::string> user_region_file = get_file_names(globals.input_path, globals.trace_files, globals.com_ext, globals.rank_set, true);
+    std::map<PEAT_Rank, std::string> user_region_file = get_file_names(get_source_path(globals), globals.trace_files, globals.com_ext, globals.rank_set, true);
     File_Storage_GZ com_ext(user_region_file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
     if (!com_ext.is_any_file_good()) {
-        std::ostringstream errTxt;
-        errTxt << "Trace is not usable. Can't open file " << globals.user_region_file + globals.com_ext;
-        throw std::runtime_error(errTxt.str());
+        throw std::runtime_error(peat_format("Trace is not usable. Can't open file {}", globals.user_region_file + globals.com_ext));
     }
     lines.clear();
     PEAT_Num app_rank_num = com_ext.get_number_of_files();
@@ -211,17 +181,15 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
     }
     {
         std::map<PEAT_Rank, std::string> file_names;
-        file_names[0] = globals.input_path + DIR_DELIMITER + globals.trace_files + globals.app_ext;
+        file_names[0] = get_source_path(globals) + DIR_DELIMITER + globals.trace_files + globals.app_ext;
         File_Storage_GZ app_File(file_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
         if (!app_File.is_file_good(0)) {
-            std::ostringstream tmp;
-            tmp << "Can't open Application file  " << file_names[0];
-            throw std::runtime_error(tmp.str());
+            throw std::runtime_error(peat_format("Can't open Application file  {}", file_names[0]));
         } else {
             PEAT_Bool hasMoreLines = true;
             while (hasMoreLines) {
-                hasMoreLines = app_File.read_lines(lines, -1, ':');
-                parse(lines, -1);
+                hasMoreLines = app_File.read_lines(lines, PEAT_ANY_RANK, ':');
+                parse(lines, PEAT_ANY_RANK);
             }
         }
     }
@@ -232,12 +200,12 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
                 file_names[0] = globals.input_path + DIR_DELIMITER + globals.user_region_file;
                 UR_File = new File_Storage_GZ(file_names, flags, NULL, globals.verbose);
                 if (!UR_File->is_file_good(0)) {
-                    std::cerr << "Can't open User Regions file  " << file_names[0] << "\n";
+                    peat_print(stderr, "Can't open User Regions file  {}\n", file_names[0]);
                 } else {
                     PEAT_Bool hasMoreLines = true;
                     while (hasMoreLines) {
-                        hasMoreLines = UR_File->read_lines(lines, -1, ':');
-                        parse(lines, -1);
+                        hasMoreLines = UR_File->read_lines(lines, PEAT_ANY_RANK, ':');
+                        parse(lines, PEAT_ANY_RANK);
                     }
                 }
             } else {
@@ -246,10 +214,8 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
         } else {
             std::map<PEAT_Rank, std::string> file_names = user_region_file;
             if (globals.user_region_file.length() > 0) {
-                char t_buf[32];
                 for (std::map<PEAT_Rank, std::string>::iterator file_it = file_names.begin(); file_it != file_names.end(); ++file_it) {
-                    sprintf(t_buf, ".%d", file_it->first);
-                    file_it->second = globals.input_path + DIR_DELIMITER + globals.user_region_file + t_buf;
+                    file_it->second = globals.input_path + DIR_DELIMITER + globals.user_region_file + "." + std::to_string(file_it->first);
                 }
                 UR_File = new File_Storage_GZ(file_names, flags, NULL, globals.verbose);
             } else {
@@ -278,11 +244,11 @@ void PEAT_Record_Header::parse(const String_Split &trace_line, int id_columns)
 
 std::string peat_ids_string(const PEAT_Event_IDs &ids)
 {
-    char buf[32];
     std::string out;
     for (size_t i = 0; i < ids.size(); i++) {
-        snprintf(buf, sizeof(buf), i == 0 ? "%lld" : ":%lld", static_cast<long long>(ids[i]));
-        out += buf;
+        if (i > 0)
+            out += ':';
+        out += std::to_string(ids[i]);
     }
     return out;
 }
@@ -295,6 +261,28 @@ int peat_ids_parse(const String_Split &line, int pos, int columns, PEAT_Event_ID
     for (int i = 0; i < columns; i++)
         extract(ids[i], line.at(pos + i));
     return pos + columns;
+}
+
+std::string peat_bind_ids_string(const PEAT_Event_IDs &ids, const PEAT_Event_IDs &init_ids)
+{
+    std::string out = peat_ids_string(ids);
+    if (init_ids.empty()) {
+        for (size_t i = 0; i < ids.size(); i++)
+            out += ":-1";
+    } else {
+        out += ":";
+        out += peat_ids_string(init_ids);
+    }
+    return out;
+}
+
+int peat_bind_ids_parse(const String_Split &line, int pos, int columns, PEAT_Event_IDs &ids, PEAT_Event_IDs &init_ids)
+{
+    pos = peat_ids_parse(line, pos, columns, ids);
+    pos = peat_ids_parse(line, pos, columns, init_ids);
+    if (init_ids[0] < 0)
+        init_ids.clear();
+    return pos;
 }
 
 int peat_ids_level(const PEAT_Event_IDs &ids)
@@ -310,13 +298,7 @@ int peat_ids_level(const PEAT_Event_IDs &ids)
 
 std::string peat_record_header_string(const std::vector<PEAT_UID> &ids, PEAT_Thread thread_id, PEAT_Signed_Num num_children)
 {
-    char buf[32];
-    std::string out = peat_ids_string(ids);
-    snprintf(buf, sizeof(buf), ":%d", static_cast<int>(thread_id));
-    out += buf;
-    snprintf(buf, sizeof(buf), ":%d", static_cast<int>(num_children));
-    out += buf;
-    return out;
+    return peat_ids_string(ids) + ":" + std::to_string(thread_id) + ":" + std::to_string(num_children);
 }
 
 std::string PEAT_Record_Header::to_string() const
@@ -369,7 +351,7 @@ void Address_File_Storage::parse(const String_Split &lines, const PEAT_Rank rank
             if (weighted != weighted) { // check for NaN
                 weighted = 0.0;
             }
-            std::cerr << "Tag is deprecated: " << event << " line " << lines << std::endl;
+            peat_print(stderr, "Tag is deprecated: {} line {}\n", (int)event, lines.to_string());
             // metricsWeighted[rank] = weighted;
             break;
         }
@@ -442,9 +424,8 @@ void Address_File_Storage::put_records(const User_Region_Store &user_regions)
         }
         num = 0;
         for (std::vector<PEAT_UID>::const_iterator addr_it = addrs.cbegin(); addr_it != addrs.cend(); ++addr_it) {
-            char t_buf[1024];
-            sprintf(t_buf, "%d", num++);
-            UR_File->printf(0, ":%*s%*s", PRINT_PARAMETERS(ADDRESS_VALUE_WIDTH, t_buf));
+            const std::string number = std::to_string(num++);
+            UR_File->printf(0, ":%*s%*s", PRINT_PARAMETERS(ADDRESS_VALUE_WIDTH, number.c_str()));
         }
         UR_File->printf(0, "\n");
         SEPARATORGZ(UR_File, rank_it->first, sep_length);
@@ -520,8 +501,7 @@ void Address_File_Storage::put_records(const User_Region_Store &user_regions)
 void Address_File_Storage::put_string(const char *str, PEAT_Rank rank)
 {
     UR_File->puts(rank, str);
-    std::cerr << "Rank " << rank << std::endl
-              << str << std::endl;
+    peat_print(stderr, "Rank {}\n{}\n", rank, str);
 }
 
 gzFile Address_File_Storage::get_file(PEAT_Rank rank)
@@ -560,7 +540,7 @@ void Address_File_Storage::put_value(const PEAT_Rank rank, const User_Address_Ke
 void Address_File_Storage::process_user_region_table(const String_Split &line)
 {
     // format PEAT_RT_User_Regions:rank:
-    PEAT_Rank rank = -1;
+    PEAT_Rank rank = PEAT_ERROR_INVALID_PARAM;
     PEAT_Ratio ratio = 1.0;
     std::vector<PEAT_UID> addrs;
     std::vector<PEAT_UID> obj_ids;
@@ -648,7 +628,7 @@ PEAT_UID Address_File_Storage::convert_obj_id_beetween_ranks(const PEAT_UID objI
             }
         }
     }
-    return -1;
+    return PEAT_INVALID_INDEX;
 }
 User_Address_Info *Address_File_Storage::get_addr_by_id(const PEAT_Rank rank, const PEAT_UID addr_id)
 {
@@ -661,13 +641,13 @@ User_Address_Info *Address_File_Storage::get_addr_by_id(const PEAT_Rank rank, co
             return &it->second;
         }
     }
-    std::cerr << "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded address " << addr_id << "\n";
+    peat_print(stderr, "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded address {}\n", addr_id);
     return &empty_info;
 }
 
 PEAT_UID Address_File_Storage::get_obj_id_by_name(const std::string &str, const PEAT_Rank rank)
 {
-    PEAT_UID obj_id = -1;
+    PEAT_UID obj_id = PEAT_INVALID_INDEX;
     const std::map<PEAT_UID, User_Address_Info> &rankAddr = appAddresses.at(rank);
     for (std::map<PEAT_UID, User_Address_Info>::const_iterator it = rankAddr.begin(); it != rankAddr.end(); ++it) {
         if (it->second.full_path == str) {
@@ -676,30 +656,9 @@ PEAT_UID Address_File_Storage::get_obj_id_by_name(const std::string &str, const 
         }
     }
     if ((PEAT_UID)-1 == obj_id) {
-        std::cerr << "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded binary " << str << "\n";
+        peat_print(stderr, "Address_File_Storage::get_addr_id_by_addr_value Can't find coresponded binary {}\n", str);
     }
     return obj_id;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const User_Address_Key &addr)
-{
-    std::string delim("|");
-    for (std::vector<PEAT_UID>::const_iterator addr_it = addr.addrs.cbegin(); addr_it != addr.addrs.cend(); ++addr_it) {
-        dbg << (*addr_it) << delim << delim;
-        ;
-    }
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const User_Address_Info &addr)
-{
-    /*
-    string delim("|");
-    dbg << dec << addr.objectNameID << delim
-        << hex << addr.addressOffset << delim
-        << dec << addr.name;
-    */
-    return dbg;
 }
 
 void peat_throw_error(const char *str)

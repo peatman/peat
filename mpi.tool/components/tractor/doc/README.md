@@ -106,14 +106,15 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_COMPRESS_EVENTS=<value>     - compress recorded events (default: off/0)
        export PEAT_TRACTOR_PRINT_ALL_STAT=1|0          - print statistics for all functions even with zero occurrences (default: off)
        export PEAT_TRACTOR_PRINT_FUNC_NAMES=1|0        - print MPI function names during the run (default: off)
-       export PEAT_TRACTOR_USE_SIGNALS=1|0             - install signal handlers for clean trace flushing on crash/termination (default: off)
+       export PEAT_TRACTOR_USE_SIGNALS=1|0             - install signal handlers for clean trace flushing on crash/termination (default: off). The process then ends by the signal
+                                                          (or by the handler of the application), after PEAT_TRACTOR_ABORT_SLEEP seconds at the latest
        export PEAT_TRACTOR_PARSE_OPENMP=1|0            - parse OpenMP (OMPT) events when built with OMPT support (default: on)
        export PEAT_TRACTOR_FULL_OMPT_UNWIND=<value>    - depth of OMPT call-stack unwinding (default: 0)
        export PEAT_TRACTOR_ABORT_SLEEP=<seconds>       - seconds to sleep before aborting on fatal error, to allow ranks to flush their files (default: 300)
        export PEAT_TRACTOR_COLLECT_FAB=1|0             - collect fabric-level (PSM2/Verbs) events, when PEAT_TRACTOR_WRITE_TRACE is on
        export PEAT_TRACTOR_INCLUDE_EVENTS / PEAT_TRACTOR_EXCLUDE_EVENTS="comma_separated_ids" - include/exclude particular MPI functions from recording (see mpifuncids.h for IDs). If both are specified, PEAT_TRACTOR_EXCLUDE_EVENTS is ignored.
        export PEAT_TRACTOR_INCLUDE_FULL_STACK_EVENTS / PEAT_TRACTOR_EXCLUDE_FULL_STACK_EVENTS="comma_separated_ids" - same, but controls which events get full-stack (multi-level) return-address resolution.
-       export PEAT_TRACTOR_BOUNDARIES=<value>          - restrict tracing to a boundary range
+       export PEAT_TRACTOR_BOUNDARIES=<comma_separated_values> - bounds of the message size groups in the statistics of the .com file
        export PEAT_TRACTOR_PCONTROL=<value>            - enable MPI_Pcontrol-gated tracing; >0 activates PEAT_TRACTOR_PCONTROL_FUNCS filtering
        export PEAT_TRACTOR_PCONTROL_FUNCS="comma_separated_ids" - functions counted even outside of MPI_Pcontrol region
 
@@ -121,7 +122,7 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_USE_PTPD=1|0                - enable PTP Daemon (default: off)
        export PEAT_TRACTOR_PTPD_EXECUTABLE=<PEAT_ROOT>/bin/<compiler>/ptpd<specifiers> - PTP daemon executable. Library will try to determine it if not specified. Aborts if it fails.
        export PEAT_TRACTOR_PTPD_NODEFILE=<path>         - make sure that tractor is allowed to WRITE into that file. ptpd-nodes-$(PEAT_TRACTOR_FILE) is the default.
-       export PEAT_TRACTOR_PTPD_OUTPUT=<path>           - make sure that tractor is allowed to WRITE into that file. ptpd-$(PEAT_TRACTOR_FILE) is the default.
+       export PEAT_TRACTOR_PTPD_OUTPUT=<path>           - make sure that tractor is allowed to WRITE into that file. $(PEAT_TRACTOR_FILE).ptp is the default, the name mat, ctt and qTV look for next to the trace.
        export PEAT_TRACTOR_PTPD_UI=<update_interval_in_microseconds> - default is 100000 (0.1 sec).
        export PEAT_TRACTOR_PTPD_TIMENODE=<hostname>     - if specified tractor will use this dedicated node as ptpd root (otherwise the 1st node is used).
 
@@ -150,7 +151,7 @@ The remainder of this file is legacy documentation, kept for historical referenc
            mpiexec.hydra -bootstrap ssh  -genvall -perhost 4 -f newnodes.txt -genv LD_PRELOAD ../../../lib/intel/libtractor.impi.so -np 33 /panfs/projects/innl/aknyaze1/IMB_3.1/src/IMB-MPI1 >IMB-MPI1.debug.log #-iter 10,4,1 >IMB-MPI1.debug.log
         manual:
            cat $LSB_DJOB_HOSTFILE | uniq | sed 1d > newnodes.txt
-           mpiexec.hydra -bootstrap ssh  -genvall -perhost 1 -f $LSB_DJOB_HOSTFILE -n `cat $LSB_DJOB_HOSTFILE | uniq |wc -l` ../../../bin/intel/ptpd.impi 1000000 ptpd-IMB-MPI1.log 1 &
+           mpiexec.hydra -bootstrap ssh  -genvall -perhost 1 -f $LSB_DJOB_HOSTFILE -n `cat $LSB_DJOB_HOSTFILE | uniq |wc -l` ../../../bin/intel/ptpd.impi 1000000 tractor_t.ptp.gz wb 1 &
            mpiexec.hydra -bootstrap ssh  -genvall -perhost 4 -f newnodes.txt -genv LD_PRELOAD ../../../lib/intel/libtractor.impi.so -np 33 /panfs/projects/innl/aknyaze1/IMB_3.1/src/IMB-MPI1 >IMB-MPI1.debug.log #-iter 10,4,1 >IMB-MPI1.debug.log
            ssh `cat $LSB_DJOB_HOSTFILE | head -1` killall ptpd.impi 
 

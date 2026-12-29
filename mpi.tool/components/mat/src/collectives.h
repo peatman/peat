@@ -35,23 +35,24 @@
 #define UPDATE_FIRST_ENTRY
 
 struct Collective_Event { // tsc_u_time is for debugging purposes only!
-    Collective_Event() : request(0), permanent_request(0), comm(0) {}
+    Collective_Event() : request(0), permanent_request(0), comm(0), root(PEAT_INVALID_INDEX) {}
     Collective_Event(const Tractor_Event& s);
+    std::string to_string() const { return peat_format("{},{}", tsc_time.func.in, tsc_time.func.out); }
     // PEAT_Collective_Bytes send_bytes,recv_bytes;
     //  std::vector<PEAT_Addr> addrs;
     std::vector<PEAT_UID> addrs;
     PEAT_Time tsc_time, tsc_u_time;
     PEAT_MPI_Request request, permanent_request;
     PEAT_MPI_Comm comm;
+    PEAT_Rank root; // as the rank passed it: a rank of comm, MPI_ROOT or MPI_PROC_NULL of an intercommunicator
     Phase ph;
 };
 
 struct Collective_Entry {
-    Collective_Entry() : comm(0), func_id(TMPI_FUNC_ID_NONE), size(0), root(-1), pc_level(-1) {}
+    Collective_Entry() : comm(0), func_id(TMPI_FUNC_ID_NONE), size(0), pc_level(PEAT_INVALID_INDEX) {}
     PEAT_MPI_Comm comm;
     PEAT_MPI_Func_ID func_id;
     PEAT_Rank size; // Number of ranks in collective
-    PEAT_Rank root;
     int pc_level;
     std::map<PEAT_Rank, Collective_Event*> coll_events_list; // map<source_rank, destination_properties>
     PEAT_Collective_Bytes send_bytes, recv_bytes;
@@ -69,7 +70,7 @@ struct collective_key {
     PEAT_MPI_Comm comm;
     PEAT_Num func_id;
     collective_key(PEAT_MPI_Comm c, PEAT_Num f) : comm(c), func_id(f) {}
-    friend std::ostream &operator<<(std::ostream &dbg, const collective_key &key);
+    std::string to_string() const { return peat_format("comm {} func_id: {}", comm, func_id); }
     PEAT_Bool operator<(const collective_key &key) const
     {
         if (comm < key.comm) {
@@ -95,7 +96,7 @@ struct MAT_Collective_Record {
     std::string comp_func;
     PEAT_Rank root, size;
     PEAT_MPI_Comm comm;
-    MAT_Collective_Record() : root(-1), size(-1), comm(0)
+    MAT_Collective_Record() : root(PEAT_INVALID_INDEX), size(PEAT_INVALID_SIZE), comm(0)
     {
         func_id = TMPI_FUNC_ID_NONE;
     };
@@ -192,7 +193,6 @@ class Collectives : public Outputs
 #define coll_get_value(x, y) x->y
 #define coll_get_record(x) *x
 
-    // friend std::ostream &operator<<(std::ostream &dbg, const Collectives &rec);
     std::map<int, std::map<MAT_Collective_Record, MAT_Collective_Clocks>> printed_collective;
 
     PEAT_Bool update_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase& phase, Collective_Event* event, PEAT_Bool is_remote);

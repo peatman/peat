@@ -24,12 +24,6 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
-#define ctt_out           \
-    if (globals.verbose) \
-    std::cout
-#define ctt_dbg(x)            \
-    if (globals.verbose > x) \
-    std::cerr
 
 PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String_Split &line_trace, PEAT_Bool second_line)
 {
@@ -44,14 +38,13 @@ PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String
         line_trace.clear();
         input_MPI->read_record(line_mpi, line_trace, rank, ':');
     }
-    // ctt_dbg(0) << "P" << rank << std::endl;
     if (line_mpi.empty() || line_trace.size() < 2) {
         return false;
     }
     PEAT_Record_Header hdr; // ids, thread and nesting of the record
     user_region_store->parse_record_header(hdr, line_trace, rank);
     // report/filter by function name also when the collector wrote numeric ids
-    const PEAT_MPI_Func_ID func_id = model_id.translate_function_id(line_mpi.at(hdr.payload));
+    const PEAT_MPI_Func_ID func_id = model_id.get_function_id(line_mpi.at(hdr.payload));
     std::string mpi_func = (func_id != TMPI_FUNC_ID_NONE) ? global_func_id.name_by_idx(func_id) : line_mpi.at(hdr.payload);
     if (globals.func_set.count(mpi_func) < 1 && (!globals.func_set.empty())) {
         if (!second_line && global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX)) { // skip the receive part of a send-receive too
@@ -246,7 +239,7 @@ void CTT::process()
                         printf("Message Size:%lld\n", func_it->p2p.size);
                         break;
                     case PEAT_PROP_CLASS_COLLECTIVE: {
-                        std::map<PEAT_Rank, PEAT_Rank> comm = com_store->get_ranks_map_from_comm(func_it->coll.comm_id);
+                        std::map<PEAT_Rank, PEAT_Rank> comm = com_store->get_ranks_map_from_comm(func_it->coll.comm_id, func_it->rank);
                         printf("\t\tComm: ID:%x Ranks:%zu ", func_it->coll.comm_id, comm.size());
                         printf("Message Sizes: %lld %lld\n\t\t", func_it->coll.aggr_send_size, func_it->coll.aggr_recv_size);
                         for (std::map<PEAT_Rank, PEAT_Rank>::const_iterator rank_it = comm.cbegin(); rank_it != comm.cend(); ++rank_it) {

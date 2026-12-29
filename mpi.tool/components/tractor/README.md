@@ -25,6 +25,13 @@ See [doc/README.md](doc/README.md) for older build/usage/trace-format documentat
 - `doc/` - readme and trace format description documents.
 - `Build.sh`/`BuildAllg.sh`/`BuildAlli.sh` - build scripts for GNU/Intel toolchains across supported MPI.
 
+## Not supported: MPI_Comm_spawn
+
+Processes the application starts by `MPI_Comm_spawn` or `MPI_Comm_spawn_multiple` are not traced, and there are no plans to
+support them: they have an `MPI_COMM_WORLD` of their own, so theirs would be a second, unrelated trace. tractor switches itself
+off in them with one message. The processes that spawn them are traced as usual; in their trace the spawned processes are
+rank -1 in the communicators that have them (`MPI_Intercomm_merge`), and messages to and from them have no peer.
+
 ## Known issues
 
 ### MPI-IO on stock (unpatched) MPICH-based MPIs: ROMIO's internal calls leak into the trace
@@ -88,7 +95,7 @@ export PEAT_TRACTOR_WRITE_TRACE=0 Do not write main trace file if you want only 
 export PEAT_TRACTOR_USE_REALTIME_DUMP=1 dump events once the buffer is full. Decreases tractor memory footprint but increases 
 intrusiveness.
 export PEAT_TRACTOR_RETURN_LEVELS={comma separated list} (no spaces or other delimiters allowed), Return levels for stack unwind 
-    recording. Example: "0,3,7" will save 3 levels 0-th, 3-rd and 7-th. Default "0".
+    recording. Example: "0,3,7" will save 3 levels 0-th, 3-rd and 7-th (from the lowest one up, whatever the order given). Default "0".
     Levels > 0 walk the frame-pointer chain, so the application (and any library between it and MPI) must be
     compiled with -fno-omit-frame-pointer; without it the stack walk crashes.
 export PEAT_TRACTOR_INCLUDE_EVENTS={comma separated list} (no spaces or other delimiters allowed) a list of mpi functions with will be 
@@ -101,7 +108,8 @@ stack unwind (useful if some functions like MPI_Init is located on top and other
 
 export PEAT_TRACTOR_RESOLVE=0 - do not resolve communicators and ranks i.e. write them "as is". Sometimes usefull for debugging purposes. 
 export PEAT_TRACTOR_BOUNDARIES={comma separated list} (no spaces or other delimiters allowed) a list of boundaries which groups message 
-    sizes (for statistic section in ".com" file). Default is {0,16,64,256,16384,262144,LLONG_MAX}.
+    sizes (for statistic section in ".com" file), in any order; 0 and LLONG_MAX are added, so every size has a group.
+    Default is {0,16,64,256,16384,262144,LLONG_MAX}.
 export PEAT_TRACTOR_MIN_ADDRESS=<min_adress>
 export PEAT_TRACTOR_MAX_ADDRESS=<max_adress>
     are system specific. Usualy user should leave them blank.
@@ -112,7 +120,7 @@ export PEAT_TRACTOR_FULL_OMPT_UNWIND full (1) or partial (1st caller) (0) unwind
 PTP Daemon can be executed either by hand using "&" or by tractor itself using values below
 
 export PEAT_TRACTOR_PTPD_EXECUTABLE=<ptpd_daemon_executable> - if omitted tractor will attempt to identify correct daemon by itself
-export PEAT_TRACTOR_PTPD_OUTPUT=<output_file> - if omitted tractor will use it own predefined name
+export PEAT_TRACTOR_PTPD_OUTPUT=<output_file> - if omitted, <trace name>.ptp in the trace directory; mat, ctt and qTV read only that name
 export PEAT_TRACTOR_PTPD_NODEFILE=<nodefile> - the file must exist and contains correct nodes list. if omitted tractor will build it by itself.  
 export PEAT_TRACTOR_PTPD_TIMENODE=<timenode_hostname> - if omitted timenode won't be used.
 export PEAT_TRACTOR_PTPD_UI=<update_interval_in_microseconds> - default (if omitted) 100000 usec (0.1 sec)
@@ -127,7 +135,7 @@ mpiexec.hydra -launcher ssh -genvall -genv LD_PRELOAD $LD_PRELOAD <your_usual_pa
 (adding -genvall and -launcher ssh is strongly suggested)
 
 b. (with ptpd executed manually)
-  mpiexec.hydra -launcher ssh -genvall -ppn 1 -f <PEAT_TRACTOR_PTPD_NODEFILE> -n `cat <PEAT_TRACTOR_PTPD_NODEFILE> | uniq |wc -l` <PEAT_TRACTOR_PTPD_EXECUTABLE> <PTPD_UI>  <PEAT_TRACTOR_PTPD_OUTPUT> <time_node_used> &
+  mpiexec.hydra -launcher ssh -genvall -ppn 1 -f <PEAT_TRACTOR_PTPD_NODEFILE> -n `cat <PEAT_TRACTOR_PTPD_NODEFILE> | uniq |wc -l` <PEAT_TRACTOR_PTPD_EXECUTABLE> <PTPD_UI>  <PEAT_TRACTOR_PTPD_OUTPUT> wb <time_node_used> &
   mpiexec.hydra -launcher ssh -genvall -genv LD_PRELOAD $LD_PRELOAD <your_usual_parameters>
   where
   time_node_used = 1 if first entry in nodefile is time node host (otherwise 0).

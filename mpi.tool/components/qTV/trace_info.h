@@ -37,7 +37,10 @@ class Trace_Info
     qint32 num_addrs;
     qint32 num_tscs;
     qint32 num_hwcs;
-    QString path, trace_files, mpi_files, bind_files, com_ext, app_ext;
+    bool absolute_times; // of the .mpi files: written by mat or pet
+    QString path; // of the files of tractor
+    QString mpi_path; // of the .mpi files: path, for the output of mat or pet the one of trace.info
+    QString trace_files, mpi_files, bind_files, com_ext, app_ext;
     std::vector<PEAT_UID> messages_in_rank;
     std::vector<PEAT_UID> events_in_rank;
     std::vector<PEAT_MPI_Time> mpi_times;

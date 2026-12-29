@@ -20,6 +20,9 @@
     <ClInclude Include="..\common\func_id.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\common\peat_print.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\common\utils.h">
       <Filter>Header Files</Filter>
     </ClInclude>

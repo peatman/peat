@@ -29,7 +29,7 @@ struct CTT_Event {
     PEAT_Clock duration, occurences;
     PEAT_Rank rank;
     PEAT_Property func_class;
-    CTT_Event() : duration(0), occurences(0), rank(-1), func_class(PEAT_PROPERTY_NONE) {}
+    CTT_Event() : duration(0), occurences(0), rank(PEAT_ERROR_INVALID_PARAM), func_class(PEAT_PROPERTY_NONE) {}
     std::vector<PEAT_UID> addrs;
     struct p2p_properties {
         PEAT_Message_Size size;
@@ -37,7 +37,7 @@ struct CTT_Event {
         {
             return false;
         }
-        p2p_properties() : size(-1) {};
+        p2p_properties() : size(PEAT_INVALID_SIZE) {};
     } p2p;
     struct coll_properties {
         PEAT_Message_Size aggr_send_size, aggr_recv_size;
@@ -52,7 +52,7 @@ struct CTT_Event {
                 return true;
             return false;
         }
-        coll_properties() : aggr_send_size(-1), aggr_recv_size(-1), comm_id(-1) {};
+        coll_properties() : aggr_send_size(PEAT_INVALID_SIZE), aggr_recv_size(PEAT_INVALID_SIZE), comm_id(PEAT_INVALID_INDEX) {};
     } coll;
     struct req_properties {
         std::vector<PEAT_MPI_Request> reqs;

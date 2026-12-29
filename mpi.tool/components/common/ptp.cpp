@@ -16,21 +16,13 @@
  * along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <assert.h>
-#include <iostream>
-#include <sstream>
 #include <stdexcept>
 
 #include "ptp.h"
 #include "utils.h"
 
-#define PTPCERR          \
-    if (globals.verbose) \
-    std::cerr
-#define PTPDBG(x)             \
-    if (globals.verbose >= x) \
-    std::cerr
-#define rankANDnode(x) "rank " << x << " on node " << getHostName(x)
 
 PTP::PTP(const Global_Parameters &glob) : cvt_to_ns(false), globals(glob)
 {
@@ -85,6 +77,61 @@ void PTP::sync_points_to_PTPD_records()
         }
     }
 }
+// The daemon records the clocks of the nodes, a rank counts from its own timer_base: the points of the node of a rank are
+// shifted to the time stamps of the rank, those of the master to an origin common to all ranks.
+PEAT_Bool PTP::node_records_to_PTPD_records()
+{
+    if (PTPD_node_records.empty())
+        return false;
+    if (timer_base.empty()) {
+        peat_print(stderr, "The trace does not tell the timer base of the ranks. PTPD records are ignored.\n");
+        return false;
+    }
+    std::map<std::string, PEAT_Rank> host_to_node;
+    for (std::map<PEAT_Rank, std::string>::const_iterator it = PTPD_host_names.begin(); it != PTPD_host_names.end(); ++it) {
+        if (it->first >= 0)
+            host_to_node[it->second] = it->first;
+    }
+    const PEAT_Clock origin = timer_base.begin()->second;
+    for (std::map<PEAT_Rank, PEAT_Clock>::const_iterator it = timer_base.begin(); it != timer_base.end(); ++it) {
+        const PEAT_Rank rank = it->first;
+        const PEAT_Clock base = it->second;
+        std::map<std::string, PEAT_Rank>::const_iterator node_it = host_to_node.find(get_host_name(rank));
+        std::vector<Times_Sync> points;
+        if (node_it != host_to_node.end()) {
+            if (node_it->second == master_node) { // its clock is the reference
+                Times_Sync point;
+                point.t1 = point.t2 = point.t3 = point.t4 = base;
+                points.push_back(point);
+            } else if (PTPD_node_records.count(node_it->second)) {
+                points = PTPD_node_records.at(node_it->second);
+            }
+        }
+        if (points.empty()) {
+            peat_print(stderr, "No PTPD records for the node of rank {}. PTPD records are ignored.\n", rank);
+            resetPTPDRecords();
+            return false;
+        }
+        if (points.size() == 1) {
+            const PEAT_Clock second_point = 1000000000; // the shift alone is known: the same rate, at any distance
+            Times_Sync point = points.front();
+            point.t1 += second_point;
+            point.t2 += second_point;
+            point.t3 += second_point;
+            point.t4 += second_point;
+            points.push_back(point);
+        }
+        for (std::vector<Times_Sync>::iterator point = points.begin(); point != points.end(); ++point) {
+            point->t1 -= origin;
+            point->t2 -= base;
+            point->t3 -= base;
+            point->t4 -= origin;
+            parse_PTPD_record(rank, *point);
+        }
+    }
+    return true;
+}
+
 void PTP::parse(const String_Split &line, PEAT_Rank rank)
 {
     if (line.size() < 2) {
@@ -98,7 +145,6 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
     case PEAT_RT_MPM_Master_Ranks: {
         PEAT_Rank ranks = 0;
         extract(ranks, line.at(2));
-        // PTPCERR << "Adding Master GRP record. Ranks in Group " << ranks << endl;
         for (PEAT_Num i = 2; i < line.size(); ++i) { // skip MSE,id,tid,ranks
             PEAT_Rank grpRank = 0;
             extract(grpRank, line.at((int)i));
@@ -112,17 +158,17 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
     } break;
     case PEAT_RT_MPM_Nodes_Freq: {
         if (line.size() != 7) {
-            PTPCERR << "MPM misc format changed. Expected 7 columns in app file, but " << line.size() << " exists\n";
+            if (globals.verbose)
+                peat_print(stderr, "MPM misc format changed. Expected 7 columns in app file, but {} exists\n", line.size());
         }
         PEAT_Rank masterRank = 0;
         extract(masterRank, line.at(1)); // rank in master comm
         PEAT_Rank rank = 0;
         extract(rank, line.at(2)); // rank in comm world
-        PEAT_FREQ rankFreq = 0;
-        extract(rankFreq, line.at(3)); // frequency
-                                       // old variant    PEAT_FREQ rankFreq = 0; extract(rankFreq, line.at(5)); //frequency
+        PEAT_FREQ node_freq = 0;
+        extract(node_freq, line.at(3)); // frequency
         MPM_host_names[rank] = line.at(6);
-        MPM_proc_freq[rank] = rankFreq;
+        MPM_node_freq[rank] = node_freq;
         if (MPMMaster2CW.size() == masterRank) {
             MPMMaster2CW.push_back(rank);
         } else {
@@ -142,7 +188,6 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
             extract(masterRank, ranksLine.c_str());
             std::size_t linePos = 0;
             master_to_node_src[masterRank] = nodeID;
-            // PTPCERR << "Adding SMP GRP record for " << rankANDnode(rank) << " Ranks in Group " << ranks << endl;
             for (int i = 0; i < nodePPN; ++i) {
                 PEAT_Rank smpRank = 0;
                 extract(smpRank, ranksLine.c_str() + linePos);
@@ -165,7 +210,6 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
     case PEAT_RT_PTP_Ranks: {
         PEAT_Rank ranks = 0;
         extract(ranks, line.at(2));
-        // PTPCERR << "Adding Master GRP record. Ranks in Group " << ranks << endl;
         for (PEAT_Num i = 3 - master_node; i < line.size(); ++i) { // skip MSE,id,tid,ranks and master node if present
             PEAT_Rank grpRank = 0;
             extract(grpRank, line.at((int)i));
@@ -173,7 +217,8 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
         }
     } break;
     case PEAT_RT_MPM_All_Ranks_Exec_Time:
-        PTPDBG(2) << "PTP:parse. Tag is deprecated: " << event << " line " << line << std::endl;
+        if (globals.verbose >= 2)
+            peat_print(stderr, "PTP:parse. Tag is deprecated: {} line {}\n", (int)event, line.to_string());
         break;
     case PEAT_RT_Sync_Point: {
         if (rank < 0) {
@@ -207,35 +252,42 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
         extract(times.t4, line.at(4));
         sync_times[rank] = times;
     } break;
-    case PEAT_RT_PTP_Main_Record: {
-        PEAT_Rank rank = 0;
-        extract(rank, line.at(1));
-        Times_Sync ptpd_times;
-        extract(ptpd_times.t1, line.at(2));
-        extract(ptpd_times.t2, line.at(3));
-        extract(ptpd_times.t3, line.at(4));
-        extract(ptpd_times.t4, line.at(5));
-        parse_PTPD_record(rank, ptpd_times);
-        if (global_start == 0 && master_node != 0) {
-            global_start = ptpd_times.t1;
-        }
+    case PEAT_RT_App_Start_Stop_Info:
+        if (rank >= 0 && line.size() > 5)
+            extract(timer_base[rank], line.at(5));
         break;
-    }
+    case PEAT_RT_PTP_Main_Record: { // node:core at t1:core at t4:t1:t2:t3:t4
+        if (line.size() < 8) {
+            if (globals.verbose)
+                peat_print(stderr, "PTPD record format changed. Expected 8 columns in ptp file, but {} exists\n", line.size());
+            break;
+        }
+        PEAT_Rank node = 0;
+        extract(node, line.at(1));
+        Times_Sync ptpd_times;
+        extract(ptpd_times.t1, line.at(4));
+        extract(ptpd_times.t2, line.at(5));
+        extract(ptpd_times.t3, line.at(6));
+        extract(ptpd_times.t4, line.at(7));
+        PTPD_node_records[node].push_back(ptpd_times);
+    } break;
     case PEAT_RT_PTP_Mode:
         extract(master_node, line.at(1));
         master_node = -master_node;
         break;
     case PEAT_RT_PTP_Nodes_Freq: {
         if (line.size() != 5) {
-            PTPCERR << "PTPD misc format changed. Expected 5 columns in ptp file, but " << line.size() << " exists\n";
+            if (globals.verbose)
+                peat_print(stderr, "PTPD misc format changed. Expected 5 columns in ptp file, but {} exists\n", line.size());
         }
         PEAT_Rank rank = 0;
         extract(rank, line.at(1)); // rank in demon comm world
-        PEAT_FREQ rankFreq = 0;
-        extract(rankFreq, line.at(2)); // frequency
-                                       //     PEAT_FREQ rankFreq = 0; extract(rankFreq, line.at(3)); //frequency
+        PEAT_FREQ node_freq = 0;
+        extract(node_freq, line.at(2)); // frequency
         PTPD_host_names[rank + master_node] = line.at(4);
-        PTPD_proc_freq[rank + master_node] = rankFreq;
+        PTPD_node_freq[rank + master_node] = node_freq;
+        if (rank + master_node < 0) // the dedicated time node has no ranks
+            PTPD_proc_freq[rank + master_node] = node_freq;
     } break;
     case PEAT_RT_HWLOC_Node_Record: {
         PEAT_Num num_packages = line.size() - 1;
@@ -261,10 +313,11 @@ void PTP::parse(const String_Split &line, PEAT_Rank rank)
         rank_to_proc_src[rank] = proc_id;
     } break;
     case PEAT_RT_Non_Existent:
-        std::cerr << "Tag is ignored: " << event << " line " << line << std::endl;
+        peat_print(stderr, "Tag is ignored: {} line {}\n", (int)event, line.to_string());
         break;
     default:
-        PTPDBG(2) << "PTP:parse. Tag is ignored: " << event << " line " << line << std::endl;
+        if (globals.verbose >= 2)
+            peat_print(stderr, "PTP:parse. Tag is ignored: {} line {}\n", (int)event, line.to_string());
         break;
     }
     return;
@@ -283,13 +336,11 @@ void PTP::initialize(const std::map<PEAT_Rank, std::string> &commonfile_names, c
         PEAT_Bool hasMoreLines = true;
         while (hasMoreLines) {
             hasMoreLines = app_files.read_lines(lines, 0, ':');
-            parse(lines, -1);
+            parse(lines, PEAT_ANY_RANK);
         }
         File_Storage_GZ com_ext(commonfile_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
         if (!com_ext.is_any_file_good()) {
-            std::ostringstream errTxt;
-            errTxt << "ptp::initialize() Trace is not usable. Can't open files " << commonfile_names << std::endl;
-            throw std::runtime_error(errTxt.str());
+            throw std::runtime_error(peat_format("ptp::initialize() Trace is not usable. Can't open files {}\n", peat_names_string(commonfile_names)));
         }
         PEAT_Rank app_rank_num = (PEAT_Rank)com_ext.get_number_of_files();
 
@@ -314,9 +365,6 @@ void PTP::initialize(const std::map<PEAT_Rank, std::string> &commonfile_names, c
         File_Storage_GZ ptpd_files(ptpfile_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
 
         PEAT_Rank ptpd_num = (PEAT_Rank)ptpd_files.get_number_of_files();
-        if (ptpd_num > 0) {
-            resetPTPDRecords();
-        }
         for (PEAT_Rank i = 0; i < ptpd_num; i++) {
             PEAT_Bool hasMoreLines = true;
             while (hasMoreLines) {
@@ -325,11 +373,12 @@ void PTP::initialize(const std::map<PEAT_Rank, std::string> &commonfile_names, c
             }
         }
     } catch (const std::runtime_error &e) {
-        std::cerr << "Exceptions raised while PTP initialization:" << e.what() << "\n";
+        peat_print(stderr, "Exceptions raised while PTP initialization:{}\n", e.what());
     }
     if (1 < MPM_SMP_grp.size()) { // if multinode
-        if (MPM_SMP_grp.size() != PTPD_host_names.size() && PTPD_host_names.size() > 0) {
-            std::cerr << "ERROR. Diffrent number of nodes in PTPD and trace. MPM_SMP_grp.size()=" << MPM_SMP_grp.size() << " PTPD_host_names.size()=" << PTPD_host_names.size() << "\n";
+        const size_t ptpd_nodes = PTPD_host_names.size() - PTPD_host_names.count(-1); // without the dedicated time node
+        if (MPM_SMP_grp.size() != ptpd_nodes && ptpd_nodes > 0) {
+            peat_print(stderr, "ERROR. Diffrent number of nodes in PTPD and trace. MPM_SMP_grp.size()={} PTPD nodes={}\n", MPM_SMP_grp.size(), ptpd_nodes);
         }
     }
     make_initial_adjustments();
@@ -340,10 +389,10 @@ void PTP::initialize(const std::map<PEAT_Rank, std::string> &commonfile_names, c
 
 void PTP::make_initial_adjustments(void)
 {
-    if (PTPD_master_adjustments.empty()) {
-        if (!MPM_proc_freq.empty()) {
+    if (!node_records_to_PTPD_records()) {
+        if (!MPM_node_freq.empty()) {
             if (PTPD_proc_freq.empty())
-                PTPD_proc_freq = MPM_proc_freq;
+                PTPD_proc_freq = MPM_node_freq;
             sync_points_to_PTPD_records();
         } else {
             throw std::runtime_error("Have no MPM ProcFreq in PTP::makeInitialAdjustments.");
@@ -361,12 +410,11 @@ PEAT_Bool PTP::is_SMP_src(const PEAT_Rank rank1, const PEAT_Rank rank2) const
         if (SMP_to_master_src.count(rank1) && SMP_to_master_src.count(rank2)) {
             ret = (SMP_to_master_src.at(rank1) == SMP_to_master_src.at(rank2));
         } else {
-            PTPCERR << "PTP::is_SMP_src. No requested ranks available rank1: "
-                    << rank1 << "(" << SMP_to_master_src.count(rank1) << ") rank2: "
-                    << rank2 << "(" << SMP_to_master_src.count(rank2) << ")\n";
+            if (globals.verbose)
+                peat_print(stderr, "PTP::is_SMP_src. No requested ranks available rank1: {}({}) rank2: {}({})\n", rank1, SMP_to_master_src.count(rank1), rank2, SMP_to_master_src.count(rank2));
         }
     } else {
-        ret = true; // PTPCERR << "No data in SMP_to_master available. SMP comminucation assumed.\n";
+        ret = true;
     }
     return ret;
 }
@@ -377,12 +425,11 @@ PEAT_Bool PTP::is_SMP_tgt(const PEAT_Rank rank1, const PEAT_Rank rank2) const
         if (SMP_to_master_tgt.count(rank1) && SMP_to_master_tgt.count(rank2)) {
             ret = (SMP_to_master_tgt.at(rank1) == SMP_to_master_tgt.at(rank2));
         } else {
-            PTPCERR << "PTP::is_SMP_tgt. No requested ranks available rank1: "
-                    << rank1 << "(" << SMP_to_master_tgt.count(rank1) << ") rank2: "
-                    << rank2 << "(" << SMP_to_master_tgt.count(rank2) << ")\n";
+            if (globals.verbose)
+                peat_print(stderr, "PTP::is_SMP_tgt. No requested ranks available rank1: {}({}) rank2: {}({})\n", rank1, SMP_to_master_tgt.count(rank1), rank2, SMP_to_master_tgt.count(rank2));
         }
     } else {
-        ret = true; // PTPCERR << "No data in SMP_to_master available. SMP comminucation assumed.\n";
+        ret = true;
     }
     return ret;
 }
@@ -393,8 +440,8 @@ PEAT_Node PTP::get_src_node(PEAT_Rank rank) const
     if (SMP_to_master_src.count(rank)) {
         ret = master_to_node_src.at(SMP_to_master_src.at(rank));
     } else {
-        PTPCERR << "PTP::get_src_node. No requested ranks available, rank "
-                << rank << "(" << SMP_to_master_src.count(rank) << ")\n";
+        if (globals.verbose)
+            peat_print(stderr, "PTP::get_src_node. No requested ranks available, rank {}({})\n", rank, SMP_to_master_src.count(rank));
     }
     return ret;
 }
@@ -404,8 +451,8 @@ PEAT_Node PTP::get_tgt_node(PEAT_Rank rank) const
     if (SMP_to_master_tgt.count(rank)) {
         ret = master_to_node_tgt.at(SMP_to_master_tgt.at(rank));
     } else {
-        PTPCERR << "PTP::get_tgt_node. No requested ranks available, rank "
-                << rank << "(" << SMP_to_master_tgt.count(rank) << ")\n";
+        if (globals.verbose)
+            peat_print(stderr, "PTP::get_tgt_node. No requested ranks available, rank {}({})\n", rank, SMP_to_master_tgt.count(rank));
     }
     return ret;
 }
@@ -421,10 +468,10 @@ PEAT_Proc PTP::get_src_package(PEAT_Rank rank)
             return package_id;
         }
     } else {
-        PTPCERR << "PTP::get_src_package. No requested ranks available, rank "
-                << rank << "(" << rank_to_proc_src.count(rank) << ")\n";
+        if (globals.verbose)
+            peat_print(stderr, "PTP::get_src_package. No requested ranks available, rank {}({})\n", rank, rank_to_proc_src.count(rank));
     }
-    return -1;
+    return PEAT_INVALID_INDEX;
 }
 PEAT_Proc PTP::get_tgt_package(PEAT_Rank rank)
 {
@@ -437,10 +484,10 @@ PEAT_Proc PTP::get_tgt_package(PEAT_Rank rank)
             return package_id;
         }
     } else {
-        PTPCERR << "PTP::get_tgt_package. No requested ranks available, rank "
-                << rank << "(" << rank_to_proc_tgt.count(rank) << ")\n";
+        if (globals.verbose)
+            peat_print(stderr, "PTP::get_tgt_package. No requested ranks available, rank {}({})\n", rank, rank_to_proc_tgt.count(rank));
     }
-    return -1;
+    return PEAT_INVALID_INDEX;
 }
 
 PEAT_Num PTP::get_numa_pp(PEAT_Node node, PEAT_Node numa_node)
@@ -456,11 +503,10 @@ void PTP::parse_PTPD_record(PEAT_Rank rank, const Times_Sync &ptpd_times)
     PEAT_Rank freqfrank = SMP_to_master_src.at(rank);
     // assert(refrank == rank); //they should be the same now
     PTPD_master_adjustments[refrank][parsed_PTPD_records[refrank]] = ptpd_times;
-    PEAT_FREQ freq_rank = PTPD_proc_freq.count(freqfrank) == 1 ? PTPD_proc_freq.at(freqfrank) : MPM_proc_freq.count(freqfrank);
-    PEAT_FREQ freq_master_node = PTPD_proc_freq.count(master_node) == 1 ? PTPD_proc_freq.at(master_node) : MPM_proc_freq.at(master_node);
+    PEAT_FREQ freq_rank = PTPD_proc_freq.count(freqfrank) == 1 ? PTPD_proc_freq.at(freqfrank) : MPM_node_freq.at(freqfrank);
+    PEAT_FREQ freq_master_node = PTPD_proc_freq.count(master_node) == 1 ? PTPD_proc_freq.at(master_node) : MPM_node_freq.at(master_node);
 
     PTPD_deliveries[refrank][parsed_PTPD_records[refrank]] = (ptpd_times.t2 - ptpd_times.t3) + (ptpd_times.t4 - ptpd_times.t1) * freq_rank / freq_master_node;
-    //    PTPCERR << "Adding PTPD Master record" << parsed_PTPD_records[refrank] << " for " << rankANDnode(refrank) << ".Delivery  time : " << PTPD_deliveries.at(refrank).at(parsed_PTPD_records.at(refrank)) << " clocks." << endl;
     parsed_PTPD_records[refrank]++;
 }
 
@@ -504,7 +550,7 @@ PEAT_Clock PTP::get_real_time(const PEAT_Clock tsc_in, const PEAT_Rank rank_in)
     if(rank == master_node) {
         tsc -= global_start;
         if(cvt_to_ns) {
-            double tsc_d = tsc * 1000000000.0 / MPM_proc_freq.at(SMP_to_master_src.at(rank));
+            double tsc_d = tsc * 1000000000.0 / MPM_node_freq.at(SMP_to_master_src.at(rank));
             tsc = (PEAT_Clock)tsc_d;
         }
         return tsc;
@@ -525,7 +571,19 @@ PEAT_Clock PTP::get_real_time(const PEAT_Clock tsc_in, const PEAT_Rank rank_in)
     PEAT_Clock l_r = local_durations.at(rank);
     PEAT_Clock l_0 = global_durations.at(rank);
     PEAT_Clock d_r = tsc - local_sync_point.at(rank);
-    PEAT_Clock d_0 = (PEAT_Clock)(((double)d_r / (double)l_r) * (double)l_0);
+    PEAT_Clock d_0 = 0;
+    if (d_r < 0 || d_r > l_r) {
+        // before the first point or after the last one: the rate over all points, that of one short segment is mostly noise
+        const std::map<PEAT_Num, Times_Sync> &records = PTPD_master_adjustments.at(rank);
+        const Times_Sync &first = records.begin()->second, &last = records.rbegin()->second;
+        if (d_r > l_r) { // counted from the last point
+            d_r -= l_r;
+            d_0 = l_0;
+        }
+        l_r = (last.t2 + last.t3) / 2 - (first.t2 + first.t3) / 2;
+        l_0 = (last.t1 + last.t4) / 2 - (first.t1 + first.t4) / 2;
+    }
+    d_0 += static_cast<PEAT_Clock>((static_cast<double>(d_r) / static_cast<double>(l_r)) * static_cast<double>(l_0));
     tsc = global_sync_point.at(rank) + d_0 - global_start;
     // last thing is conversion to nanoseconds
     if (cvt_to_ns) {
@@ -547,44 +605,51 @@ std::string PTP::get_host_name(PEAT_Rank rank) const
 void PTP::consistency_check()
 {
     if (PTPD_host_names.empty() && MPMMasterGrp.size() > 1) {
-        std::cerr << "Multinode run without PTPD." << std::endl;
+        peat_print(stderr, "Multinode run without PTPD.\n");
         //        abort();
     } else {
         for (std::map<PEAT_Rank, std::string>::iterator it = PTPD_host_names.begin(); it != PTPD_host_names.end(); ++it) {
-            PEAT_Rank rank = it->first;
-            if (rank < 0) {
+            PEAT_Rank node = it->first;
+            if (node < 0) {
                 continue; // skip dedicated node
             }
-            if (MPMMasterGrp.at(rank) != MPMMaster2CW.at(PTPDMasterGrp.at(rank))) {
-                // cerr << "DEBUG MPM " << MPMMasterGrp << "\n PTP " << MPMMaster2CW << "\nrank " << rank << "\nPTPDMasterGrp " << PTPDMasterGrp << "\n";
+            if (MPMMasterGrp.at(node) != MPMMaster2CW.at(PTPDMasterGrp.at(node))) {
+                // cerr << "DEBUG MPM " << MPMMasterGrp << "\n PTP " << MPMMaster2CW << "\nrank " << node << "\nPTPDMasterGrp " << PTPDMasterGrp << "\n";
                 throw std::logic_error("Consistency check failed. Rank mismatch.");
             }
-            if (MPM_host_names.at(MPMMaster2CW.at(rank)) != PTPD_host_names.at((rank))) {
+            if (MPM_host_names.at(MPMMaster2CW.at(node)) != PTPD_host_names.at(node)) {
                 throw std::logic_error("Consistency check failed. Hostnames mismatch.");
             }
-            if (MPM_proc_freq.at(MPMMaster2CW.at(rank)) != PTPD_proc_freq.at((rank))) {
-                // cerr << "DEBUG MPM " << MPM_proc_freq << "\n PTP " << PTPD_proc_freq << "\n";
+            if (MPM_node_freq.at(MPMMaster2CW.at(node)) != PTPD_node_freq.at(node)) {
+                // cerr << "DEBUG MPM " << MPM_node_freq << "\n PTP " << PTPD_proc_freq << "\n";
                 throw std::logic_error("Consistency check failed. Frequency mismatch.");
             }
         }
         // remove "unhealthy" measurements.
         for (std::map<PEAT_Rank, std::map<PEAT_Num, PEAT_Clock>>::iterator it = PTPD_deliveries.begin(); it != PTPD_deliveries.end(); ++it) {
 #ifndef PTPD_DELIVERY_HARD_LIMIT
-            // calculate "average" delivery
-            PEAT_Clock average = 0;
-            for (std::map<PEAT_Num, PEAT_Clock>::iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt) {
-                average += mesIt->second;
-            }
-            average /= parsed_PTPD_records.at(it->first);
-            PTPDBG(2) << "Rank:" << it->first << ". Average Delivery:" << average << " Clocks.\n";
-            const double ratio = 1.1;
-            const PEAT_Clock upper_bound = (PEAT_Clock)(average * ratio);
+            // outliers only: the usual spread of the deliveries stays, the median does not follow the outliers
+            std::vector<PEAT_Clock> deliveries;
+            for (std::map<PEAT_Num, PEAT_Clock>::const_iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt)
+                deliveries.push_back(mesIt->second);
+            std::nth_element(deliveries.begin(), deliveries.begin() + deliveries.size() / 2, deliveries.end());
+            const PEAT_Clock median = deliveries[deliveries.size() / 2];
+            if (globals.verbose >= 2)
+                peat_print(stderr, "Rank:{}. Median Delivery:{} Clocks.\n", it->first, median);
+            const PEAT_Clock upper_bound = static_cast<PEAT_Clock>(median * 1.5);
 #else
             const PEAT_Clock upper_bound = (PEAT_Clock)PTPD_DELIVERY_HARD_LIMIT;
 #endif
+            PEAT_Num healthyRecords = 0;
+            for (std::map<PEAT_Num, PEAT_Clock>::iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt) {
+                if (mesIt->second <= upper_bound)
+                    healthyRecords++;
+            }
+            if (healthyRecords < 2) // a segment needs two points
+                continue;
             PEAT_Num deletedRecords = 0;
             for (std::map<PEAT_Num, PEAT_Clock>::iterator mesIt = it->second.begin(); mesIt != it->second.end(); ++mesIt) {
-                if (upper_bound < mesIt->second * ratio) {
+                if (mesIt->second > upper_bound) {
                     PTPD_master_adjustments.at(it->first).erase(mesIt->first);
                     parsed_PTPD_records.at(it->first)--;
                     deletedRecords++;
@@ -599,8 +664,10 @@ void PTP::consistency_check()
             assert(totalRec == parsed_PTPD_records.at(it->first));
             PTPD_master_adjustments.erase(it->first);
             PTPD_master_adjustments[it->first] = tempPTPDRecs;
-            PTPDBG(2) << "Rank:" << it->first << " Deleted " << deletedRecords << " Records(total " << it->second.size() << ") Delivery threshold:" << upper_bound << "\n";
+            if (globals.verbose >= 2)
+                peat_print(stderr, "Rank:{} Deleted {} Records(total {}) Delivery threshold:{}\n", it->first, deletedRecords, it->second.size(), upper_bound);
         }
+        set_boundary_adjustments(); // the first segment may have lost its points
     }
     if (global_start == 0) {
         PEAT_Clock g_start = LLONG_MAX;
@@ -629,75 +696,10 @@ void PTP::consistency_check()
         nn_info.numa_node = get_src_package(rank);
         numa_nodes_PPN[nn_info]++;
     }
-    //	if (global_start == 0) { global_start = record.at(0).t1 - MPM_proc_freq.size() * 10 * MPM_proc_freq.at(master_node); };
+    //	if (global_start == 0) { global_start = record.at(0).t1 - MPM_node_freq.size() * 10 * MPM_node_freq.at(master_node); };
 }
-PEAT_Bool PTP::parse_node_map(File_Storage_GZ &input_map)
-{
-    String_Split line;
-    map_host_names.clear();
-    PEAT_Node node_counter = 0;
-    while ((input_map.is_any_file_good())) {
-        input_map.read_lines(line, 0, ':');
-        if (line.size() < 2) {
-            continue;
-        }
-        PEAT_Rank rank = 0;
-        PEAT_Node node = 0;
-        // rank:node:numa_node
-
-        extract(rank, line.at(0));
-        std::string tmp_node = line.at(1);
-        if (map_host_names.count(tmp_node) == 1) {
-            node = map_host_names.at(tmp_node);
-            SMP_to_master_tgt[rank] = rank;
-        } else {
-            node = node_counter++;
-            map_host_names[tmp_node] = node;
-        }
-    }
-    return true;
-}
-
 void PTP ::propagate()
 {
-    if (globals.target_numa_pp > 0 && globals.target_ppn > 0) {
-        int tgt_ppn = globals.target_ppn, tgt_numa_pp = globals.target_numa_pp;
-        int node = -1, last_master = 0, last_package = -1;
-        // int numa_nodes_per_node = tgt_ppn / tgt_numa_pp;
-        for (int rank = 0; rank < get_rank_num(); rank++) {
-            if (rank % tgt_ppn == 0) {
-                // master_rank
-                master_to_node_tgt[rank] = ++node;
-                last_master = rank;
-                last_package = 0;
-            }
-            SMP_to_master_tgt[rank] = last_master;
-            PEAT_Proc core_id = rank % tgt_numa_pp;
-
-            if (core_id == 0) {
-                last_package++;
-            }
-            PEAT_Proc pu_id = core_id;
-            rank_to_proc_tgt[rank] = core_id;
-            PU_Info pu_info(core_id, last_package);
-            node_info_tgt[node].proc_units[pu_id] = pu_info;
-        }
-        numa_nodes_PPN.clear();
-        for (std::map<PEAT_Rank, PEAT_Proc>::const_iterator rank_it = rank_to_proc_tgt.cbegin(); rank_it != rank_to_proc_tgt.cend(); ++rank_it) {
-            PEAT_Numa_Node nn_info;
-            PEAT_Rank rank = rank_it->first;
-            nn_info.node = get_tgt_node(rank);
-            nn_info.numa_node = get_tgt_package(rank);
-            numa_nodes_PPN[nn_info]++;
-        }
-        return;
-    }
-    if (!globals.map_file.empty()) {
-        File_Storage_GZ input_map(globals.input_path + DIR_DELIMITER + globals.map_file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
-        if (parse_node_map(input_map) == 0)
-            return;
-    }
-
     SMP_to_master_tgt = SMP_to_master_src;
     master_to_node_tgt = master_to_node_src;
     rank_to_proc_tgt = rank_to_proc_src;

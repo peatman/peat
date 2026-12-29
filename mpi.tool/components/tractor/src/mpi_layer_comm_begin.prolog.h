@@ -18,6 +18,7 @@
 
 int rv;
 int i;
+#ifndef _TRACTOR_PASSTHROUGH_
 PEAT_Clock tsc_entry, tsc_exit, tsc_mpi_entry, tsc_mpi_exit, local_tool_overhead;
 int tid;
 int level = -1;
@@ -37,3 +38,4 @@ children_base = __msl_child_base(tid, level);
 __msl_allocate_event(tid, level, 0, &event, &counters);
 tsc_mpi_entry = peat_get_time();
 //    } // if (__builtin_expect((counting_permission[fidc]>0 && !l_skip_parse),1))
+#endif

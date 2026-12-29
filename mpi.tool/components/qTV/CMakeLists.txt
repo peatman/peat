@@ -26,8 +26,6 @@ set(CMAKE_AUTORCC ON)
 
 set(CMAKE_CONFIGURATION_TYPES "Debug;Release;RelWithDebInfo;MinSizeRel" CACHE STRING "Available build types" FORCE)
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set (CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Widgets Svg)
@@ -94,6 +92,7 @@ set(HEADERS
         ../common/file_io.h
         ../common/common_types.h
         ../common/func_id.h
+        ../common/peat_print.h
         ../common/utils.h
         ../common/ptp.h
         ../common/model_id.h
@@ -105,7 +104,6 @@ include_directories(.)
 # By default, qTV ignores mat's processed .mpi output and always reads the original raw
 # trace files (doing its own PTP correction). Remove this define to make qTV prefer mat's
 # processed .mpi output when present, falling back to raw only if it's missing.
-add_compile_definitions(TV_IGNORE_PROCESSED_OUTPUT)
 
 if (MSVC)
 #include_directories(../contrib/zlib/install/include ../contrib/jemalloc/include ../contrib/jemalloc/include/msvc_compat)
@@ -154,6 +152,7 @@ else()
     endif()
 endif()
 
+target_compile_features(qTV PRIVATE cxx_std_20)
 target_link_libraries(qTV PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Svg OpenMP::OpenMP_CXX ${TV_ZLIB})
 #target_link_libraries(qTV PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Svg OpenMP::OpenMP_CXX ${TV_ZLIB} jemalloc)
 

@@ -66,6 +66,7 @@ class File_Storage_GZ
     File_Storage_GZ(const std::string &file, const int flags, const char *mode_str = NULL, const int v = false);
     void open(const std::map<PEAT_Rank, std::string> &files, const char *mode_str = NULL);
     void open(const PEAT_Rank rank, const char *mode_str = NULL);
+    std::string to_string() const; // the list of the files
     void close(const PEAT_Rank rank);
     PEAT_Bool check_open(const PEAT_Rank rank)
     {
@@ -85,9 +86,9 @@ class File_Storage_GZ
     }
     virtual ~File_Storage_GZ();
 
-    void rewind(const PEAT_Rank rank = -1)
+    void rewind(const PEAT_Rank rank = PEAT_ANY_RANK)
     {
-        if (rank == -1) {
+        if (rank == PEAT_ANY_RANK) {
             for (std::map<PEAT_Rank, File_Name_And_Ptr_GZ>::iterator it = fptr.begin(); it != fptr.end(); ++it) {
                 it->second.was_closed = false;
                 check_open(it->first);
@@ -139,21 +140,20 @@ class File_Storage_GZ
         }
         return false;
     }
-    virtual PEAT_Bool read_lines(String_Split &lines, const PEAT_Rank rank, const char delim, const char term = 0);
+    // term ends the line for the parser, the rest of it is a comment (0: no comments)
+    virtual PEAT_Bool read_lines(String_Split &lines, const PEAT_Rank rank, const char delim, const char term = ';');
     /* Reads the next trace record: two lines of the file, the function-specific one into func_line and the trace-specific
        one into trace_line. At the end of the file (or if the record is cut) the lines come back empty, like read_lines()
        does; the rank must not be read by several threads at once. */
-    PEAT_Bool read_record(String_Split &func_line, String_Split &trace_line, const PEAT_Rank rank, const char delim, const char term = 0);
+    PEAT_Bool read_record(String_Split &func_line, String_Split &trace_line, const PEAT_Rank rank, const char delim, const char term = ';');
     virtual void puts(PEAT_Rank rank, const std::string &line)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {
-            std::ostringstream tmp;
-            tmp << "You couldn't write to file " << fptr.at(0).name << " opened to read. location: " << __FILE__ << ":" << __LINE__;
-            throw std::logic_error(tmp.str());
+            throw std::logic_error(peat_format("You couldn't write to file {} opened to read. location: {}:{}", fptr.at(0).name, __FILE__, __LINE__));
         }
         if (fptr.empty())
             return;
-        if (rank == -1)
+        if (rank == PEAT_ANY_RANK)
             rank = fptr.begin()->first;
         if (fptr.count(rank) < 1) {
             fprintf(stderr, "write_line: No file is opened for %d rank. Returning NULL. Program may crash.\n", rank);
@@ -173,13 +173,11 @@ class File_Storage_GZ
     virtual void puts(PEAT_Rank rank, const char *line)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {
-            std::ostringstream tmp;
-            tmp << "You couldn't write to file " << fptr.at(0).name << " opened to read. location: " << __FILE__ << ":" << __LINE__;
-            throw std::logic_error(tmp.str());
+            throw std::logic_error(peat_format("You couldn't write to file {} opened to read. location: {}:{}", fptr.at(0).name, __FILE__, __LINE__));
         }
         if (fptr.empty())
             return;
-        if (rank == -1)
+        if (rank == PEAT_ANY_RANK)
             rank = fptr.begin()->first;
 
         if (fptr.count(rank) < 1) {
@@ -200,13 +198,11 @@ class File_Storage_GZ
     virtual void printf(PEAT_Rank rank, const char *format, ...)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {
-            std::ostringstream tmp;
-            tmp << "You couldn't write to file " << fptr.at(0).name << " opened to read. location: " << __FILE__ << ":" << __LINE__;
-            throw std::logic_error(tmp.str());
+            throw std::logic_error(peat_format("You couldn't write to file {} opened to read. location: {}:{}", fptr.at(0).name, __FILE__, __LINE__));
         }
         if (fptr.empty())
             return;
-        if (rank == -1)
+        if (rank == PEAT_ANY_RANK)
             rank = fptr.begin()->first;
 
         if (fptr.count(rank) < 1) {
@@ -278,8 +274,6 @@ class File_Storage_GZ
         return gzoffset(fptr.at(rank).ptr);
     }
 
-    friend std::ostream &operator<<(std::ostream &, const File_Storage_GZ *);
-
   protected:
     // std::map<PEAT_Rank, std::string> get_file_names(const char *dir, const char *tmpl);
     std::map<PEAT_Rank, File_Name_And_Ptr_GZ> fptr;
@@ -287,5 +281,16 @@ class File_Storage_GZ
     int flags;
     PEAT_Message_Size bytes_read_total;
 };
+
+struct Global_Parameters;
+/* The line of the type in <trace_files>.trace.info of the directory, false if there is no such file or line */
+PEAT_Bool read_trace_info_line(const std::string &input_path, const std::string &trace_files, PEAT_Record_Type type, String_Split &line);
+/* The directory of the .com and .app files of the trace in input_path: input_path itself or, if it has only what mat or
+   pet wrote, the one trace.info names (PEAT_RT_Paths) */
+std::string get_source_path(const Global_Parameters &globals);
+/* The times of the trace in the directory are absolute (written by mat or pet); false if trace.info does not tell */
+PEAT_Bool has_absolute_times(const std::string &input_path, const std::string &trace_files);
+/* For the tools that read only the relative times of tractor: ends with an error if the times are absolute */
+void check_relative_times(const std::string &input_path, const std::string &trace_files);
 
 #endif // __FILE_IO_H__

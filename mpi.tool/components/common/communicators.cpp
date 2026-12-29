@@ -18,7 +18,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <sstream>
 #include <stdexcept>
 
 #include <assert.h>
@@ -48,9 +47,7 @@ void Communicators::initialize(const std::map<PEAT_Rank, std::string> &commonfil
     m_id = id;
     File_Storage_GZ app_files(appfile_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
     if (!app_files.is_any_file_good()) {
-        std::ostringstream errTxt;
-        errTxt << "Communicators::initialize() Trace is not usable. Can't open files " << commonfile_names << std::endl;
-        throw std::runtime_error(errTxt.str());
+        throw std::runtime_error(peat_format("Communicators::initialize() Trace is not usable. Can't open files {}\n", peat_names_string(commonfile_names)));
     }
     lines.clear();
 
@@ -65,9 +62,7 @@ void Communicators::initialize(const std::map<PEAT_Rank, std::string> &commonfil
 
     File_Storage_GZ com_ext(commonfile_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
     if (!com_ext.is_any_file_good()) {
-        std::ostringstream errTxt;
-        errTxt << "Communicators::initialize() Trace is not usable. Can't open files " << commonfile_names << std::endl;
-        throw std::runtime_error(errTxt.str());
+        throw std::runtime_error(peat_format("Communicators::initialize() Trace is not usable. Can't open files {}\n", peat_names_string(commonfile_names)));
     }
     app_rank_num = (PEAT_Rank)com_ext.get_number_of_files();
     if (globals.rank_set.empty()) {
@@ -112,7 +107,6 @@ void Communicators::initialize(const std::map<PEAT_Rank, std::string> &commonfil
         stamps.after_init_time_shift = stamps.after_init_tsc - maximumCorrectionTSC;
     }
 
-    std::cerr.precision(std::numeric_limits<double>::digits10);
     // for(map<PEAT_Rank, time_stamps>::const_iterator it = time_stamps.begin(); it != time_stamps.end(); ++it) {
     // const time_stamps &stamp = it->second;
     // const PEAT_Ratio freqRatio = PEAT_Ratio((stamp.after_finalize_time - stamp.after_init_time) * (PEAT_Ratio(stamp.rank_freq) / PEAT_Ratio(1000.0 * 1000.0 * 1000.0))) / PEAT_Ratio(stamp.after_finalize_tsc - stamp.after_init_tsc);
@@ -171,6 +165,10 @@ void Communicators::parse(const String_Split &lines, const int rank, PEAT_Bool i
             mpi_time[rank].clocks = mpi_rank_time;
             mpi_time[rank].percentage = endptr;
         }
+        const char *name = lines.at(1); // the table of functions: "   MPI_Cancel|   calls|..."
+        name += strspn(name, " \t");
+        if (strncmp(name, "MPI_Cancel|", 11) == 0 && atoll(name + 11) > 0)
+            cancelling_ranks.insert(rank);
     } break;
     case PEAT_RT_Sync_Point:
         if (is_app) {
@@ -179,7 +177,7 @@ void Communicators::parse(const String_Split &lines, const int rank, PEAT_Bool i
         }
         break;
     case PEAT_RT_Non_Existent:
-        std::cerr << "Tag is ignored: " << event << " line " << lines << std::endl;
+        peat_print(stderr, "Tag is ignored: {} line {}\n", (int)event, lines.to_string());
         break;
     default:
         // std::cerr << "Tag is ignored: " << event << " line " << lines << std::endl;
@@ -239,17 +237,15 @@ PEAT_Rank Communicators::get_rank_from_comm(const PEAT_MPI_Comm comm, const PEAT
     return (destinationRank);
 }
 
-std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT_MPI_Comm comm) const
+std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const
 {
     std::map<PEAT_Rank, PEAT_Rank> resultRanks;
     if (0 == comm) {
-        std::ostringstream errTxt;
-        errTxt << "Communicators::get_ranks_from_comm. This is unexpected to get MPI_COMM_NULL as collective function communicator\n";
-        throw std::logic_error(errTxt.str());
+        throw std::logic_error("Communicators::get_ranks_from_comm. This is unexpected to get MPI_COMM_NULL as collective function communicator\n");
         return resultRanks;
     }
     if (1 == comm) { // MPI_COMM_SELF
-        resultRanks[0] = 0;
+        resultRanks[rank] = 0;
         return resultRanks;
     }
     if (2 == comm) { // MPI_COMM_WORLD
@@ -263,24 +259,20 @@ std::map<PEAT_Rank, PEAT_Rank> Communicators::get_ranks_map_from_comm(const PEAT
         resultRanks[info.ranks.at(i)] = (PEAT_Rank)i;
     }
     if (resultRanks.empty()) {
-        std::ostringstream tErr;
-        tErr << comm << ": is not found in " << resultRanks << "\n";
-        throw std::range_error(tErr.str());
+        throw std::range_error(peat_format("The communicator {} has no ranks\n", comm));
     }
     return resultRanks;
 }
 
-std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm comm) const
+std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const
 {
     std::set<PEAT_Rank> resultRanks;
     if (0 == comm) {
-        std::ostringstream errTxt;
-        errTxt << "Communicators::get_ranks_from_comm. This is unexpected to get MPI_COMM_NULL as collective function communicator\n";
-        throw std::logic_error(errTxt.str());
+        throw std::logic_error("Communicators::get_ranks_from_comm. This is unexpected to get MPI_COMM_NULL as collective function communicator\n");
         return resultRanks;
     }
     if (1 == comm) { // MPI_COMM_SELF
-        resultRanks.insert(0);
+        resultRanks.insert(rank);
         return resultRanks;
     }
     if (2 == comm) { // MPI_COMM_WORLD
@@ -294,9 +286,7 @@ std::set<PEAT_Rank> Communicators::get_ranks_set_from_comm(const PEAT_MPI_Comm c
         resultRanks.insert(info.ranks.at(i));
     }
     if (resultRanks.empty()) {
-        std::ostringstream tErr;
-        tErr << comm << ": is not found in " << resultRanks << "\n";
-        throw std::range_error(tErr.str());
+        throw std::range_error(peat_format("The communicator {} has no ranks\n", comm));
     }
     return resultRanks;
 }
@@ -360,10 +350,4 @@ void Communicators::process_frame_info(const String_Split &line, PEAT_Rank rank)
     extract(frame_tsc_field_size, line.at(6));
     extract(frame_hw_field_size, line.at(7));
     frame_tsc_start[rank] = startTSC;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const Communicators::Communicator_Info &mp)
-{
-    dbg << "peCommId:" << mp.comm_id << " ranks: " << mp.ranks << "\n";
-    return dbg;
 }

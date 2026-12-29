@@ -21,13 +21,13 @@
 #endif
 
 #include "getopt.h"
-#include <iostream>
 #include <stdlib.h>
 #include <string>
 
 #include <time.h>
 
 #include "mat.h"
+#include "file_io.h"
 #include "utils.h"
 
 #ifdef PEAT_OMP
@@ -192,17 +192,17 @@ int main(int argc, char **argv)
     }
 
     if (optind < argc) {
-        std::cout << "Unknown options:";
+        peat_print(stdout, "Unknown options:");
         while (optind < argc) {
-            std::cout << " " << argv[optind++];
+            peat_print(stdout, " {}", argv[optind++]);
         }
-        std::cout << std::endl;
+        peat_print(stdout, "\n");
     }
 
     if (func_id_print) {
         if (0 == glob_param.comm_rank) {
             // func_id *func_id = new func_id(glob_param.verbose);
-            std::cout << &global_func_id << std::endl;
+            fputs((global_func_id.to_string() + "\n").c_str(), stdout);
             // delete func_id;
         }
     } else {
@@ -214,9 +214,10 @@ int main(int argc, char **argv)
         }
         model_id_storage.initialize(glob_param);
 
+        check_relative_times(glob_param.input_path, glob_param.trace_files);
         std::map<PEAT_Rank, std::string> MPI_files = get_file_names(glob_param.input_path, glob_param.trace_files, glob_param.mpi_files, true);
         glob_param.trace_comm_size = MPI_files.size();
-        peat_mkdir(glob_param.output_path, glob_param.verbose);
+        peat_mkdir(glob_param.output_path);
         trace_info_file = make_out_file_name(glob_param.output_path, glob_param.trace_files, ".trace.info", "");
         glob_param.whole_ranks.resize(glob_param.trace_comm_size);
         glob_param.my_ranks.reserve(glob_param.trace_comm_size);
@@ -250,11 +251,13 @@ int main(int argc, char **argv)
         }
         Mat mat(glob_param, model_id_storage);
         if (0 == glob_param.comm_rank) {
-            std::cout << "Start processing." << std::endl;
+            peat_print(stdout, "Start processing.\n");
+            fflush(stdout);
         }
         mat.process();
         if (0 == glob_param.comm_rank) {
-            std::cout << "End processing." << std::endl;
+            peat_print(stdout, "End processing.\n");
+            fflush(stdout);
         }
         mat.write_trace_info(trace_info_file);
     }

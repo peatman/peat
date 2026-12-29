@@ -29,6 +29,10 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#include <algorithm>
+#include <set>
+#include <string>
+#include <vector>
 #ifdef GPUPARSE
 #include "level_zero/ze_api.h"
 #include <CL/cl.h>
@@ -144,31 +148,43 @@ void so_ident(void)
     return;
 }
 
-int parse_event_mask(char *events, char c_p[MPI_MAX_FUNCID_THROUGH])
+/* the fields of a comma separated list, without the empty ones */
+static std::vector<std::string> split_list(const std::string &list)
 {
-    char *temp1, *temp2;
-    char temp_fn[256];
+    std::vector<std::string> fields;
+    size_t start = 0, comma;
+    do {
+        comma = list.find(',', start);
+        const std::string field = list.substr(start, comma - start); // npos: up to the end
+        if (!field.empty())
+            fields.push_back(field);
+        start = comma + 1;
+    } while (comma != std::string::npos);
+    return fields;
+}
+
+/* the numbers of a comma separated list, ascending; what is not a number is skipped */
+static std::set<long long> parse_numbers(const std::string &list)
+{
+    std::set<long long> numbers;
+    const std::vector<std::string> fields = split_list(list);
+    for (std::vector<std::string>::const_iterator it = fields.begin(); it != fields.end(); ++it) {
+        char *endptr;
+        const long long number = strtoll(it->c_str(), &endptr, 10);
+        if (endptr != it->c_str())
+            numbers.insert(number);
+    }
+    return numbers;
+}
+
+int parse_event_mask(const char *events, char c_p[MPI_MAX_FUNCID_THROUGH])
+{
     int i = 0;
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    temp1 = events;
-    while ((temp2 = strchr(temp1, ',')) != NULL) {
-        memcpy(temp_fn, temp1, temp2 - temp1);
-        temp_fn[temp2 - temp1] = 0;
-        // strupr(temp_fn);
+    const std::vector<std::string> names = split_list(events);
+    for (std::vector<std::string>::const_iterator it = names.begin(); it != names.end(); ++it) {
         for (int f = MPI_MIN_FUNCID_THROUGH + 1; f < MPI_MAX_FUNCID_THROUGH; f++) {
-            if (strcasecmp(mpi_function_names[f], temp_fn) == 0) {
-                c_p[f] = !(c_p[f] > 0);
-                i++;
-            }
-        }
-        temp1 = temp2 + 1;
-    };
-
-    if (strlen(temp1) > 0) {
-        strcpy(temp_fn, temp1);
-        // strupr(temp_fn);
-        for (int f = MPI_MIN_FUNCID_THROUGH + 1; f < MPI_MAX_FUNCID_THROUGH; f++) {
-            if (strcasecmp(mpi_function_names[f], temp_fn) == 0) {
+            if (strcasecmp(mpi_function_names[f], it->c_str()) == 0) {
                 c_p[f] = !(c_p[f] > 0);
                 i++;
             }
@@ -234,6 +250,7 @@ tractor::tractor(void)
     rank_cw = -1, size_cw = -1;
     comm_master = MPI_COMM_NULL;
     comm_smp = MPI_COMM_NULL;
+    TRACTOR_COMM_WORLD = MPI_COMM_NULL; // until MPI_Init is over
     grp_world = MPI_GROUP_NULL;
     grp_smp = MPI_GROUP_NULL;
     grp_master = MPI_GROUP_NULL;
@@ -420,82 +437,39 @@ struct func_stat {
 
 #endif
 
-int tractor::parse_boundaries(char *boundaries)
+int tractor::parse_boundaries(const char *boundaries)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    int len = strlen(boundaries);
-    char t_string[len + 1];
-    int t_o_bounds;
-    long long t_bounds[len + 2]; // [0] = 0 plus at most len values
-    char *endptr;
-    int comma, start;
-    t_bounds[0] = 0;
-    for (comma = 0, start = 0, t_o_bounds = 1; comma <= len; comma++) {
-        if (boundaries[comma] == ',' || boundaries[comma] == 0) {
-            memcpy(t_string, &boundaries[start], comma - start); // the field without its ',' / NUL
-            t_string[comma - start] = 0;
-            start = comma + 1;
-            long long bound = strtoll(t_string, &endptr, 10);
-            if (bound > 0) {
-                t_bounds[t_o_bounds++] = bound;
-            }
-        }
-    }
-    gt_func_stat.reset(t_o_bounds, t_bounds);
+    std::set<long long> numbers = parse_numbers(boundaries);
+    numbers.erase(numbers.begin(), numbers.lower_bound(0));
+    numbers.insert(0);
+    numbers.insert(LLONG_MAX); // the table shows the groups between two bounds: the last one has an upper bound too
+    std::vector<long long> bounds(numbers.begin(), numbers.end());
+    gt_func_stat.reset((int)bounds.size(), bounds.data());
     __DEBUG_EPILOG_TRACTOR_LAYER__
-    return t_o_bounds;
+    return (int)bounds.size();
 }
 
-void tractor::parse_pc_levels(char *levels)
+void tractor::parse_pc_levels(const char *levels)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    int len = strlen(levels);
-    char t_string[len + 1];
-    char *endptr;
-    int comma, start;
-    for (comma = 0, start = 0; comma <= len; comma++) {
-        if (levels[comma] == ',' || levels[comma] == 0) {
-            memcpy(t_string, &levels[start], comma - start); // the field without its ',' / NUL
-            t_string[comma - start] = 0;
-            start = comma + 1;
-            int level = (int)strtol(t_string, &endptr, 10);
-            pc_levels[level] = 1;
-        }
-    }
+    const std::set<long long> numbers = parse_numbers(levels); // a level may be negative
+    for (std::set<long long>::const_iterator it = numbers.begin(); it != numbers.end(); ++it)
+        pc_levels[(int)*it] = 1;
     __DEBUG_EPILOG_TRACTOR_LAYER__
-    return;
 }
 
-int tractor::parse_levels(char *levels)
+int tractor::parse_levels(const char *levels)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    int len = strlen(levels);
-    char t_string[len + 1];
-    char *endptr;
-    int comma, start;
-    int t_levels[len + 1];
-    int prev_level = -1, level = 0;
-    for (comma = 0, start = 0, t_o_levels = 0; comma <= len; comma++) {
-        if (levels[comma] == ',' || levels[comma] == 0) {
-            memcpy(t_string, &levels[start], comma - start); // the field without its ',' / NUL
-            t_string[comma - start] = 0;
-            start = comma + 1;
-            level = strtol(t_string, &endptr, 10);
-            if (level > prev_level) {
-                t_levels[t_o_levels] = prev_level = level;
-                t_o_levels++;
-            }
-        }
-    }
-    max_ret_level = level; // last level specified
+    std::set<long long> numbers = parse_numbers(levels); // stack_unwind walks them from the lowest one up
+    numbers.erase(numbers.begin(), numbers.lower_bound(0));
+    if (numbers.empty())
+        numbers.insert(0);
+    t_o_levels = (int)numbers.size();
+    max_ret_level = (int)*numbers.rbegin();
     ret_levels = (int *)t_malloc(t_o_levels * sizeof(int), 128);
-    debug_printf("%d:", t_o_levels);
-    for (int i = 0; i < t_o_levels; i++) {
-        ret_levels[i] = t_levels[i];
-        debug_printf(" %d", ret_levels[i]);
-    }
-    debug_printf("\n");
-
+    std::copy(numbers.begin(), numbers.end(), ret_levels);
     __DEBUG_EPILOG_TRACTOR_LAYER__
     return t_o_levels;
 }
@@ -1069,6 +1043,19 @@ void tractor::post_mpi_init(void)
     int old_skip_parse =  mpi_skip_parse;
     mpi_skip_parse = 1;
     if (t_mpi_rank >= 0) {
+        /* A process the application starts by MPI_Comm_spawn has an MPI_COMM_WORLD of its own: its trace would take the file
+           names of its parents' one. Not supported (README.md) */
+        MPI_Comm parent = MPI_COMM_NULL;
+        PMPI_Comm_get_parent(&parent);
+        if (parent != MPI_COMM_NULL) {
+            int rank;
+            PMPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            if (rank == 0)
+                fprintf(stderr, "tractor: processes started by MPI_Comm_spawn are not supported: they are not traced.\n");
+            memset(counting_permission, 0, sizeof(counting_permission));
+            tractor_initialized = 0; /* no records (mpi_skip_parse stays 1), no files */
+            return;
+        }
         PMPI_Comm_dup(MPI_COMM_WORLD, &TRACTOR_COMM_WORLD);
         gt_ninfo = new t_nodes_info;
         nodes_info(NULL);
@@ -1103,7 +1090,7 @@ void tractor::pre_finalize(int abort)
         PMPI_Allreduce(&local_levels, &global_levels, 1, MPI_INT, MPI_MAX, TRACTOR_COMM_WORLD);
         t_achieved_nesting_levels = global_levels;
     }
-    if (t_mpi_rank >= 0) {
+    if (t_mpi_rank >= 0 && abort == 0) { /* else the process is about to end, maybe in a signal handler: no MPI calls */
         PMPI_Comm_free(&TRACTOR_COMM_WORLD);
         if (grp_smp != MPI_GROUP_NULL)
             PMPI_Group_free(&grp_smp);
@@ -1135,7 +1122,7 @@ void tractor::ptpd_init(void)
     int rank, size;
     if (tractor_initialized < 1)
         return;
-    if (use_ptpd < 1 || t_mpi_rank < 1) {
+    if (use_ptpd < 1 || t_mpi_rank < 0) {
         debug_printf("PTPD is disabled...\n");
         __DEBUG_EPILOG_TRACTOR_LAYER__
         return;
@@ -1144,6 +1131,11 @@ void tractor::ptpd_init(void)
     debug_printf("Rank %d: ptpd_init called ...\n", rank);
 
     if (rank == 0) {
+        if (size_master <= 1) {
+            debug_printf("Rank 0: PTPD_Init: Single Node run. PTPD is not required. Disabling...\n");
+            __DEBUG_EPILOG_TRACTOR_LAYER__
+            return;
+        }
         debug_printf("Rank 0: PTPD spawn started...\n");
         char **ptpd_argv;
         MPI_Info ptpd_info;
@@ -1153,7 +1145,7 @@ void tractor::ptpd_init(void)
         if (ptpd_outputfile) {
             sprintf(ptpd_fn, "%s%s", ptpd_outputfile, gz_ext);
         } else {
-            sprintf(ptpd_fn, "%s/ptpd-%s%s", stat_dir, tfn, gz_ext);
+            sprintf(ptpd_fn, "%s/%s.ptp%s", stat_dir, tfn, gz_ext);
         }
         if (ptpd_execfile == NULL) {
 #if 1
@@ -1182,7 +1174,7 @@ void tractor::ptpd_init(void)
                 if (access(ptpd_in_libpath, 0) == 0) {
                     ptpd_execfile = ptpd_in_libpath;
                 } else {
-                    debug_printf("Rank 0: PTPD_Init: PTPD executable is not found... Abort.\n");
+                    fprintf(stderr, "Rank 0: PTPD executable is not found: neither %s nor %s (PEAT_TRACTOR_PTPD_EXECUTABLE). Abort.\n", ptpd_in_binpath, ptpd_in_libpath);
                     PMPI_Abort(TRACTOR_COMM_WORLD, -1);
                 }
             }
@@ -1193,10 +1185,6 @@ void tractor::ptpd_init(void)
 #endif
 
             //            PMPI_Abort(TRACTOR_COMM_WORLD,-1);
-        }
-        if (size_master <= 1) {
-            debug_printf("Rank 0: PTPD_Init: Single Node run. PTPD is not required. Disabling...\n");
-            return;
         }
         if (ptpd_nodefile == NULL) {
             sprintf(ptpd_nfn, "%s/ptpd-nodes-%s", stat_dir, stat_template);
@@ -1248,18 +1236,17 @@ void tractor::ptpd_init(void)
 void tractor::ptpd_finalize(void)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    if (tractor_initialized < 1 || t_mpi_rank < 1) {
+    if (tractor_initialized < 1 || t_mpi_rank < 0) {
         __DEBUG_EPILOG_TRACTOR_LAYER__
         return;
     }
     MPI_Status Sstop;
-    int stop_counting = 1, rank;
+    int stop_counting = 1;
     if (ptpd_comm == MPI_COMM_NULL) {
         __DEBUG_EPILOG_TRACTOR_LAYER__
         return;
     }
-    PMPI_Comm_rank(TRACTOR_COMM_WORLD, &rank);
-    if (rank == 0) {
+    if (t_mpi_rank == 0) { /* pre_finalize() has freed TRACTOR_COMM_WORLD */
         PMPI_Send(&stop_counting, 1, MPI_INT, 0, TAG_STOP, ptpd_comm);         // wait for permission to count if started by MPI_Comm_spawn
         PMPI_Recv(&stop_counting, 1, MPI_INT, 0, TAG_STOP, ptpd_comm, &Sstop); // acknowledge
     }
@@ -1703,7 +1690,7 @@ PEAT_Rank tractor::get_real_rank(MPI_Comm comm, PEAT_Rank rank_in, PEAT_Clock ts
                 if (get_val(event_comm_it->l_comm2world_ranks, t_mpi_rank) >= 0) {
                     if (event_comm_it->r_comm2world_ranks.size() > rank_in) {
                         __DEBUG_EPILOG_TRACTOR_LAYER__
-                        return event_comm_it->r_comm2world_ranks.at(rank_in);
+                        return known_peer(event_comm_it->r_comm2world_ranks.at(rank_in));
                     } else {
                         debug_printf("Destination rank %d is out of range for rank %d in intercomm %x, remote size %ld\n", rank_in, t_mpi_rank, comm, event_comm_it->r_comm2world_ranks.size());
                         __DEBUG_EPILOG_TRACTOR_LAYER__
@@ -1715,7 +1702,7 @@ PEAT_Rank tractor::get_real_rank(MPI_Comm comm, PEAT_Rank rank_in, PEAT_Clock ts
                     // I suppose this shouldn't happen
                     if (event_comm_it->l_comm2world_ranks.size() > rank_in) {
                         __DEBUG_EPILOG_TRACTOR_LAYER__
-                        return event_comm_it->l_comm2world_ranks.at(rank_in);
+                        return known_peer(event_comm_it->l_comm2world_ranks.at(rank_in));
                     } else {
                         debug_printf("Destination rank %d is out of range for rank %d in intercomm %x local size %ld\n", rank_in, t_mpi_rank, comm, event_comm_it->l_comm2world_ranks.size());
                         __DEBUG_EPILOG_TRACTOR_LAYER__
@@ -1726,7 +1713,7 @@ PEAT_Rank tractor::get_real_rank(MPI_Comm comm, PEAT_Rank rank_in, PEAT_Clock ts
                 // T_MPI_INTRA_COMM
                 if (event_comm_it->l_comm2world_ranks.size() > rank_in) {
                     __DEBUG_EPILOG_TRACTOR_LAYER__
-                    return event_comm_it->l_comm2world_ranks.at(rank_in);
+                    return known_peer(event_comm_it->l_comm2world_ranks.at(rank_in));
                 } else {
                     debug_printf("Destination rank %d is out of range for rank %d in intracomm %x local size %ld\n", rank_in, t_mpi_rank, comm, event_comm_it->l_comm2world_ranks.size());
                     __DEBUG_EPILOG_TRACTOR_LAYER__
@@ -2842,7 +2829,13 @@ void tractor::write_com_file(const num_processed_events &num_of_events, /*user_r
     PEAT_Clock app_start = 0, app_end = 0, app_start_parallel = 0, app_end_parallel = 0, overall_tool_overhead = 0, overall_MPI = 0, overall_GPU = 0;
     get_rank_time(&app_start, &app_start_parallel, &app_end_parallel, &app_end, &overall_tool_overhead, &overall_MPI, &overall_GPU);
 
-    gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_App_Start_Stop_Info, app_start, app_end, app_end - app_start, t_tsc_init);
+#ifdef USE_NANO_TIMER
+    PEAT_Clock timer_base = t_nano_init;
+#else
+    PEAT_Clock timer_base = t_tsc_init;
+#endif
+    /* 5: the reading of the node's clock at zero of the rank's time stamps; the PTP daemon records readings of the clock */
+    gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld:%lld\n", PEAT_RT_App_Start_Stop_Info, app_start, app_end, app_end - app_start, t_tsc_init, timer_base);
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%lld\n", PEAT_RT_MPM_Rank_Time_Stamp, app_start, app_start_parallel, app_end_parallel, app_end);
     gzprintf(fps_com, "%d:%d:%lld:%lld\n", PEAT_RT_CPU_Freq, 0, proc_freq[0], proc_freq[1]);
     gzprintf(fps_com, "%d:%lld:%lld:%lld:%d\n", PEAT_RT_Number_Of_Events, num_of_events.processed_events, num_of_events.max_uniq_idx, num_of_events.max_thread_id, num_of_events.nesting_levels); /* 4: id columns (nesting levels) */
@@ -3056,9 +3049,7 @@ void tractor::dump_events(pid_t tid, int level, msl_adv_chain **chain)
 
 int tractor::t_check_chain(pid_t tid, int level)
 {
-    if (use_realtime_dump) {
-        check_chain(tid, level);
-    }
+    check_chain(tid, level);
     return 0;
 }
 

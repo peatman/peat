@@ -17,10 +17,8 @@
  */
 
 #include <cassert>
-#include <iomanip>
-#include <iostream>
+#include <filesystem>
 #include <map>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #if !defined(_WIN32) || defined(__MINGW32__)
@@ -31,15 +29,6 @@
 #include "common_types.h"
 #include "file_io.h"
 
-#define UTILCOUT \
-    if (verbose) \
-    std::cout
-#define UTILCERR \
-    if (verbose) \
-    std::cerr
-#define UTILDBG(x)    \
-    if (verbose >= x) \
-    std::cerr
 #if defined(_WIN32) && !defined(__MINGW32__)
 #define stat(x, y) _stat64(x, y)
 #endif
@@ -65,9 +54,11 @@ void File_Storage_GZ::open(const PEAT_Rank rank, const char *mode_str)
     }
     fptr.at(rank).ptr = gzopen(fptr.at(rank).name.c_str(), mode.c_str());
     if (fptr.at(rank).ptr) {
-        UTILCOUT << "File " << fptr.at(rank).name << " successfully opened." << std::endl;
+        if (verbose)
+            peat_print(stdout, "File {} successfully opened.\n", fptr.at(rank).name);
     } else {
-        UTILCERR << "Can't open file " << fptr.at(rank).name << " error " << strerror(errno) << std::endl;
+        if (verbose)
+            peat_print(stderr, "Can't open file {} error {}\n", fptr.at(rank).name, strerror(errno));
         // throw std::runtime_error(errTxt.str());
     }
 #ifdef PEAT_OMP
@@ -81,7 +72,8 @@ void File_Storage_GZ::close(const PEAT_Rank rank)
             gzclose(fptr.at(rank).ptr);
             fptr.at(rank).ptr = NULL;
         } else {
-            UTILCERR << "File " << fptr.at(rank).name << " is already closed" << strerror(errno) << std::endl;
+            if (verbose)
+                peat_print(stderr, "File {} is already closed{}\n", fptr.at(rank).name, strerror(errno));
             // throw std::runtime_error(errTxt.str());
         }
     }
@@ -123,15 +115,18 @@ void File_Storage_GZ::open(const std::map<PEAT_Rank, std::string> &files, const 
         if (!(flags & PEAT_FIO_FLAG_LAZY)) {
             fnameptr.ptr = gzopen(fnameptr.name.c_str(), mode.c_str());
             if (fnameptr.ptr) {
-                UTILCOUT << "File " << fnameptr.name << " successfully opened." << std::endl;
+                if (verbose)
+                    peat_print(stdout, "File {} successfully opened.\n", fnameptr.name);
             } else {
-                UTILCERR << "Can't open file " << fnameptr.name << " error " << strerror(errno) << std::endl;
+                if (verbose)
+                    peat_print(stderr, "Can't open file {} error {}\n", fnameptr.name, strerror(errno));
                 // throw std::runtime_error(errTxt.str());
             }
         }
         ret = fptr.insert(std::pair<PEAT_Rank, File_Name_And_Ptr_GZ>(it->first, fnameptr));
         if (!ret.second) {
-            UTILCERR << "Can't store pointer to file " << fnameptr.name << std::endl;
+            if (verbose)
+                peat_print(stderr, "Can't store pointer to file {}\n", fnameptr.name);
         }
 #ifdef PEAT_OMP
         fnameptr.read_lock.unlock();
@@ -156,7 +151,8 @@ File_Storage_GZ::~File_Storage_GZ()
 {
     if (!fptr.empty()) {
         for (std::map<PEAT_Rank, File_Name_And_Ptr_GZ>::iterator it = fptr.begin(); it != fptr.end(); ++it) {
-            UTILCOUT << "File " << it->second.name << " successfully closed." << std::endl;
+            if (verbose)
+                peat_print(stdout, "File {} successfully closed.\n", it->second.name);
 #ifdef PEAT_OMP
             it->second.read_lock.lock();
 #endif
@@ -181,9 +177,7 @@ PEAT_Bool File_Storage_GZ::read_lines(String_Split &lines, const PEAT_Rank rank,
         return false;
     }
     if (!fptr.count(rank)) {
-        std::ostringstream errTxt;
-        errTxt << "Can't access to the file at rank " << rank << "\n";
-        throw std::runtime_error(errTxt.str());
+        throw std::runtime_error(peat_format("Can't access to the file at rank {}\n", rank));
     }
     File_Name_And_Ptr_GZ &file = fptr.at(rank);
     assert(file.ptr);
@@ -199,17 +193,18 @@ PEAT_Bool File_Storage_GZ::read_lines(String_Split &lines, const PEAT_Rank rank,
     afterReadOffset = gzoffset(file.ptr);
     localBytesRead += llabs(afterReadOffset - beforeReadOffset);
     if (gzeof(file.ptr)) {
-        UTILCOUT << "End of " << file.name << " reached" << std::endl;
+        if (verbose)
+            peat_print(stdout, "End of {} reached\n", file.name);
         if (flags & PEAT_FIO_FLAG_ICLOSE) {
             if (file.ptr)
                 gzclose(file.ptr);
             file.ptr = 0;
             file.was_closed = true;
-            UTILCOUT << file.name << " was closed" << std::endl;
+            if (verbose)
+                peat_print(stdout, "{} was closed\n", file.name);
         }
     } else {
         while (0x0 != ptrBuf[maxLineInDatFile - 2] && String_Split::get_eventOL() != ptrBuf[maxLineInDatFile - 2] && String_Split::getWinEOL() != ptrBuf[maxLineInDatFile - 2]) { // gzgets put \0 byte at the end
-            // UTILCERR << "Line in FileStorage::read_lines() longer than " << maxLineInDatFile << " size " << strnlen(err, maxLineInDatFile) << endl;
             ptrBuf = lines.getAdditionBuffer(maxLineInDatFile);
             ptrBuf[maxLineInDatFile - 2] = 0x0;
             beforeReadOffset = gzoffset(file.ptr);
@@ -222,7 +217,8 @@ PEAT_Bool File_Storage_GZ::read_lines(String_Split &lines, const PEAT_Rank rank,
     lines.split(delim, term);
     // cerr << "DEBUG " << lines << "\n";
     if (lines.empty()) {
-        UTILCERR << "No delimeted lines found in " << lines.data() << " while reading " << file.name << std::endl;
+        if (verbose)
+            peat_print(stderr, "No delimeted lines found in {} while reading {}\n", lines.data(), file.name);
     }
     // P2PCERR << "FileStorage::read_lines " << lines << endl;
 #ifdef PEAT_OMP
@@ -247,13 +243,53 @@ PEAT_Bool File_Storage_GZ::read_record(String_Split &func_line, String_Split &tr
     return read_lines(trace_line, rank, delim, term);
 }
 
-std::ostream &operator<<(std::ostream &dbg, const File_Storage_GZ *me)
+std::string File_Storage_GZ::to_string() const
 {
-    long numberOfFiles = (long)me->fptr.size();
-    dbg << "Rank\tName\tSize(bytes)" << std::endl;
-    for (std::map<PEAT_Rank, File_Name_And_Ptr_GZ>::const_iterator it = me->fptr.begin(); it != me->fptr.end(); ++it) {
-        dbg << it->first << "\t" << it->second.name << "\t" << it->second.sb.st_size << std::endl;
+    std::string out = "Rank\tName\tSize(bytes)\n";
+    for (std::map<PEAT_Rank, File_Name_And_Ptr_GZ>::const_iterator it = fptr.begin(); it != fptr.end(); ++it)
+        out += peat_format("{}\t{}\t{}\n", it->first, it->second.name, (long long)it->second.sb.st_size);
+    return out + peat_format("Total {} files in storage.\n", fptr.size());
+}
+
+PEAT_Bool read_trace_info_line(const std::string &input_path, const std::string &trace_files, PEAT_Record_Type type, String_Split &line)
+{
+    const std::string name = input_path + DIR_DELIMITER + trace_files + ".trace.info";
+    if (!std::filesystem::exists(name))
+        return false;
+    File_Storage_GZ info(name, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, false);
+    while (info.read_lines(line, 0, '|')) {
+        PEAT_Record_Type line_type = PEAT_RT_Remark;
+        if (line.size() > 1)
+            extract(line_type, line.at(0));
+        if (line_type == type)
+            return true;
     }
-    dbg << "Total " << numberOfFiles << " files in storage." << std::endl;
-    return dbg;
+    return false;
+}
+
+std::string get_source_path(const Global_Parameters &globals)
+{
+    const std::string app_name = DIR_DELIMITER + globals.trace_files + globals.app_ext;
+    String_Split line;
+    if (std::filesystem::exists(globals.input_path + app_name) || std::filesystem::exists(globals.input_path + app_name + ".gz") ||
+        !read_trace_info_line(globals.input_path, globals.trace_files, PEAT_RT_Paths, line))
+        return globals.input_path;
+    return (std::filesystem::path(globals.input_path) / line.at(1)).lexically_normal().string(); // an absolute one replaces input_path
+}
+
+PEAT_Bool has_absolute_times(const std::string &input_path, const std::string &trace_files)
+{
+    String_Split line;
+    int absolute = 0;
+    if (read_trace_info_line(input_path, trace_files, PEAT_RT_Trace_Times, line))
+        extract(absolute, line.at(1));
+    return absolute != 0;
+}
+
+void check_relative_times(const std::string &input_path, const std::string &trace_files)
+{
+    if (!has_absolute_times(input_path, trace_files))
+        return;
+    fprintf(stderr, "The trace in %s is an output of mat or pet (absolute times, see trace.info), a trace of tractor is needed.\n", input_path.c_str());
+    exit(1);
 }

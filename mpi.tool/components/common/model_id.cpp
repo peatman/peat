@@ -21,26 +21,23 @@
 #include "func_id.h"
 #include <cassert>
 #include <set>
-#include <sstream>
 
 Model_ID::Model_ID()
 {
-    frame_marker = -1;
-    num_tscs = -1;
-    num_addrs = -1;
-    num_hwcs = -1;
+    frame_marker = PEAT_INVALID_INDEX;
+    num_tscs = PEAT_INVALID_SIZE;
+    num_addrs = PEAT_INVALID_SIZE;
+    num_hwcs = PEAT_INVALID_SIZE;
 }
 
 void Model_ID::initialize(const Global_Parameters &glob)
 {
-    std::ostringstream errTxt;
-    const std::string file_name = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
+    const std::string file_name = get_source_path(glob) + DIR_DELIMITER + glob.trace_files + glob.app_ext;
     std::map<PEAT_Rank, std::string> fileSet;
     fileSet[0] = file_name;
     File_Storage_GZ appFile(fileSet, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, glob.verbose);
     if (!appFile.is_any_file_good()) {
-        errTxt << "Trace is not usable. Can't open file " << file_name << " for reading" << std::endl;
-        throw std::runtime_error(errTxt.str());
+        throw std::runtime_error(peat_format("Trace is not usable. Can't open file {} for reading\n", file_name));
     }
     String_Split line;
     PEAT_Bool definitionsEnd = false;
@@ -54,10 +51,10 @@ void Model_ID::initialize(const Global_Parameters &glob)
         try {
             extract(fr_type, line.at(0));
         } catch (const std::invalid_argument &ex) {
-            std::cerr << "Main model ID file " << file_name << " shouldn't contain lines with non-numeric prefix(\"" << line.at(0) << "\"). Error: " << ex.what() << "\n";
+            peat_print(stderr, "Main model ID file {} shouldn't contain lines with non-numeric prefix(\"{}\"). Error: {}\n", file_name, line.at(0), ex.what());
             continue;
         }
-        assert(-1 != fr_type);
+        assert(PEAT_RT_Non_Existent != fr_type);
         if (PEAT_RT_Definitions == fr_type && !definitionsEnd) {
             const char *modelMainIdName = line.at(2);
             PEAT_Record_Type fr_type_TagId = PEAT_RT_Non_Existent;
@@ -75,8 +72,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             try {
                 estimatorId = model_main_tags.at(fr_type);
             } catch (const std::out_of_range &ex) {
-                errTxt << "Undefined tag (" << fr_type << ") provided in Model_ID::ctor(). Error: " << ex.what() << "\n";
-                throw std::runtime_error(errTxt.str());
+                throw std::runtime_error(peat_format("Undefined tag ({}) provided in Model_ID::ctor(). Error: {}\n", (int)fr_type, ex.what()));
             }
             switch (estimatorId) {
             case PEAT_RT_Frame_Marker: {
@@ -87,8 +83,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             } break;
             case PEAT_RT_MPM_Nodes_Freq: {
                 if (7 != line.size()) {
-                    errTxt << "MPM misc format changed. Expected 6 columns in app file, but " << line.size() << " exists\n";
-                    throw std::runtime_error(errTxt.str());
+                    throw std::runtime_error(peat_format("MPM misc format changed. Expected 6 columns in app file, but {} exists\n", line.size()));
                 }
                 PEAT_Rank nodeId = 0;
                 extract(nodeId, line.at(1)); // rank in master comm
@@ -116,7 +111,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
                 extract(node.freq, line.at(2));
                 std::string ranksLine = line.at(5);
                 if (!ranksLine.empty()) {
-                    node.ranks.resize(nodePPN, -1);
+                    node.ranks.resize(nodePPN, PEAT_ERROR_INVALID_PARAM);
                     std::size_t linePos = 0;
                     for (int i = 0; i < nodePPN; ++i) {
                         PEAT_Rank smpRank = 0;
@@ -147,7 +142,10 @@ void Model_ID::initialize(const Global_Parameters &glob)
                 if (modelTagId > 0) {
                     const char *modelFunctionIdName = line.at(2);
                     assert(modelFunctionIdName);
-                    model_function_tags[modelTagId] = find_estimator_function_id(modelFunctionIdName);
+                    const PEAT_MPI_Func_ID func_id = find_estimator_function_id(modelFunctionIdName);
+                    model_function_tags[modelTagId] = func_id;
+                    if (func_id == TMPI_FUNC_ID_NONE)
+                        unknown_functions[modelTagId] = modelFunctionIdName;
                 }
             } break;
             case PEAT_RT_Sync_Point:
@@ -160,7 +158,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
             } break;
 
             default: {
-                std::cerr << "Unhandled tag(" << estimatorId << " - " << print_record_type(estimatorId) << ") in Model_ID::ctor()\n";
+                peat_print(stderr, "Unhandled tag({} - {}) in Model_ID::ctor()\n", (int)estimatorId, print_record_type(estimatorId));
             } break;
             }
         }
@@ -186,10 +184,7 @@ PEAT_Record_Type Model_ID::find_estimator_main_id(const char *modelNameId) const
             }
         }
     }
-    std::cerr << "Model contains unsupported tag \"" << modelNameId << "\". Errors while processing might occur\n";
-    //    ostringstream errTxt;
-    //    errTxt << "Model contains unsupported tag \"" << modelNameId << "\" and can't be processed\n";
-    //    throw runtime_error(errTxt.str());
+    peat_print(stderr, "Model contains unsupported tag \"{}\". Errors while processing might occur\n", modelNameId);
     return PEAT_RT_Non_Existent;
 }
 
@@ -208,10 +203,7 @@ PEAT_MPI_Func_ID Model_ID::find_estimator_function_id(const char *modelFunctionI
             }
         }
     }
-    std::ostringstream errTxt;
-    errTxt << "Model contains unsupported function name \"" << modelFunctionId << "\" which can't be processed\n";
-    // throw std::runtime_error(errTxt.str());
-    peat_warning(errTxt.str().c_str());
+    peat_warning(peat_format("Model contains unsupported function name \"{}\" which can't be processed\n", modelFunctionId).c_str());
     return TMPI_FUNC_ID_NONE;
 }
 
@@ -222,12 +214,10 @@ PEAT_Bool Model_ID::is_smp(const PEAT_Rank rank1, const PEAT_Rank rank2) const
         if (ranks.count(rank1) && ranks.count(rank2)) {
             ret = (ranks.at(rank1) == ranks.at(rank2));
         } else {
-            std::cerr << "Model_ID::is_smp. No requested ranks available rank1: "
-                      << rank1 << "(" << ranks.count(rank1) << ") rank2: "
-                      << rank2 << "(" << ranks.count(rank2) << ")\n";
+            peat_print(stderr, "Model_ID::is_smp. No requested ranks available rank1: {}({}) rank2: {}({})\n", rank1, ranks.count(rank1), rank2, ranks.count(rank2));
         }
     } else {
-        ret = true; // PTPCERR << "No data in SMP_to_master available. SMP comminucation assumed.\n";
+        ret = true;
     }
     return ret;
 }
@@ -257,9 +247,26 @@ PEAT_MPI_Func_ID Model_ID::translate_function_id(const char *field) const
 #pragma omp critical(peat_translate_function_id_warning)
     first_time = reported.insert(trace_id).second;
     if (first_time) {
-        std::ostringstream errTxt;
-        errTxt << "Trace function id " << trace_id << " is not in the trace's function name/ID table (" << print_record_type(PEAT_RT_MPI_Function_Name_ID) << ")\n";
-        peat_warning(errTxt.str().c_str());
+        peat_warning(peat_format("Trace function id {} is not in the trace's function name/ID table ({})\n", trace_id, print_record_type(PEAT_RT_MPI_Function_Name_ID)).c_str());
+    }
+    return TMPI_FUNC_ID_NONE;
+}
+
+PEAT_MPI_Func_ID Model_ID::get_function_id(const char *field) const
+{
+    const PEAT_MPI_Func_ID func_id = translate_function_id(field);
+    if (func_id != TMPI_FUNC_ID_NONE)
+        return func_id;
+    std::string name = field;
+    long long trace_id = 0;
+    extract(trace_id, field, 10, false);
+    std::map<PEAT_MPI_Func_ID, std::string>::const_iterator it = unknown_functions.find(static_cast<PEAT_MPI_Func_ID>(trace_id));
+    if (it != unknown_functions.end())
+        name = it->second;
+#pragma omp critical(peat_unknown_function) // the message of one thread is enough
+    {
+        fprintf(stderr, "Error: the trace has a record of %s, this tool does not know such a function.\n", name.c_str());
+        exit(1);
     }
     return TMPI_FUNC_ID_NONE;
 }

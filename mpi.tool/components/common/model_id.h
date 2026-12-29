@@ -23,7 +23,7 @@
 #include <vector>
 
 struct node_info {
-    node_info() : freq(-1) {}
+    node_info() : freq(PEAT_INVALID_CLOCK) {}
     PEAT_Clock freq;
     std::vector<PEAT_Rank> ranks;
     std::string name;
@@ -38,11 +38,14 @@ struct Model_ID {
     // Function field of a .mpi record -> PEAT function ID. A name is looked up in global_func_id; a number is the
     // collector's own ID and is always translated through the trace's PEAT_RT_MPI_Function_Name_ID table (.app file).
     PEAT_MPI_Func_ID translate_function_id(const char *field) const;
+    // The same for a tool that has to understand every record: ends with an error if it does not know the function.
+    PEAT_MPI_Func_ID get_function_id(const char *field) const;
 
     PEAT_Bool is_smp(const PEAT_Rank rank1, const PEAT_Rank rank2) const;
 
     std::map<PEAT_Record_Type, PEAT_Record_Type> model_main_tags;     // Key is Model_ID, Value is EstimatorID. Model->Estimator IDs translation
     std::map<PEAT_MPI_Func_ID, PEAT_MPI_Func_ID> model_function_tags; // Key is Model_ID, Value is EstimatorID. Model->Estimator IDs translation
+    std::map<PEAT_MPI_Func_ID, std::string> unknown_functions;        // Key is Model_ID: names of the trace's function table the tool does not have
     PEAT_UID frame_marker;
     PEAT_Num num_tscs;
     PEAT_Num num_addrs;

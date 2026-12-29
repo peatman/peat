@@ -20,7 +20,7 @@
 #include "../common/utils.h"
 #include <QDir>
 
-Trace_Info::Trace_Info() {}
+Trace_Info::Trace_Info() : absolute_times(false) {}
 
 QString Trace_Info::make_absolute_path(const QString &file_path, const QString &relative_dir)
 {
@@ -37,14 +37,16 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
     }
     trace_info_file = tracefile.absoluteFilePath();
     std::string filename = trace_info_file.toStdString();
+    absolute_times = false;
+    mpi_path.clear();
     File_Storage_GZ trace(filename, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_ICLOSE, NULL, false);
     String_Split lines;
-    trace.read_lines(lines, 0, '|', ';');
+    trace.read_lines(lines, 0, '|');
     std::string key = lines.at(0);
     if (key != "PEATTRACEINFO")
         return false;
     do {
-        trace.read_lines(lines, 0, '|', ';');
+        trace.read_lines(lines, 0, '|');
         if (lines.size() < 2)
             continue;
         PEAT_Record_Type type = PEAT_RT_Non_Existent;
@@ -53,6 +55,8 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
         case PEAT_RT_Paths:
             path = lines.at(1);
             path = make_absolute_path(trace_info_file, path);
+            if (mpi_path.isEmpty())
+                mpi_path = path;
             trace_files = lines.at(2);
             mpi_files = lines.at(3);
             bind_files = lines.at(4);
@@ -71,6 +75,13 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
             extract(num_hwcs, lines.at(2));
             extract(num_addrs, lines.at(3));
             break;
+        case PEAT_RT_Trace_Times: {
+            int absolute = 0;
+            extract(absolute, lines.at(1));
+            absolute_times = absolute != 0;
+            if (lines.size() > 2)
+                mpi_path = make_absolute_path(trace_info_file, QString(lines.at(2)));
+        } break;
         case PEAT_RT_Bind_Collective:
             extract(num_colls, lines.at(1));
             // extract( tmps_num, lines.at( 1 ) );
@@ -122,7 +133,7 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
 
     nodes.clear();
     do {
-        appfile.read_lines(lines, 0, ':', ';');
+        appfile.read_lines(lines, 0, ':');
         if (lines.size() < 2)
             continue;
         PEAT_Record_Type type = PEAT_RT_Non_Existent;
@@ -165,7 +176,7 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
     filename += ".user";
     File_Storage_GZ user_settings(filename, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_ICLOSE, NULL, false);
     while (user_settings.is_file_good(0)) {
-        user_settings.read_lines(lines, 0, '|');
+        user_settings.read_lines(lines, 0, '|', 0);
         if (lines.size() < 2)
             continue;
         QString key = lines.at(0);

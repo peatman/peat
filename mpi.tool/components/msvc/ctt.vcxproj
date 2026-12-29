@@ -38,6 +38,7 @@
     <ClInclude Include="..\common\model_id.h" />
     <ClInclude Include="..\common\mpi_func_ids.h" />
     <ClInclude Include="..\common\ptp.h" />
+    <ClInclude Include="..\common\peat_print.h" />
     <ClInclude Include="..\common\utils.h" />
     <ClInclude Include="..\ctt\src\ctt.h" />
     <ClInclude Include="..\ctt\src\tevent.h" />
@@ -87,6 +88,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
@@ -106,6 +108,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <WarningLevel>Level3</WarningLevel>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <Optimization>MaxSpeed</Optimization>

@@ -91,6 +91,7 @@ class Elements
     void draw_elements(QProgressBar *pb, QScrollBar *sr, QImage *finalImage, QImage *threadImages[], int render_threads, qint32 start, qint32 stop);
     void draw_elements(QProgressBar *pb, QScrollBar *sr, QImage *finalImage, QImage *threadImages[], int render_threads, const qreal start_time, const qreal stop_time);
     void move_viewport(int direction);
+    void add_unknown_functions();
     PEAT_Bool get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, PEAT_Clock min_clock, PEAT_Clock max_clock, TV_Event **event, PTP *ptp = NULL);
     PEAT_Bool get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV_TraceParts &tp);
     void compact_events(int nthreads);
@@ -342,7 +343,7 @@ class Elements
     qint32 no_draw_elems;
     TV_TraceParts *shown;
     bool add_event(TV_Event* event, TV_TraceParts& tp);
-    void add_message(TV_Event *from, TV_Event *to, TV_Pen_Message_Type type, TV_TraceParts &tp, PEAT_Rank rank = -1, PEAT_UID index = -1);
+    void add_message(TV_Event *from, TV_Event *to, TV_Pen_Message_Type type, TV_TraceParts &tp, PEAT_Rank rank = PEAT_ERROR_INVALID_PARAM, PEAT_UID index = PEAT_INVALID_INDEX);
     void cut_events(PEAT_Rank rank, PEAT_UID max_uid)
     {
         eventsV[rank].resize(max_uid);

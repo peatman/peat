@@ -39,6 +39,9 @@ class Func_ID
     }
     const char *name_by_idx(PEAT_MPI_Func_ID idx) const;
     PEAT_MPI_Func_ID idx_by_name(const char *name) const;
+    // A function the tables do not have: registered once, with an id above the static ones and the properties of function `like`.
+    // Returns the id the name has (registered before or now). Thread safe against itself, not against idx_by_name().
+    PEAT_MPI_Func_ID add_by_name(const char *name, PEAT_MPI_Func_ID like);
     // const char *func_idOrNameByIdx(PEAT_MPI_Func_ID idx) const;//respects nameInsteadIdx. if nameInsteadIdx=true, returns name. Overwise return ID.
     // PEAT_Property event_dataByIdx(const PEAT_MPI_Func_ID id) const;
     PEAT_Bool check_property(const PEAT_MPI_Func_ID id, PEAT_Property property_id) const;
@@ -51,7 +54,7 @@ class Func_ID
         return check_property(id, PEAT_PROP_DATA_RX) || check_property(id, PEAT_PROP_DATA_TXRX);
     }
 
-    friend std::ostream &operator<<(std::ostream &, const Func_ID *);
+    std::string to_string() const; // all functions, one per line
     // Do not use std::string as members of the type. This broke all members memory reallocation if shared object created
     struct MPIFuncs {
         const PEAT_MPI_Func_ID id;
@@ -80,7 +83,5 @@ class Func_ID
     int frame_marker;
 };
 extern Func_ID global_func_id;
-
-std::ostream &operator<<(std::ostream &dbg, const PEAT_Property &data);
 
 #endif // __FUNC_ID_H__

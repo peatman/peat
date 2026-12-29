@@ -26,14 +26,16 @@
 #include <vector>
 struct Tractor_Event;
 struct Phase {
-    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, -1), thread_id(-1) {} // ids: unset top-level id
+    Phase() : func_id(TMPI_FUNC_ID_NONE), ids(1, PEAT_INVALID_INDEX), thread_id(PEAT_INVALID_INDEX) {} // ids: unset top-level id
     ~Phase()
     {
         addrs.clear();
     }
     Phase(Tractor_Event& t);
+    std::string to_string() const;
     PEAT_MPI_Func_ID func_id;
     PEAT_Event_IDs ids; // id path as written in the trace: ids[0] is the top-level id (2 entries in the legacy format)
+    PEAT_Event_IDs init_ids; // operation started by MPI_Start(all) (ids are the start's): its MPI_*_init's ids, else empty
     PEAT_Thread thread_id;
     // std::vector<PEAT_Addr> addrs;
     std::vector<PEAT_UID> addrs;
@@ -44,6 +46,7 @@ struct Phase {
                tsc_time.pack_size() +
                sizeof(func_id) +
                pack_pod_size(ids) +
+               pack_pod_size(init_ids) +
                sizeof(thread_id) +
                pack_pod_size(addrs);
     }
@@ -56,6 +59,7 @@ struct Phase {
         memcpy(ptr + ptr_it, &func_id, ssize);
         ptr_it += ssize;
         ptr_it += pack_pod(ptr + ptr_it, ids);
+        ptr_it += pack_pod(ptr + ptr_it, init_ids);
         ssize = sizeof(thread_id);
         memcpy(ptr + ptr_it, &thread_id, ssize);
         ptr_it += ssize;
@@ -71,13 +75,13 @@ struct Phase {
         memcpy(&func_id, ptr + ptr_it, ssize);
         ptr_it += ssize;
         ptr_it += unpack_pod(ptr + ptr_it, ids);
+        ptr_it += unpack_pod(ptr + ptr_it, init_ids);
         ssize = sizeof(thread_id);
         memcpy(&thread_id, ptr + ptr_it, ssize);
         ptr_it += ssize;
         ptr_it += unpack_pod(ptr + ptr_it, addrs);
         return ptr_it;
     }
-    friend std::ostream &operator<<(std::ostream &dbg, const Phase &ph);
 };
 
 struct MAT_Record {
@@ -125,7 +129,8 @@ struct MAT_OSC_Record : public MAT_Record {
 };
 
 struct MAT_P2P_Record : public MAT_Record {
-    MAT_P2P_Record() : MAT_Record(), comm(0), size(0), tag(0), message(0), peer_rank(-1), request(0), peer_assigned(false), is_send(false), completed(false) {}
+    std::string to_string() const;
+    MAT_P2P_Record() : MAT_Record(), comm(0), size(0), tag(0), message(0), peer_rank(PEAT_ERROR_INVALID_PARAM), request(0), peer_assigned(false), is_send(false), completed(false) {}
     MAT_P2P_Record(const Tractor_Event& s);
     PEAT_MPI_Comm comm;
     PEAT_Message_Size size;
@@ -136,6 +141,7 @@ struct MAT_P2P_Record : public MAT_Record {
     PEAT_Bool peer_assigned;
     PEAT_Bool is_send;
     PEAT_Bool completed; // its request's completion (Wait/Test...) has been parsed: a receive's size is the received one
+    PEAT_Event_IDs cancel_ids; // its MPI_Cancel, empty without one
     Phase ph;
     virtual int record_type() {return 1;}
     virtual Phase& get_ph() { return ph; }
@@ -152,7 +158,7 @@ struct MAT_Collectives_Record : public MAT_Record {
 };
 
 struct MAT_Request_Record {
-    MAT_Request_Record() : request(0), peer(-1), ids(1, -1), pc_level(0) {} // ids: unset top-level id
+    MAT_Request_Record() : request(0), peer(PEAT_ERROR_INVALID_PARAM), ids(1, PEAT_INVALID_INDEX), pc_level(0) {} // ids: unset top-level id
     PEAT_MPI_Request request;
     PEAT_Rank peer;
     PEAT_Event_IDs ids;
@@ -162,7 +168,7 @@ struct PEAT_P2P_Record {
     PEAT_MPI_Func_ID func_id;
     PEAT_LNum bytes;
     PEAT_Rank rank, peer;
-    PEAT_P2P_Record() : bytes(0), rank(-1), peer(-1)
+    PEAT_P2P_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM), peer(PEAT_ERROR_INVALID_PARAM)
     {
         func_id = TMPI_FUNC_ID_NONE;
     };
@@ -191,7 +197,7 @@ struct PEAT_GPUT_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_LNum bytes;
     PEAT_Rank rank;
-    PEAT_GPUT_Record() : bytes(0), rank(-1)
+    PEAT_GPUT_Record() : bytes(0), rank(PEAT_ERROR_INVALID_PARAM)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;
@@ -222,7 +228,7 @@ struct PEAT_GPUE_Record {
     PEAT_MPI_Func_ID func_id[2];
     PEAT_Rank rank;
     PEAT_Handle handle;
-    PEAT_GPUE_Record() : rank(-1), handle(0)
+    PEAT_GPUE_Record() : rank(PEAT_ERROR_INVALID_PARAM), handle(0)
     {
         func_id[0] = TMPI_FUNC_ID_NONE;
         func_id[1] = TMPI_FUNC_ID_NONE;

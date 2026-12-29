@@ -22,7 +22,6 @@
 #include "requests.h"
 #include "comm.h"
 #include <assert.h>
-#include <sstream>
 
 
 MAT_FIO_Record::MAT_FIO_Record(const Tractor_Event& s) : MAT_Record()
@@ -50,7 +49,7 @@ MAT_Collectives_Record::~MAT_Collectives_Record()
 {
     delete coll_event;
 }
-Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc_time(s.tsc_time), tsc_u_time(s.tsc_u_time)
+Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc_time(s.tsc_time), tsc_u_time(s.tsc_u_time), root(PEAT_INVALID_INDEX)
 {
     switch(s.func_class) {
     case PEAT_PROP_CLASS_FIO:
@@ -60,6 +59,7 @@ Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc
     case PEAT_PROP_CLASS_COLLECTIVE:
         request = permanent_request = s.Collective.request;
         comm = s.Collective.comm;
+        root = s.Collective.root;
         break;
     case PEAT_PROP_CLASS_COMM:
         request = permanent_request = s.Comms.request;
@@ -143,25 +143,16 @@ void Collectives::print_collective_err(const MAT_Collective &record, PEAT_Rank m
 {
     std::string uids;
     std::string missing_ranks;
-    char header[1024];
     if (!record.coll_events_list.empty()) {
         for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
             const PEAT_Rank rank = it->first;
             const Collective_Event *prop = it->second;
-            char local_uids[128];
-            snprintf(local_uids, sizeof(local_uids), ":%d:%s", rank, peat_ids_string(prop->ph.ids).c_str());
-            uids = uids + local_uids;
+            uids += peat_format(":{}:{}", rank, peat_ids_string(prop->ph.ids));
         }
         for (Collective_Ranks::const_iterator it = record.expected_ranks.begin(); it != record.expected_ranks.end(); ++it) {
-            const PEAT_Rank rank = *it;
-            char local_uids[128];
-            sprintf(local_uids, ":%d", rank);
-            missing_ranks = missing_ranks + local_uids;
+            missing_ranks += ":" + std::to_string(*it);
         }
-        sprintf(header, "Rank:%d:%d:%s", my_rank,PEAT_RT_Bind_Collective, global_func_id.name_by_idx(record.func_id));
-        std::string final = header;
-        final = final + uids + " Missing Ranks:" + missing_ranks + "\n";
-        fputs(final.c_str(), stderr);
+        peat_print(stderr, "Rank:{}:{}:{}{} Missing Ranks:{}\n", my_rank, (int)PEAT_RT_Bind_Collective, global_func_id.name_by_idx(record.func_id), uids, missing_ranks);
     }
 }
 
@@ -174,18 +165,13 @@ void Collectives::print_collective_bind_str(PEAT_Rank rank, const char *str)
 void Collectives::print_collective_bind(const MAT_Collective &record)
 {
     std::string uids;
-    char header[1024];
     if (!record.coll_events_list.empty()) {
         for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
             const PEAT_Rank rank = it->first;
             const Collective_Event *prop = it->second;
-            char local_uids[128];
-            snprintf(local_uids, sizeof(local_uids), ":%d:%s", rank, peat_ids_string(prop->ph.ids).c_str());
-            uids = uids + local_uids;
+            uids += ":" + std::to_string(rank) + ":" + peat_bind_ids_string(prop->ph.ids, prop->ph.init_ids);
         }
-        sprintf(header, "%d:%s", PEAT_RT_Bind_Collective, global_func_id.name_by_idx(record.func_id));
-        std::string final = header;
-        final = final + uids + "\n";
+        const std::string final = peat_format("{}:{}{}\n", (int)PEAT_RT_Bind_Collective, global_func_id.name_by_idx(record.func_id), uids);
         // for(std::map<PEAT_Rank, Collective_Event>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
         PEAT_Rank root_rank = record.coll_events_list.begin()->first;
         if (print_on_first) {
@@ -209,7 +195,7 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
 #endif
         } else {
 #ifdef PEAT_MPI
-            root_rank = -1; // auto select
+            root_rank = PEAT_ANY_RANK; // auto select
 #endif
             output_bind->puts(root_rank, final);
             collectives_bound++;
@@ -233,11 +219,10 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
             // if (prop.permanent_request > 0) r_col.comp_funcs[rank] = global_func_id.name_by_idx(prop.completion.func_id);
             if (prop->permanent_request > 0)
                 r_col.comp_func = global_func_id.name_by_idx(prop->ph.func_id); // TODO remove
-            char local_uids[128];
-            snprintf(local_uids, sizeof(local_uids), " %d,%s", rank, peat_ids_string(prop->ph.ids).c_str());
-            uids = uids + local_uids;
+            if (prop->root >= 0) // the root group of an intercommunicator passes MPI_ROOT and MPI_PROC_NULL, the other one the rank
+                r_col.root = prop->root;
+            uids += peat_format(" {},{}", rank, peat_ids_string(prop->ph.ids));
         }
-        r_col.root = record.root;
         r_col.size = record.size;
         r_col.comm = record.comm;
         int pc_level = record.pc_level;
@@ -389,7 +374,7 @@ void Collectives::process_collective(const PEAT_Rank rank, MAT_Collectives_Recor
     } else {
         // add_new_collective://push collective into collective queue
         std::map<PEAT_Rank, Collective_Event *> properties_list;
-        Collective_Ranks expected_ranks = comm_store->get_ranks_set_from_comm(event->coll_event->comm);
+        Collective_Ranks expected_ranks = comm_store->get_ranks_set_from_comm(event->coll_event->comm, rank);
         Collective_Ranks init_ranks = expected_ranks;
         long ranks = (long)expected_ranks.size();
         expected_ranks.erase(rank); // delete self from waiting ranks
@@ -758,27 +743,4 @@ PEAT_Num Collectives::collective_queue_size() const
         num += it->second.collectives.size();
     }
     return num;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const collective_key &key)
-{
-    dbg << "comm " << key.comm << " func_id: <<" << key.func_id << "\n"
-        << std::endl;
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const Collective_Event &ph)
-{
-    dbg << ph.tsc_time.func.in << "," << ph.tsc_time.func.out << std::endl;
-    return dbg;
-}
-
-std::ostream &operator<<(std::ostream &dbg, const std::map<PEAT_Rank, Collective_Event> &req)
-{
-    dbg << "{";
-    for (std::map<PEAT_Rank, Collective_Event>::const_iterator it = req.begin(); it != req.end(); ++it) {
-        dbg << "[" << it->first << "] = {" << it->second << "}";
-    }
-    dbg << "}";
-    return dbg;
 }

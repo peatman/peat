@@ -28,6 +28,7 @@ extern "C" {
 #ifdef _STATUS_LO_HI_
 #define MPI_STATUS_GET_COUNT_P(x) ((long long)((((long long)(((unsigned int)x->count_hi_and_cancelled) >> 1)) << BITS_IN_INT) + (unsigned int)x->count_lo))
 #define MPI_STATUS_GET_COUNT_R(x) ((long long)((((long long)(((unsigned int)x.count_hi_and_cancelled) >> 1)) << BITS_IN_INT) + (unsigned int)x.count_lo))
+#define MPI_STATUS_CANCELLED_P(x) (((x)->count_hi_and_cancelled & 1) != 0)
 /* an MPICH-family request is an int handle: recorded zero-extended to 64 bits, like an Open MPI request (a pointer),
    so every request is read back the same way */
 static int __msl_record_request(const int tid, const int level, const MPI_Request value) { return (gt_info(write_record(tid, level, (long long)(unsigned int)value))); }
@@ -42,11 +43,13 @@ static int __msl_record_requests(const int tid, const int level, const MPI_Reque
 #ifdef OPEN_MPI
 #define MPI_STATUS_GET_COUNT_P(x) (((long long)(x)->_ucount))
 #define MPI_STATUS_GET_COUNT_R(x) (((long long)(x)._ucount))
+#define MPI_STATUS_CANCELLED_P(x) ((x)->_cancelled != 0)
 static int __msl_record_request(const int tid, const int level, const MPI_Request value) { return (gt_info(write_record(tid, level, (long long)value))); }
 static int __msl_record_requests(const int tid, const int level, const MPI_Request *values, const int num) { return (gt_info(write_records(tid, level, (long long *)values, num))); }
 #else
 #define MPI_STATUS_GET_COUNT_P(x) (((long long)(x)->count))
 #define MPI_STATUS_GET_COUNT_R(x) (((long long)(x).count))
+#define MPI_STATUS_CANCELLED_P(x) ((x)->cancelled != 0)
 /* an MPICH-family request is an int handle: recorded zero-extended to 64 bits, like an Open MPI request (a pointer),
    so every request is read back the same way */
 static int __msl_record_request(const int tid, const int level, const MPI_Request value) { return (gt_info(write_record(tid, level, (long long)(unsigned int)value))); }
@@ -69,12 +72,15 @@ static int __msl_record_requests(const int tid, const int level, const MPI_Reque
 #define mpi_internal_get_rank_from_comm_v(x, y) (y)
 
 // #define get_rank_from_req_mpi_internal(x,y) (y)
-#define is_empty(status) (status->MPI_TAG == MPI_ANY_TAG || status->MPI_SOURCE == MPI_ANY_SOURCE)
+/* The size a completed request gets in the trace. Whether MPI_Cancel has worked is known only from the status of the completion. */
+static inline long long completed_bytes(const MPI_Status *status) { return MPI_STATUS_CANCELLED_P(status) ? PEAT_SIZE_CANCELLED : MPI_STATUS_GET_COUNT_P(status); }
+
+#define is_empty(status) ((status->MPI_TAG == MPI_ANY_TAG || status->MPI_SOURCE == MPI_ANY_SOURCE) && !MPI_STATUS_CANCELLED_P(status))
 
 inline int is_all_empty(int inum, MPI_Status *status)
 {
     for (int i = 0; i < inum; i++) {
-        if (status[i].MPI_TAG != MPI_ANY_TAG || status[i].MPI_SOURCE != MPI_ANY_SOURCE)
+        if (status[i].MPI_TAG != MPI_ANY_TAG || status[i].MPI_SOURCE != MPI_ANY_SOURCE || MPI_STATUS_CANCELLED_P(&status[i]))
             return 0;
     }
     return 1;
@@ -271,7 +277,7 @@ void T_MPID_Request_release(MPID_Request *request)
             TSC[0]=0;
             TSC[1]=status.MPI_TAG;
             TSC[2]=get_rank_from_comm(local_comm,status.MPI_SOURCE);
-            TSC[3]=MPI_STATUS_GET_COUNT_R(status);
+            TSC[3]=completed_bytes(&status);
            __msl_write_records(tid,level,TSC,4);
         }
 

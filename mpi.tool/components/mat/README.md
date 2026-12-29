@@ -23,3 +23,13 @@ Available on Linux (GNU Makefile) and Windows (MSVC solution).
 - `main.cpp` - CLI entry point, argument parsing and output file generation.
 - `Build.sh`/`BuildAll.sh`/`Makefile` - build scripts; `Makefile TARGET=` selects `serial` (`mat`) or `impi`/`mvapich2`/`ompi` (`pmat.<target>`).
 
+
+## Output
+
+- `.bind` files: which records belong together. A record is named by its ids followed by the ids of the `MPI_*_init` call its
+  operation was started from (`-1` in every id column if there is none).
+- `.mpi` files with absolute times (not with `-m`, which writes only the `.bind` files and `.trace.info`).
+- `.trace.info`: line `86|<number of mat ranks>|<1 with --print_on_send>`; line `87|<0 relative, 1 absolute>|<dir>` tells where the
+  `.mpi` files are and which times they have.
+
+The files have the format of the E&E branch: its pet and qTV read them.
