@@ -215,6 +215,7 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     assert(com_store);
     assert(user_region_file);
     PET_Event *event = NULL;
+    PET_Local_Event *local = NULL; // the event, if nothing but its name is interpreted
     // the end of the trace of the rank: the sync_regions still open have all their nested records
     auto close_open_sync_regions = [this](PEAT_Rank r) {
         PET_Rank *pet_rank = get_pet_rank(r);
@@ -241,10 +242,10 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     records_read++;
     PEAT_Record_Header hdr; // ids, thread and nesting of the record
     user_region_file->parse_record_header(hdr, trace_line_TRC, rank);
-    const PEAT_MPI_Func_ID func_id = model_id.translate_function_id(trace_line_MPI.at(hdr.payload)); // names and the collector's numeric ids
+    const PEAT_MPI_Func_ID func_id = model_id.get_function_id(trace_line_MPI.at(hdr.payload)); // names and the collector's numeric ids
 
     if (func_id >= MPI_START_FILE_GROUP && func_id < MPI_END_FILE_GROUP) {
-        event = new PET_Local_Event(this);
+        event = local = new PET_Local_Event(this);
     } else if (func_id >= MPI_START_OSC_GROUP && func_id < MPI_END_OSC_GROUP) {
         event = new PET_OSC_Event(this);
     } else if (func_id >= MPI_START_BUFFERED_LOCAL_GROUP && func_id < MPI_END_BUFFERED_LOCAL_GROUP) {
@@ -282,12 +283,14 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     } else if (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) {
         event = new PET_OMPT_Event(this);
     } else {
-        event = new PET_Local_Event(this);
+        event = local = new PET_Local_Event(this);
     }
     if (!event->read_event(rank, trace_line_MPI, trace_line_TRC, host_evt, hdr)) {
         delete event;
         return NULL;
     }
+    if (local)
+        local->keep_function_fields(trace_line_MPI, hdr.payload + 1);
     // event->node = ptp->get_tgt_node(rank);
     // An implicit barrier (OMPT sync_region) contains its sync_region_wait, which the trace has as the next record of the
     // same thread: hold the barrier until the wait is read (below), so that the wait can become its nested record
@@ -308,16 +311,21 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     }*/
     // event->assign_cache_pointers();
     // every record start is relative to the previous record at any level (the predictor follows every record)
-    update_time_predictor(tsc_corrector[rank], event, NULL );
+    if (absolute_times)
+        event->raw_time = event->ut_time = event->e_time;
+    else
+        update_time_predictor(tsc_corrector[rank], event, NULL );
     take_out_transport_cost(event);
-    event->e_time.func.in = ptp->get_real_time(event->e_time.func.in, rank);
-    event->e_time.mpi.in = ptp->get_real_time(event->e_time.mpi.in, rank);
-    event->e_time.mpi.out = ptp->get_real_time(event->e_time.mpi.out, rank);
-    event->e_time.func.out = ptp->get_real_time(event->e_time.func.out, rank);
-    if (event->e_time.pe.in > 0)
-        event->e_time.pe.in = ptp->get_real_time(event->e_time.pe.in, rank);
-    if (event->e_time.pe.out > 0)
-        event->e_time.pe.out = ptp->get_real_time(event->e_time.pe.out, rank);
+    if (!absolute_times) {
+        event->e_time.func.in = ptp->get_real_time(event->e_time.func.in, rank);
+        event->e_time.mpi.in = ptp->get_real_time(event->e_time.mpi.in, rank);
+        event->e_time.mpi.out = ptp->get_real_time(event->e_time.mpi.out, rank);
+        event->e_time.func.out = ptp->get_real_time(event->e_time.func.out, rank);
+        if (event->e_time.pe.in > 0)
+            event->e_time.pe.in = ptp->get_real_time(event->e_time.pe.in, rank);
+        if (event->e_time.pe.out > 0)
+            event->e_time.pe.out = ptp->get_real_time(event->e_time.pe.out, rank);
+    }
 
     if (container) { // nested format: the record is a child of the record being read (container) inside the top-level call (host_evt)
         event->container_event = container;
@@ -556,7 +564,7 @@ PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
         PET_Transport_Event evt;
         extract(evt.id, trace_line_f.at(0), 10);
         extract(evt.thread, trace_line_f.at(1), 10);
-        evt.func_id = model_id.translate_function_id(trace_line_f.at(2)); // names and the collector's numeric ids
+        evt.func_id = model_id.get_function_id(trace_line_f.at(2)); // names and the collector's numeric ids
         /*        event->tscs[0]=tsc_entry;
                 event->tscs[1]=tsc_mpi_entry-tsc_entry; //pre tractor overhead
                 event->psm2.num_calls=1;
@@ -616,7 +624,7 @@ PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
             continue;
         PET_Transport_Event evt, tmp_evt;
         extract(evt.id, trace_line_f.at(0), 10);
-        evt.func_id = model_id.translate_function_id(trace_line_f.at(2)); // names and the collector's numeric ids
+        evt.func_id = model_id.get_function_id(trace_line_f.at(2)); // names and the collector's numeric ids
 
         /*        event->tscs[0]=tsc_entry;
                 event->tscs[1]=tsc_mpi_entry-tsc_entry; //pre tractor overhead

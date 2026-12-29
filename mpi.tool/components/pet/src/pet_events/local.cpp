@@ -40,7 +40,7 @@ PEAT_Bool PET_Local_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_
     node = get_core()->get_ptp()->get_tgt_node(rank);
     ids = hdr.ids;
     thread_id = hdr.thread_id;
-    func_id = get_core()->model_id.translate_function_id(mpi_string.at(hdr.payload)); // names and the collector's numeric ids
+    func_id = get_core()->model_id.get_function_id(mpi_string.at(hdr.payload)); // names and the collector's numeric ids
     parent_func_id = func_id;
     PET_Event::read_event(r_rank, mpi_string, trace_string, host, hdr);
     if (func_id == MPI_PCONTROL_ID) {
@@ -55,11 +55,21 @@ void PET_Local_Event::write_function_head(File_Storage_GZ *gz_MPI)
     gz_MPI->printf(rank, "%s", global_func_id.name_by_idx(func_id));
 }
 
+void PET_Local_Event::keep_function_fields(const String_Split &mpi_string, size_t first)
+{
+    for (size_t i = first; i < static_cast<size_t>(mpi_string.size()); i++) {
+        function_fields += ":";
+        function_fields += mpi_string.at(i);
+    }
+}
+
 PET_Event *PET_Local_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, "\n");
-    return write_trace_line(gz_MPI);
+    gz_MPI->printf(rank, "%s\n", function_fields.c_str());
+    write_trace_line(gz_MPI);
+    write_nested_records(gz_MPI, gz_bind);
+    return this;
 }
 
 PEAT_Bool PET_Partition_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr)
@@ -83,7 +93,9 @@ PET_Event *PET_Partition_Event::write_event(File_Storage_GZ *gz_MPI, File_Storag
     write_function_head(gz_MPI);
     gz_MPI->printf(rank, ":%lld:%lld:%d:%llx:%llx:%lld:%lld\n", (long long)input_request_num, (long long)triggered_request_num, flag,
                    (unsigned long long)addr, (unsigned long long)request, (long long)count, (long long)first);
-    return write_trace_line(gz_MPI);
+    write_trace_line(gz_MPI);
+    write_nested_records(gz_MPI, gz_bind);
+    return this;
 }
 
 PEAT_Bool PET_Partition_Event::estimate(Estimation_Event *event)

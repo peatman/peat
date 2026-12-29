@@ -83,7 +83,7 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     num_children = hdr.num_children;
     const int b = hdr.payload;       // function name on the function-specific line, its parameters follow
     const int h = hdr.trace_payload; // first tsc on the trace-specific line
-    func_id = model_id.translate_function_id(line_mpi.at(b)); // names and the collector's numeric ids
+    func_id = model_id.get_function_id(line_mpi.at(b)); // names and the collector's numeric ids
 
     if (read_times) { // not in matching_only mode
         extract(tsc_time.func.in, line_trace.at(h), 10);
@@ -285,6 +285,12 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
         extract(OMPT.task_data, line_mpi.at(b + 3));
         extract(OMPT.parallel_data, line_mpi.at(b + 4));
         extract(OMPT.addr_id, line_mpi.at(b + 5));
+    }
+    if (read_times && func_class == PEAT_PROP_CLASS_LOCAL) {
+        for (PEAT_Num i = b + 1; i < static_cast<PEAT_Num>(line_mpi.size()); i++) {
+            function_fields += ":";
+            function_fields += line_mpi.at(i);
+        }
     }
 }
  

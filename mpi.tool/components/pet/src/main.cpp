@@ -82,6 +82,16 @@ int parse_strings(int argc, char *const *argv, PET_Parameters &glob_param, const
                 extract(glob_param.garbage_limit_per_rank, optarg);
                 break;
             }
+            if (0 == strcasecmp(long_options[option_index].name, "mat-ranks")) {
+                int print_on_send = 0;
+                char rest = 0;
+                if (sscanf(optarg, "%d:%d%c", &glob_param.mat_ranks, &print_on_send, &rest) != 2 || glob_param.mat_ranks < 1 || print_on_send < 0 || print_on_send > 1) {
+                    fprintf(stderr, "--mat-ranks: <MPI ranks of mat>:<1 if it was run with --print_on_send, else 0>, e.g. 4:0\n");
+                    exit(1);
+                }
+                glob_param.mat_print_on_send = print_on_send != 0;
+                break;
+            }
             if (0 == strcasecmp(long_options[option_index].name, "read-ahead-ratio")) {
                 extract(glob_param.read_ahead_ratio, optarg);
                 break;
@@ -361,6 +371,7 @@ int main(int argc, char **argv)
         {"read-ahead-ratio", required_argument, 0, 0},
         {"onetime-pass-per-rank", required_argument, 0, 0},
         {"garbage-limit", required_argument, 0, 0},
+        {"mat-ranks", required_argument, 0, 0},
         {0, 0, 0, 0},
     };
     const char short_options[] = "gvi:a:w:e:t:f:s:c:u:r:d:p:";

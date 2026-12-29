@@ -108,6 +108,7 @@ class PET_Core
     void register_parallel_region(PET_Event *event) { nodes.at(event->node).ranks.at(event->rank).register_parallel_region(event); }
     PEAT_Thread get_max_thread_id(const PEAT_Rank rank) const { return user_region_file->last_thread_idx.at(rank); }
     PET_Bind_Store &get_bind_store() { return bind_store; }
+    PEAT_Bool has_absolute_times() const { return absolute_times; }
     int get_id_columns(const PEAT_Rank rank) const { return user_region_file->get_id_columns(rank); }
     PEAT_Addr get_addr_by_id(const PEAT_Rank rank, const PEAT_UID addr) const { return user_region_file->get_addr_by_id(rank, addr)->addr; }
 
@@ -154,6 +155,10 @@ class PET_Core
     Completion_Chain *get_chain(PEAT_Rank rank, Completion_Entry &entry)
     {
         return get_pet_rank(rank)->get_chain(entry);
+    }
+    void leave_chain(PEAT_Rank rank, const Completion_Entry &entry, PET_Completion_Event *event)
+    {
+        get_pet_rank(rank)->leave_chain(entry, event);
     }
     PET_Event *get_lock(PEAT_Rank rank, Completion_Entry &entry)
     {
@@ -521,6 +526,7 @@ class PET_Core
   public:
     Communicators *com_store;
     const Model_ID &model_id;
+    PEAT_Bool absolute_times; // the input is an output of mat -f or pet: start and end of the MPI call and of its transfer part
     std::vector<PEAT_Clock> tsc_corrector;
     std::vector<PEAT_Clock> transport_tsc_corrector;
     PEAT_UID loop_counter;

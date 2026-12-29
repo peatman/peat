@@ -165,6 +165,7 @@ typedef enum PEAT_Record_Type {
     PEAT_RT_Profile_Info, // key:value, the machine a trace or a profile was taken on: cpu, cpu_freq, memory, nic, transport, mpi
     PEAT_RT_Record_Cost,  // cpu freq:function:parent:inner:outer cpu clocks, see PET_Function_Splitter
     PEAT_RT_Mat_Ranks, // trace.info: number of MPI ranks of mat|the p2p lines are in the files of the senders (--print_on_send)
+    PEAT_RT_Trace_Times, // trace.info: the times of the .mpi files: 0 relative, as tractor writes them, 1 absolute, as mat -f and pet do|their directory
     PEAT_RT_VAPA_Translation = 88, // user under conditional compilation to provide special table with VirtualAddresses translated to Physical Addresses (kernel space addresses)
     PEAT_RT_MET_P2P_Record = 100,
     PEAT_RT_MET_COLLECTIVE_Record,
@@ -279,6 +280,8 @@ static inline const char *print_record_type(PEAT_Record_Type id)
         return "PEAT_RT_Bind_Destroying";
     case PEAT_RT_Mat_Ranks:
         return "PEAT_RT_Mat_Ranks";
+    case PEAT_RT_Trace_Times:
+        return "PEAT_RT_Trace_Times";
     case PEAT_RT_Sync_Point:
         return "PEAT_RT_Sync_Point";
     case PEAT_RT_HWLOC_Node_Record:

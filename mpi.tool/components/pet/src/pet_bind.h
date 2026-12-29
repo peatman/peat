@@ -20,6 +20,7 @@
 #define __PET_BIND_H__
 
 #include "file_io.h"
+#include "pet_parameters.h"
 #include "pet_types.h"
 #include <list>
 #include <map>
@@ -93,7 +94,9 @@ class PET_Bind_Store
        trace unless it runs with -f/--full) and what trace.info tells of mat. Missing files are reported and are not an
        error, an unreadable one is.
        user_region_file supplies each rank's id_columns (see Address_File_Storage::get_id_columns). */
-    void load(const Global_Parameters &globals, const Address_File_Storage &user_region_file, const std::vector<PEAT_Rank> &ranks, int verbose);
+    void load(const PET_Parameters &globals, const Address_File_Storage &user_region_file, const std::vector<PEAT_Rank> &ranks, int verbose);
+    int get_mat_ranks() const { return mat_ranks; }
+    PEAT_Bool is_one_file() const { return one_file; }
     void print_stats(FILE *fp) const; // of what is read so far
 
     /* Whose file has the line of this collective call: the one of its lowest member, with several mat processes the
@@ -117,7 +120,9 @@ class PET_Bind_Store
     Bind_File *get_file(PEAT_Rank rank);
     PEAT_Bool read_line(Bind_File &file); // the next line into the maps, false at the end; under the lock
     void parse_line(Bind_File &file, PEAT_Rank rank, int id_columns);
-    void read_trace_info(const Global_Parameters &globals, int verbose);
+    /* The number of mat's ranks and its --print_on_send: --mat-ranks, else trace.info, else 1 rank without the key. True
+       if it is known, not assumed. */
+    PEAT_Bool read_mat_ranks(const PET_Parameters &globals);
 };
 
 #endif //__PET_BIND_H__

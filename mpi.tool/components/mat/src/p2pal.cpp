@@ -250,7 +250,7 @@ void P2PAL::print_Local(const Tractor_Event &event)
     } else if (event.landbuf.buf_size >= 0 || event.landbuf.buf_count >= 0) {
         output_MPI->printf(event.rank, "%s:%lld:%lld\n", global_func_id.name_by_idx(event.func_id), (long long)event.landbuf.buf_count, (long long)event.landbuf.buf_size);
     } else {
-        output_MPI->printf(event.rank, "%s\n", global_func_id.name_by_idx(event.func_id));
+        output_MPI->printf(event.rank, "%s%s\n", global_func_id.name_by_idx(event.func_id), event.function_fields.c_str());
     }
     event.write_trace_line(output_MPI);
 #endif

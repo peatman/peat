@@ -46,6 +46,10 @@ tractor_t.mpi.<rank>.out.gz has a comment after ';' in every record, for the rea
   pr, ep - prolog and epilog; in - time of the records of other calls inside of them; wt - waiting for the transfer to begin;
   by - where the prolog and epilog come from: transport records, nested records, profile (--function-split-file) or
   option (--no-pe-split); then the function and its transport calls
+In all files of a trace ';' ends the line for every tool, the rest of it is a comment.
+The times of the estimated trace are absolute: begin and end of the MPI call, begin and end of its transfer part. Its trace.info
+tells it by the line 87|1|<dir of the .mpi files> (87|0: the four relative times of tractor): qTV opens it by this trace.info.
+mat -f writes such files too, mat, ctt and urpu do not read them.
 
 Options list:
 --verbose - produce debug output (a line on stderr for every event written and destroyed among it: large on big traces)
@@ -133,6 +137,10 @@ Options list:
 --garbage-limit=<N> destroy the written events once N per rank have been written since the last time (default 1000): a
   pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one
   makes it destroy them more often
+--mat-ranks=<ranks>:<0|1> how mat has been run on the trace: the number of its MPI ranks and 1 if with --print_on_send. It tells in
+  whose bind file a line is: mat writes the line of a message into the file of the receiver by default (0), with --print_on_send
+  into the one of the sender (1); pet itself writes its bind files the second way (1:1). Needed only if
+  trace.info does not have it (pet warns then and assumes 1:0); given, it is used instead of trace.info
 
 After the report of the estimated run pet prints how the sends of every node used its serial transports (parallel 0): Busy is the time (s) with
 at least one transfer, >1 the one with more than one there or waiting for its turn, Max the most at once; the percents are of the estimated run

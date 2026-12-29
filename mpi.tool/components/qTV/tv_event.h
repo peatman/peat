@@ -58,6 +58,13 @@ static PEAT_Bool equal(TV_Event_Type send, TV_Event_Type recv)
 #endif
 struct TV_Coll_Event;
 
+// The CUDA functions and the GPU kernels. The ids above TMPIfunc_id_Size are the kernels, named in the records, and the functions
+// qTV does not know (Elements::add_unknown_functions()).
+inline PEAT_Bool tv_is_cuda_func_id(long long func_id)
+{
+    return peat_is_cuda_func_id(func_id) && (func_id < TMPIfunc_id_Size || global_func_id.check_property(static_cast<PEAT_MPI_Func_ID>(func_id), PEAT_PROP_CLASS_CUDA));
+}
+
 // Class of a trace record by its function id (the records of the *.transport files are TV_CLASS_TRANSPORT whatever
 // their id, see TV_Event::tv_class()). Same id ranges as in Elements::get_event, which picks the record type.
 inline TV_Class tv_class_of_func_id(long long func_id)
@@ -74,7 +81,7 @@ inline TV_Class tv_class_of_func_id(long long func_id)
         return TV_CLASS_LLAMA;
     if (func_id >= GGML_CPU_START_GROUP && func_id < GGML_CPU_END_GROUP)
         return TV_CLASS_GGML_CPU;
-    if (peat_is_cuda_func_id(func_id)) // also the GPU kernels, named in the records (ids above TMPIfunc_id_Size)
+    if (tv_is_cuda_func_id(func_id))
         return TV_CLASS_CUDA;
     return TV_CLASS_MPI;
 }

@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <assert.h>
 #include <errno.h>
+#include <filesystem>
 #include <fstream>
 #include <limits.h>
 #include <numeric> //std::accumulate
@@ -46,13 +47,15 @@ PET_Core::PET_Core(const PET_Parameters &glob, const Model_ID &model_id_storage)
     input_transport = 0;
     loop_counter = 0;
     freq = 1000000000; // default value, will be fixed by data file information.
+    absolute_times = ::has_absolute_times(globals.input_path, globals.trace_files);
 
     // Open *com* files
-    std::map<PEAT_Rank, std::string> file_input_com_names = get_file_names(globals.input_path, globals.trace_files, globals.com_ext, true);
-    std::string file_name = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
+    const std::string source_path = get_source_path(globals);
+    std::map<PEAT_Rank, std::string> file_input_com_names = get_file_names(source_path, globals.trace_files, globals.com_ext, true);
+    std::string file_name = source_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
     std::map<PEAT_Rank, std::string> file_input_app_names;
     file_input_app_names[0] = file_name;
-    file_name = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.ptpd_ext;
+    file_name = source_path + DIR_DELIMITER + glob.trace_files + glob.ptpd_ext;
     std::map<PEAT_Rank, std::string> file_input_ptp_names;
     file_input_ptp_names[0] = file_name;
     com_store = new Communicators(globals);
@@ -1551,11 +1554,16 @@ void PET_Core::write_trace_info(const std::string &name)
             pet_throw_error(NULL, NULL, NULL, peat_format("Can't open file (to write) {}\n", name).c_str());
         }
         traceinfo_file.printf(0, "PEATTRACEINFO\n");
-        traceinfo_file.printf(0, "%d|%s|%s|%s|%s|%s|%s|%s\n", PEAT_RT_Paths, peat_get_relative_path(globals.output_path, globals.input_path).c_str(),
+        // a reader takes the trace itself in this directory before the .out made of it
+        const PEAT_Bool beside_input = std::filesystem::equivalent(globals.output_path, globals.input_path);
+        // the transport records have the traced times: none for the estimated trace
+        traceinfo_file.printf(0, "%d|%s|%s|%s|%s|%s|%s|%s\n", PEAT_RT_Paths, peat_get_relative_path(globals.output_path, get_source_path(globals)).c_str(),
                              globals.trace_files.c_str(),
-                             globals.mpi_files.c_str(), globals.bind_files.c_str(), globals.transport_files.c_str(), globals.com_ext.c_str(), globals.app_ext.c_str());
+                             globals.mpi_files.c_str(), globals.bind_files.c_str(), beside_input ? globals.transport_files.c_str() : "", globals.com_ext.c_str(), globals.app_ext.c_str());
         traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_CPU_Freq, ptp->get_trace_freq(0));
         traceinfo_file.printf(0, "%d|%zu|%zu|%zu\n", PEAT_RT_Var_Block_Info, model_id.num_tscs, model_id.num_hwcs, model_id.num_addrs);
+        traceinfo_file.printf(0, "%d|%d|%d\n", PEAT_RT_Mat_Ranks, beside_input ? bind_store.get_mat_ranks() : 1, !beside_input || bind_store.is_one_file() ? 1 : 0);
+        traceinfo_file.printf(0, "%d|%d|.\n", PEAT_RT_Trace_Times, !beside_input || absolute_times ? 1 : 0);
         if (collectives_bound > 0)
             traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_Bind_Collective, collectives_bound);
         if (!messages_bound.empty()) {

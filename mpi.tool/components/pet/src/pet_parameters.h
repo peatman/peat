@@ -69,6 +69,8 @@ struct PET_Parameters : public Global_Parameters {
        returns, and every pass walks the written ones still in the lists: it returns once this many events per rank have
        been written since (--garbage-limit) */
     PEAT_Num garbage_limit_per_rank = 1000;
+    int mat_ranks = 0; // --mat-ranks: number of MPI ranks of mat, 0: not given, trace.info tells it
+    PEAT_Bool mat_print_on_send = false; // --mat-ranks: mat has been run with --print_on_send
     std::map<PEAT_Rank, std::string> pe_transport_files_in_rank;
 
     PET_Parameters()

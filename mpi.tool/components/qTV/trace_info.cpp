@@ -22,7 +22,7 @@
 #include <QFile>
 #include <QTextStream>
 
-Trace_Info::Trace_Info() {}
+Trace_Info::Trace_Info() : absolute_times(false) {}
 
 QString Trace_Info::make_absolute_path(const QString &file_path, const QString &relative_dir)
 {
@@ -39,14 +39,16 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
     }
     trace_info_file = tracefile.absoluteFilePath();
     std::string filename = trace_info_file.toStdString();
+    absolute_times = false;
+    mpi_path.clear();
     File_Storage_GZ trace(filename, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_ICLOSE, NULL, false);
     String_Split lines;
-    trace.read_lines(lines, 0, '|', ';');
+    trace.read_lines(lines, 0, '|');
     std::string key = lines.at(0);
     if (key != "PEATTRACEINFO")
         return false;
     do {
-        trace.read_lines(lines, 0, '|', ';');
+        trace.read_lines(lines, 0, '|');
         if (lines.size() < 2)
             continue;
         PEAT_Record_Type type = PEAT_RT_Non_Existent;
@@ -55,6 +57,8 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
         case PEAT_RT_Paths:
             path = lines.at(1);
             path = make_absolute_path(trace_info_file, path);
+            if (mpi_path.isEmpty())
+                mpi_path = path;
             trace_files = lines.at(2);
             mpi_files = lines.at(3);
             bind_files = lines.at(4);
@@ -75,6 +79,13 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
             extract(num_hwcs, lines.at(2));
             extract(num_addrs, lines.at(3));
             break;
+        case PEAT_RT_Trace_Times: {
+            int absolute = 0;
+            extract(absolute, lines.at(1));
+            absolute_times = absolute != 0;
+            if (lines.size() > 2)
+                mpi_path = make_absolute_path(trace_info_file, QString(lines.at(2)));
+        } break;
         case PEAT_RT_Bind_Collective:
             extract(num_colls, lines.at(1));
             // extract( tmps_num, lines.at( 1 ) );
@@ -126,7 +137,7 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
 
     nodes.clear();
     do {
-        appfile.read_lines(lines, 0, ':', ';');
+        appfile.read_lines(lines, 0, ':');
         if (lines.size() < 2)
             continue;
         PEAT_Record_Type type = PEAT_RT_Non_Existent;
@@ -169,7 +180,7 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
     filename += ".user";
     File_Storage_GZ user_settings(filename, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_ICLOSE, NULL, false);
     while (user_settings.is_file_good(0)) {
-        user_settings.read_lines(lines, 0, '|');
+        user_settings.read_lines(lines, 0, '|', 0);
         if (lines.size() < 2)
             continue;
         QString key = lines.at(0);
@@ -184,13 +195,11 @@ bool Trace_Info::parse_trace_info_file(QFileInfo &tracefile)
 bool Trace_Info::has_transport_files() const
 {
     // transport files are always raw (see Elements::parse_trace_info_file), so - unlike mpi - they
-    // live in `path`, not next to trace.info. transport_files isn't always recorded into trace.info
-    // (e.g. older traces), default to ".transport" like mat/pet/Elements do in that case.
-    if (path.isEmpty() || trace_files.isEmpty())
+    // live in `path`. An estimated trace has none: pet leaves transport_files empty
+    if (path.isEmpty() || trace_files.isEmpty() || transport_files.isEmpty())
         return false;
-    std::string transport_ext = transport_files.isEmpty() ? ".transport" : transport_files.toStdString();
     try {
-        std::map<PEAT_Rank, std::string> found = get_file_names(path.toStdString(), trace_files.toStdString(), transport_ext, false);
+        std::map<PEAT_Rank, std::string> found = get_file_names(path.toStdString(), trace_files.toStdString(), transport_files.toStdString(), false);
         return !found.empty();
     } catch (const std::runtime_error &) {
         return false;

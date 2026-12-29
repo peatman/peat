@@ -20,6 +20,7 @@
 #ifdef PEAT_OMP
 Mat_Recursive_Spin_Lock mat_store_lock;
 #endif
+#include <filesystem>
 #include <string>
 #ifdef PEAT_MPI
 #include <mpi.h>
@@ -867,6 +868,9 @@ void Mat::write_trace_info(const std::string &name)
         traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_CPU_Freq, ptp->get_trace_freq(0));
         traceinfo_file.printf(0, "%d|%zu|%zu|%zu\n", PEAT_RT_Var_Block_Info, model_id.num_tscs, model_id.num_hwcs, model_id.num_addrs);
         traceinfo_file.printf(0, "%d|%d|%d\n", PEAT_RT_Mat_Ranks, (int)globals.comm_size, globals.print_location ? 1 : 0); // pet: whose bind file has a line
+        // a reader takes the trace itself in the directory before the .out made of it
+        const PEAT_Bool is_raw = globals.matching_only || std::filesystem::equivalent(globals.output_path, globals.input_path);
+        traceinfo_file.printf(0, "%d|%d|%s\n", PEAT_RT_Trace_Times, is_raw ? 0 : 1, is_raw ? peat_get_relative_path(globals.output_path, globals.input_path).c_str() : ".");
         if (coll_func_store->collectives_bound > 0)
             traceinfo_file.printf(0, "%d|%lld\n", PEAT_RT_Bind_Collective, coll_func_store->collectives_bound);
         if (!p2p_func_store->messages_bound.empty()) {

@@ -48,5 +48,7 @@ PET_Event *PET_Local_Buf_Event::write_event(File_Storage_GZ *gz_MPI, File_Storag
 {
     write_function_head(gz_MPI);
     gz_MPI->printf(rank, ":%zu:%zu\n", inbuf_size, outbuf_size);
-    return write_trace_line(gz_MPI);
+    write_trace_line(gz_MPI);
+    write_nested_records(gz_MPI, gz_bind);
+    return this;
 }

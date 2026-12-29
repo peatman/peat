@@ -143,6 +143,11 @@ PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
     if (func_id == MPI_REQUEST_FREE_ID) {
         assert(0);//TODO: write handle
     }*/
+    std::set<PET_Event *> done; // a handle used again may bring the same event twice
+    for (const PET_Request &req : started) {
+        if (req.event && req.event->get_completion() == this && req.event->get_mpi_request() > 0 && done.insert(req.event).second)
+            req.event->write_completion_bind(gz_bind);
+    }
     write_nested_records(gz_MPI, gz_bind); // trace order, nested records included
     return this;
 }
@@ -168,15 +173,38 @@ PEAT_Bool PET_Completion_Event::self_discard()
     get_core()->event_processed++; // merged into the call completing the chain: never written, but done
     return true;
 }
-PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
+// the live requests of the chain: an inactive slot never had anything to complete
+static std::vector<PEAT_Num> get_live_slots(const Completion_Chain *chain, const PET_Completion_Event *locker)
 {
-    // the merged call waits for the live requests of the chain only: an inactive slot never had anything to complete
-    std::vector<PEAT_Num> live; // chain slots
+    std::vector<PEAT_Num> live;
     for (PEAT_Num i = 0; i < chain->entry.size(); i++) {
         const Extended_Request &slot = chain->entry[i];
-        if (!slot.inactive && (slot.taken_by == NULL || slot.taken_by == this)) // nor what an unmerged call of the loop completed
+        if (!slot.inactive && (slot.taken_by.empty() || slot.taken_by == locker->ids)) // nor what an unmerged call of the loop completed
             live.push_back(i);
     }
+    return live;
+}
+/* The operations the discarded calls of the chain completed: this call waits for them too, like the MPI_Waitall it becomes. */
+void PET_Completion_Event::take_merged_operations(const Completion_Chain *chain)
+{
+    for (PEAT_Num i : get_live_slots(chain, this)) {
+        const Extended_Request &slot = chain->entry[i];
+        if (find_triggered_request(slot.request) != NULL)
+            continue;
+        PET_Request *req = NULL;
+        for (std::list<PET_Completion_Event *>::const_iterator event_it = slot.events.begin(); event_it != slot.events.end() && req == NULL; ++event_it)
+            req = (*event_it)->find_triggered_request(slot.request);
+        if (req == NULL)
+            pet_throw_error(pet_core, this, NULL, "Request not found.\n");
+        req->event->set_completion(this);
+        started.push_back(*req);
+    }
+    const std::set<PET_Completion_Event *> calls = chain->get_discarded();
+    merged_calls.assign(calls.begin(), calls.end());
+}
+PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
+{
+    const std::vector<PEAT_Num> live = get_live_slots(chain, this);
     PEAT_Num size = live.size();
     if (size > 1) {
         func_id = MPI_WAITALL_ID;
@@ -185,57 +213,16 @@ PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
     }
     input_request_num = triggered_request_num = size;
     input_requests.resize(size);
-    for (PEAT_Num i = 0; i < size; i++) {
-        const Extended_Request &slot = chain->entry[live[i]];
-        input_requests[i] = slot.request;
-
-        if (find_triggered_request(input_requests[i]) == NULL) {
-            // extract request information from chain
-            PEAT_Bool bfound = false;
-            for (std::list<PET_Completion_Event *>::const_iterator event_it = slot.events.begin(); event_it != slot.events.end(); ++event_it) {
-                PET_Completion_Event *event = *event_it;
-                PET_Request *req = event->find_triggered_request(input_requests[i]);
-                if (req) {
-                    PET_Request entry = *req; // the other call's: not modelled by this one
-                    entry.adopted = take_merged_operation(entry.event);
-                    entry.driven = false;
-                    started.push_back(entry);
-                    bfound = true;
-                    break;
-                }
-            }
-            if (!bfound) {
-                pet_throw_error(pet_core, this, NULL, "Request not found.\n");
-            }
-            // assert(bfound);
-        }
-    }
-    // the discarded calls go with this one, but those an operation still names as its completion
-    for (PET_Completion_Event *call : chain->get_discarded()) {
-        PEAT_Bool is_named = false;
-        for (const PET_Request &req : call->started)
-            is_named = is_named || req.event->get_completion() == call;
-        if (!is_named)
-            merged_calls.push_back(call);
-    }
-    return true;
-}
-/* The operation a discarded call completed: from now on it belongs to this call, that is deleted with it.
-   Not one that is not written yet (issued by another thread): its own thread has it to do. */
-PEAT_Bool PET_Completion_Event::take_merged_operation(PET_Event *event)
-{
-    if (!event->is_written)
-        return false;
-    if (event->get_driver_event())
-        static_cast<PET_Start_Event *>(event->get_driver_event())->remove_event(event);
-    else if (event->get_host_event() == NULL)
-        get_core()->remove_entry(event); // standalone mpi_i_xxx
-    event->set_driver_event(this);
-    event->set_completion(this);
+    for (PEAT_Num i = 0; i < size; i++)
+        input_requests[i] = chain->entry[live[i]].request;
+    for (PET_Request &req : started) // the place among the requests left
+        req.index = std::find(input_requests.begin(), input_requests.end(), req.request) - input_requests.begin();
     return true;
 }
 PET_Completion_Event::~PET_Completion_Event()
 {
+    if (!discarded && global_func_id.check_property(func_id, PEAT_PROP_NON_DETERMINISTIC)) // the discarded ones are deleted by the owner of the chain
+        get_core()->leave_chain(rank, Completion_Entry(input_request_num, addr), this);
     for (PET_Completion_Event *call : merged_calls)
         delete call;
 }
@@ -372,6 +359,8 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
             submit(event_start, EET_FUNC_END, this, this, NULL);
             return true;
         }
+        if (!is_children_overridden && get_core()->get_lock(rank, entry) == this)
+            take_merged_operations(get_core()->get_chain(rank, entry));
     }
     if (override_children()) {
         PEAT_Clock max_finish = 0;

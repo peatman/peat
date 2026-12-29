@@ -25,6 +25,7 @@
 #include <time.h>
 
 #include "ctt.h"
+#include "file_io.h"
 #include "utils.h"
 #include <set>
 
@@ -237,6 +238,7 @@ int main(int argc, char **argv)
 
         if (need_determine_fs)
             determine_fs_rank(model_id_storage, glob_param, num);
+        check_relative_times(glob_param.input_path, glob_param.trace_files);
         std::map<PEAT_Rank, std::string> MPI_files = get_file_names(glob_param.input_path, glob_param.trace_files, ".mpi", glob_param.rank_set, true);
         glob_param.trace_comm_size = MPI_files.size();
 

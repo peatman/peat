@@ -45,7 +45,7 @@ PEAT_Bool CTT::parse_single_event(const int rank, String_Split &line_mpi, String
     PEAT_Record_Header hdr; // ids, thread and nesting of the record
     user_region_store->parse_record_header(hdr, line_trace, rank);
     // report/filter by function name also when the collector wrote numeric ids
-    const PEAT_MPI_Func_ID func_id = model_id.translate_function_id(line_mpi.at(hdr.payload));
+    const PEAT_MPI_Func_ID func_id = model_id.get_function_id(line_mpi.at(hdr.payload));
     std::string mpi_func = (func_id != TMPI_FUNC_ID_NONE) ? global_func_id.name_by_idx(func_id) : line_mpi.at(hdr.payload);
     if (globals.func_set.count(mpi_func) < 1 && (!globals.func_set.empty())) {
         if (!second_line && global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX)) { // skip the receive part of a send-receive too

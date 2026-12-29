@@ -105,6 +105,18 @@ void PET_Event::notify_before_destroy(PET_Event *event)
     }
 }
 
+void PET_Event::write_completion_bind(File_Storage_GZ *gz_bind)
+{
+    PET_Event *completion = get_completion();
+    gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
+                    global_func_id.name_by_idx(bind_func_id()),
+                    bind_ids_str().c_str(),
+                    global_func_id.name_by_idx(completion->func_id),
+                    completion->bind_ids_str().c_str());
+    if (get_event_type() == PET_EVENT_TYPE_TOR || get_event_type() == PET_EVENT_TYPE_TAR)
+        get_core()->messages_bound[rank]++;
+}
+
 std::string PET_Event::header_str() const
 {
     return peat_record_header_string(ids, thread_id, static_cast<PEAT_Signed_Num>(nested_events.size()));
@@ -540,11 +552,19 @@ PEAT_Bool PET_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_string
     ids = hdr.ids;
     thread_id = hdr.thread_id;
     // TSCs block
-    extract(e_time.func.in, trace_string.at(b), 10);
-    extract(e_time.mpi.in, trace_string.at(b + 1), 10);
-    extract(e_time.mpi.out, trace_string.at(b + 2), 10);
-    extract(e_time.func.out, trace_string.at(b + 3), 10);
-    e_time.mpi.out = e_time.func.out - e_time.mpi.out;
+    if (get_core()->has_absolute_times()) { // what write_trace_line() writes
+        extract(e_time.mpi.in, trace_string.at(b), 10);
+        extract(e_time.mpi.out, trace_string.at(b + 1), 10);
+        extract(e_time.pe.in, trace_string.at(b + 2), 10);
+        extract(e_time.pe.out, trace_string.at(b + 3), 10);
+        e_time.func = e_time.mpi;
+    } else {
+        extract(e_time.func.in, trace_string.at(b), 10);
+        extract(e_time.mpi.in, trace_string.at(b + 1), 10);
+        extract(e_time.mpi.out, trace_string.at(b + 2), 10);
+        extract(e_time.func.out, trace_string.at(b + 3), 10);
+        e_time.mpi.out = e_time.func.out - e_time.mpi.out;
+    }
     /* clutch for ompt */
     if (e_time.mpi.in < 0) {
         e_time.mpi.in = 0;
@@ -591,7 +611,7 @@ PET_Event *PET_Event::write_trace_line(File_Storage_GZ *gz_MPI, const char *anno
                    e_time.pe.out);
 #endif
     for (int i = 0; i < (int)get_core()->model_id.num_addrs; i++) {
-        gz_MPI->printf(rank, ":%llx", addrs.addr[i]);
+        gz_MPI->printf(rank, ":%lld", addrs.addr[i]);
     }
 #if 1 // def _DEBUG
     /*

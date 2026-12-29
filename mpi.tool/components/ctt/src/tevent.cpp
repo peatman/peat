@@ -51,7 +51,7 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
     num_children = hdr.num_children;
     const int b = hdr.payload;       // function name on the function-specific line, its parameters follow
     const int h = hdr.trace_payload; // first tsc on the trace-specific line
-    func_id = model_id.translate_function_id(line_mpi.at(b)); // names and the collector's numeric ids
+    func_id = model_id.get_function_id(line_mpi.at(b)); // names and the collector's numeric ids
     extract(tsc_time.func.in, line_trace.at(h), 10);
     extract(tsc_time.mpi.in, line_trace.at(h + 1), 10);
     extract(tsc_time.mpi.out, line_trace.at(h + 2), 10);

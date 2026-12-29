@@ -36,9 +36,9 @@ struct Extended_Request {
     PEAT_MPI_Request request;
     PEAT_Bool completed;
     PEAT_Bool inactive; // no live request ever held in this slot (MPI_REQUEST_NULL, or 0: already completed when posted, e.g. MPICH's MPI_Ibsend)
-    PET_Completion_Event *taken_by; // completed by a call of the chain that is not merged (it ran records of its own): it models it
+    PEAT_Event_IDs taken_by; // completed by this call of the chain, not merged as it ran records of its own: it models it; empty: none
     std::list<PET_Completion_Event *> events;
-    Extended_Request() : request(PEAT_ERROR_INVALID_PARAM), completed(false), inactive(false), taken_by(NULL) {};
+    Extended_Request() : request(PEAT_ERROR_INVALID_PARAM), completed(false), inactive(false) {};
 };
 
 struct Completion_Chain {
@@ -301,7 +301,7 @@ class PET_Rank
         e_req.events.push_back(event);
         e_req.completed = completed;
         if (completed && kept)
-            e_req.taken_by = event;
+            e_req.taken_by = event->ids;
         chain.entry[index] = e_req;
         if (chain.is_completed()) {
             chain.lock(event);
@@ -336,6 +336,15 @@ class PET_Rank
     {
         std::map<Completion_Entry, Completion_Chain>::iterator it = completion_chains.find(entry);
         return it == completion_chains.end() ? NULL : &it->second;
+    }
+    /* the call is destroyed before the chain (one that is not merged goes as soon as it is written) */
+    void leave_chain(const Completion_Entry &entry, PET_Completion_Event *event)
+    {
+        std::map<Completion_Entry, Completion_Chain>::iterator it = completion_chains.find(entry);
+        if (it == completion_chains.end())
+            return;
+        for (Extended_Request &slot : it->second.entry)
+            slot.events.remove(event);
     }
     PET_Event *get_lock(Completion_Entry &entry)
     {

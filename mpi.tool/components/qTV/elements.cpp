@@ -259,7 +259,7 @@ bool Elements::get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV
     String_Split &trace_line_bind = trace_line_binds[omp_get_thread_num()];
 #endif
     trace_line_bind.clear();
-    PEAT_Bool isReady = input_bind->read_lines(trace_line_bind, rank, ':', ';');
+    PEAT_Bool isReady = input_bind->read_lines(trace_line_bind, rank, ':');
     if (isReady) {
         int line_size = trace_line_bind.size();
         if (line_size > 3) {
@@ -745,11 +745,6 @@ bool Elements::parse_trace_info_file(
         PEAT_Rank rank = file_splitted.at(2).toInt();
         QString type = "." + file_splitted.at(1);
 
-#ifndef TV_IGNORE_PROCESSED_OUTPUT
-        if (type == trace_info.mpi_files && ranks_to_load.count(rank) == 1) {
-            mpi_file_names[rank] = it->absoluteFilePath().toStdString();
-        }
-#endif
         if (type == trace_info.bind_files) { // bind files all to be read
             bind_file_names[rank] = it->absoluteFilePath().toStdString();
         }
@@ -773,13 +768,14 @@ bool Elements::parse_trace_info_file(
     // user_regions = new Address_File_Storage(trace_info.path.toStdString(), "", trace_info.trace_files.toStdString(), trace_info.com_ext.toStdString(), trace_info.app_ext.toStdString(), rank_set, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE,NULL);
 
     // transport files are always raw (tractor writes them directly, mat/pet never post-process them), so
-    // - unlike mpi - they live in trace_info.path, not next to trace.info. transport_files isn't always
-    // recorded into trace.info (e.g. older traces), default to ".transport" like mat/pet do in that case.
-    glob.transport_files = trace_info.transport_files.isEmpty() ? ".transport" : trace_info.transport_files.toStdString();
-    std::map<PEAT_Rank, std::string> raw_transport_names = get_file_names(glob.input_path, glob.trace_files, glob.transport_files, false);
-    for (std::map<PEAT_Rank, std::string>::const_iterator it = raw_transport_names.begin(); it != raw_transport_names.end(); ++it) {
-        if (ranks_to_load.count(it->first) == 1)
-            transport_file_names[it->first] = it->second;
+    // they live in trace_info.path. An estimated trace has none: pet leaves transport_files empty
+    glob.transport_files = trace_info.transport_files.toStdString();
+    if (!glob.transport_files.empty()) {
+        std::map<PEAT_Rank, std::string> raw_transport_names = get_file_names(glob.input_path, glob.trace_files, glob.transport_files, false);
+        for (std::map<PEAT_Rank, std::string>::const_iterator it = raw_transport_names.begin(); it != raw_transport_names.end(); ++it) {
+            if (ranks_to_load.count(it->first) == 1)
+                transport_file_names[it->first] = it->second;
+        }
     }
 
     if (ptp) {
@@ -790,23 +786,20 @@ bool Elements::parse_trace_info_file(
         delete model_id;
         model_id = NULL;
     }
-    if (mpi_file_names.empty() && !ranks_to_load.empty()) {
-        // Either mat was run without -f/--full (its default: no processed .mpi files exist in the
-        // output directory, only .bind), or TV_IGNORE_PROCESSED_OUTPUT is defined (default) so
-        // processed .mpi files are never read even when present. Either way, fall back to the
-        // original raw trace files and do our own PTP real-time correction (mat always writes .bind
-        // + trace.info, but only writes the per-rank timing sync boundaries into trace.info, not
-        // per-event corrected timestamps).
+    if (!ranks_to_load.empty()) {
+        // the .mpi files trace.info names: the raw ones, their times are corrected here (PTP), or those of mat -f or pet
+        // with corrected absolute times. The transport records are raw anyway.
         glob.mpi_files = trace_info.mpi_files.toStdString();
         glob.ptpd_ext = ".ptp";
-        std::map<PEAT_Rank, std::string> raw_mpi_names = get_file_names(glob.input_path, glob.trace_files, glob.mpi_files, true);
-        for (std::map<PEAT_Rank, std::string>::const_iterator it = raw_mpi_names.begin(); it != raw_mpi_names.end(); ++it) {
+        std::map<PEAT_Rank, std::string> mpi_names = get_file_names(trace_info.mpi_path.toStdString(), glob.trace_files, glob.mpi_files, true);
+        for (std::map<PEAT_Rank, std::string>::const_iterator it = mpi_names.begin(); it != mpi_names.end(); ++it) {
             if (ranks_to_load.count(it->first) == 1)
                 mpi_file_names[it->first] = it->second;
         }
 
         model_id = new Model_ID();
         model_id->initialize(glob);
+        add_unknown_functions();
         std::map<PEAT_Rank, std::string> file_input_com_names = get_file_names(glob.input_path, glob.trace_files, glob.com_ext, true);
         std::map<PEAT_Rank, std::string> file_input_app_names;
         file_input_app_names[0] = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
@@ -2178,6 +2171,16 @@ void Elements::get_events(int x, int y, int width, std::vector<TV_Event *> &foun
         events_at(events_transportV[rank], max_transport_duration[rank], clk, thread, timeline, found);
 }
 
+// The functions of the trace that qTV does not know are shown as local ones, under the names they have in the function table
+// of the trace. A send-receive takes two function-specific lines, get_event() tells it by its property.
+void Elements::add_unknown_functions()
+{
+    for (const std::pair<const PEAT_MPI_Func_ID, std::string> &function : model_id->unknown_functions) {
+        const PEAT_Bool sendrecv = QString::fromStdString(function.second).contains("sendrecv", Qt::CaseInsensitive);
+        model_id->model_function_tags[function.first] = global_func_id.add_by_name(function.second.c_str(), sendrecv ? MPI_SENDRECV_ID : MPI_INITIALIZED_ID);
+    }
+}
+
 TV_Event *Elements::get_event(int x, int y, int width) const
 {
     std::vector<TV_Event *> found;
@@ -2197,7 +2200,7 @@ PEAT_Bool Elements::get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, 
     trace_line_TRC.clear();
 
     // a record is two lines: the function-specific one (trace_line_MPI) and the trace-specific one (trace_line_TRC)
-    if (!input_MPI->read_record(trace_line_MPI, trace_line_TRC, rank, ':', ';'))
+    if (!input_MPI->read_record(trace_line_MPI, trace_line_TRC, rank, ':'))
         return false;
     if (trace_line_TRC.size() < 2) {
         peat_warning(peat_format("Not enough fields({}) on rank:{}\n", trace_line_TRC.size(), rank).c_str());
@@ -2217,10 +2220,10 @@ PEAT_Bool Elements::get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, 
     // the receive part of a send-receive is only a function-specific line: read it now, whether the record is used or not
     String_Split second_mpi;
     if (global_func_id.check_property(func_id, PEAT_PROP_DATA_TXRX))
-        input_MPI->read_lines(second_mpi, rank, ':', ';');
+        input_MPI->read_lines(second_mpi, rank, ':');
     PEAT_Time evt_time;
     PEAT_Clock func_start = 0, func_stop = 0;
-    if (ptp) {
+    if (!trace_info.absolute_times) {
         extract(evt_time.func.in, trace_line_TRC.at(hb), 10);
         extract(evt_time.mpi.in, trace_line_TRC.at(hb + 1), 10);
         extract(evt_time.mpi.out, trace_line_TRC.at(hb + 2), 10);
@@ -2282,7 +2285,7 @@ PEAT_Bool Elements::get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, 
     } else if (func_id >= MPI_START_GENERAL_COLLECTIVE_GROUP && func_id < MPI_END_GENERAL_COLLECTIVE_GROUP) {
         *event = new TV_Collective_Event();
         // possible_colt_included = true;
-    } else if (func_id >= CL_START_GROUP && func_id < CL_END_GROUP || func_id >= ZE_START_GROUP && func_id < ZE_END_GROUP || func_id >= ACC_START_GROUP && func_id < ACC_END_GROUP || peat_is_cuda_func_id(func_id)) {
+    } else if (func_id >= CL_START_GROUP && func_id < CL_END_GROUP || func_id >= ZE_START_GROUP && func_id < ZE_END_GROUP || func_id >= ACC_START_GROUP && func_id < ACC_END_GROUP || tv_is_cuda_func_id(func_id)) {
         *event = new TV_GPU_Event();
     } else if (func_id >= OMPT_START_GROUP && func_id < OMPT_END_GROUP) {
         *event = new TV_OMPT_Event();

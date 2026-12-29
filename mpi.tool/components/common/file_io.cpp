@@ -17,6 +17,7 @@
  */
 
 #include <cassert>
+#include <filesystem>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -313,4 +314,45 @@ std::string File_Storage_GZ::to_string() const
     for (std::map<PEAT_Rank, File_Name_And_Ptr_GZ>::const_iterator it = fptr.begin(); it != fptr.end(); ++it)
         out += peat_format("{}\t{}\t{}\n", it->first, it->second.name, (long long)it->second.sb.st_size);
     return out + peat_format("Total {} files in storage.\n", fptr.size());
+}
+
+PEAT_Bool read_trace_info_line(const std::string &input_path, const std::string &trace_files, PEAT_Record_Type type, String_Split &line)
+{
+    const std::string name = input_path + DIR_DELIMITER + trace_files + ".trace.info";
+    if (!std::filesystem::exists(name))
+        return false;
+    File_Storage_GZ info(name, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, false);
+    while (info.read_lines(line, 0, '|')) {
+        PEAT_Record_Type line_type = PEAT_RT_Remark;
+        if (line.size() > 1)
+            extract(line_type, line.at(0));
+        if (line_type == type)
+            return true;
+    }
+    return false;
+}
+
+std::string get_source_path(const Global_Parameters &globals)
+{
+    const std::string app_name = DIR_DELIMITER + globals.trace_files + globals.app_ext;
+    String_Split line;
+    if (std::filesystem::exists(globals.input_path + app_name) || std::filesystem::exists(globals.input_path + app_name + ".gz") ||
+        !read_trace_info_line(globals.input_path, globals.trace_files, PEAT_RT_Paths, line))
+        return globals.input_path;
+    return (std::filesystem::path(globals.input_path) / line.at(1)).lexically_normal().string(); // an absolute one replaces input_path
+}
+
+PEAT_Bool has_absolute_times(const std::string &input_path, const std::string &trace_files)
+{
+    String_Split line;
+    int absolute = 0;
+    if (read_trace_info_line(input_path, trace_files, PEAT_RT_Trace_Times, line))
+        extract(absolute, line.at(1));
+    return absolute != 0;
+}
+
+void check_relative_times(const std::string &input_path, const std::string &trace_files)
+{
+    if (has_absolute_times(input_path, trace_files))
+        peat_throw_error(("The trace in " + input_path + " is an output of mat -f or pet (absolute times, see trace.info), a trace of tractor is needed.\n").c_str());
 }

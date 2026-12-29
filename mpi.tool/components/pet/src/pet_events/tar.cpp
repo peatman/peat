@@ -73,14 +73,8 @@ PEAT_Bool PET_TaR_Event::write_bind(File_Storage_GZ *gz_bind)
                         peer_rank, peat_bind_ids_string(peer_ids, peer_init_ids).c_str(), t_bytes);
         get_core()->messages_bound[rank]++;
     }
-    if (request > 0 && get_completion() != NULL) { // MPI_Isendrecv*
-        gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
-                        global_func_id.name_by_idx(bind_func_id()),
-                        bind_ids_str().c_str(),
-                        global_func_id.name_by_idx(get_completion()->func_id),
-                        get_completion()->bind_ids_str().c_str());
-        get_core()->messages_bound[rank]++;
-    }
+    if (request > 0 && is_ended_by_local_call()) // MPI_Isendrecv*
+        write_completion_bind(gz_bind);
 
     /*  //don't write receive part
         gz_bind->printf(rank, "%d:%s:%s:%d:%lld:%s:%s:%d:%lld\n", PEAT_RT_Bind_Peer,

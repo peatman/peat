@@ -27,6 +27,7 @@
 #include <time.h>
 
 #include "mat.h"
+#include "file_io.h"
 #include "utils.h"
 
 #ifdef PEAT_OMP
@@ -230,6 +231,7 @@ int main(int argc, char **argv)
         }
         model_id_storage.initialize(glob_param);
 
+        check_relative_times(glob_param.input_path, glob_param.trace_files);
         std::map<PEAT_Rank, std::string> MPI_files = get_file_names(glob_param.input_path, glob_param.trace_files, glob_param.mpi_files, true);
         glob_param.trace_comm_size = MPI_files.size();
         peat_mkdir(glob_param.output_path);

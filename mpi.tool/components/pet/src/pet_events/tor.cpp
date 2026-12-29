@@ -180,14 +180,8 @@ PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
     }*/
     // if (global_func_id.check_property(func_id, PEAT_PROP_DATA_TX)) get_peer()->src_written();
     // if (global_func_id.check_property(func_id, PEAT_PROP_DATA_RX)) get_peer()->dst_written();
-    if (request > 0 && get_completion() != NULL) { // check for orphanity
-        gz_bind->printf(rank, "%d:%s:%s:%s:%s\n", PEAT_RT_Bind_Completion,
-                        global_func_id.name_by_idx(bind_func_id()),
-                        bind_ids_str().c_str(),
-                        global_func_id.name_by_idx(get_completion()->func_id),
-                        get_completion()->bind_ids_str().c_str());
-        get_core()->messages_bound[rank]++;
-    }
+    if (request > 0 && is_ended_by_local_call())
+        write_completion_bind(gz_bind);
     return true;
 }
 PET_Event *PET_ToR_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)

@@ -109,6 +109,7 @@ class Elements
     void draw_elements(QProgressBar *pb, QScrollBar *sr, QImage *finalImage, QImage *threadImages[], int render_threads, qint32 start, qint32 stop);
     void draw_elements(QProgressBar *pb, QScrollBar *sr, QImage *finalImage, QImage *threadImages[], int render_threads, const qreal start_time, const qreal stop_time);
     void move_viewport(int direction);
+    void add_unknown_functions();
     PEAT_Bool get_event(const PEAT_Rank rank, File_Storage_GZ *input_MPI, PEAT_Clock min_clock, PEAT_Clock max_clock, TV_Event **event, PTP *ptp = NULL);
     PEAT_Bool get_message(const PEAT_Rank rank, File_Storage_GZ *input_bind, TV_TraceParts &tp);
     PEAT_Bool get_transport_event(const PEAT_Rank rank, File_Storage_GZ *input_transport, TV_Transport_Event **event);

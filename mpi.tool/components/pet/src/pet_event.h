@@ -318,6 +318,10 @@ struct PET_Event : public PET_Time_Event {
     virtual PEAT_Bool bind_own(); // the record itself; a compound call: its children are bound (bind() first)
     virtual PEAT_Bool bind_peers() { return true; } // binds the other members of a collective (PET_Collective_Event)
     virtual PEAT_Bool write_bind(File_Storage_GZ * /*gz_bind*/) { return true; } // bind lines of a record with peers
+    /* the line of a nonblocking operation and the call completing it. That call writes it: until then it may be merged into
+       another one. MPI_Request_free and MPI_Cancel are never merged and do not list the operation: it writes the line itself */
+    void write_completion_bind(File_Storage_GZ *gz_bind);
+    PEAT_Bool is_ended_by_local_call() const { return get_completion() && (get_completion()->func_id == MPI_REQUEST_FREE_ID || get_completion()->func_id == MPI_CANCEL_ID); }
     virtual PEAT_Bool query_release();
     virtual PEAT_Bool release();
     virtual PEAT_Bool update_pending();
@@ -512,9 +516,11 @@ struct PET_Event : public PET_Time_Event {
 struct PET_Local_Event : public PET_Event {
   public:
     PEAT_Signed_Num p_control_id;
+    std::string function_fields; // of a call only its name is interpreted of: the fields after it, for the output
     PET_Local_Event(PET_Core *p) : PET_Event(p), p_control_id(0) {}
     virtual PET_Event_Type get_event_type() const { return PET_EVENT_TYPE_LOCAL; }
     virtual PEAT_Bool read_event(PEAT_Rank r_rank, const String_Split &mpi_string, const String_Split &trace_string, PET_Event *host, const PEAT_Record_Header &hdr);
+    void keep_function_fields(const String_Split &mpi_string, size_t first); // from the first one on
     void write_function_head(File_Storage_GZ *gz_MPI); // function-specific line up to the parameters: the function name
     virtual PET_Event *write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind);
 };
@@ -1432,7 +1438,7 @@ struct PET_Completion_Event : public PET_Start_Event {
     PEAT_Bool self_discard();
     PEAT_Bool discarded;
     PEAT_Bool patch_nd_event(Completion_Chain *);
-    PEAT_Bool take_merged_operation(PET_Event *event);
+    void take_merged_operations(const Completion_Chain *chain);
     std::vector<PET_Completion_Event *> merged_calls; // the discarded calls of the chain this one completes (owned)
     void handle_event(Estimation_Event *event);
     virtual PEAT_Bool get_bounds();

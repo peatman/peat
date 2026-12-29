@@ -18,8 +18,8 @@ Available on Linux (GNU Makefile) and Windows (MSVC solution).
   timestamps of the trace. pet reads them together with the raw trace: `mat -i tractor_t`, then
   `pet -w <trace dir> -i tractor_t ...`. `-m`/`--matching-only` selects this mode too; it is kept for old command lines.
 - `-f`/`--full`: also rewrites the `.mpi` files with absolute times into `out` under the input directory (or `-o <dir>`), corrects negative times and
-  calculates the imbalance statistics. Neither pet nor qTV reads the rewritten `.mpi` files: both read the raw trace with
-  the `.bind` files and the `.trace.info` (qTV is built with `TV_IGNORE_PROCESSED_OUTPUT`).
+  calculates the imbalance statistics. `.trace.info` tells where the `.mpi` files are and which times they have (line
+  `87|<0 relative, 1 absolute>|<dir>`): qTV opens the rewritten files by the `.trace.info` in `out`.
 - `--check-trace` (with either mode): warnings about what is suspicious in the trace though not an error of the program.
   Now: communicators that `MPI_Comm_free` was called for on some of their ranks only, or on none (`MPI_Comm_free` is
   local, so pet treats it as a local call); nonblocking requests (`MPI_Irecv`, `MPI_Isend`, `MPI_I*` collectives, ...)

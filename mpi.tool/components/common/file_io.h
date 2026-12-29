@@ -144,11 +144,12 @@ class File_Storage_GZ
         }
         return false;
     }
-    virtual PEAT_Bool read_lines(String_Split &lines, const PEAT_Rank rank, const char delim, const char term = 0);
+    // term ends the line for the parser, the rest of it is a comment (0: no comments)
+    virtual PEAT_Bool read_lines(String_Split &lines, const PEAT_Rank rank, const char delim, const char term = ';');
     /* Reads the next trace record: two lines of the file, the function-specific one into func_line and the trace-specific
        one into trace_line. At the end of the file (or if the record is cut) the lines come back empty, like read_lines()
        does; the rank must not be read by several threads at once. */
-    PEAT_Bool read_record(String_Split &func_line, String_Split &trace_line, const PEAT_Rank rank, const char delim, const char term = 0);
+    PEAT_Bool read_record(String_Split &func_line, String_Split &trace_line, const PEAT_Rank rank, const char delim, const char term = ';');
     virtual void puts(PEAT_Rank rank, const std::string &line)
     {
         if (!(flags & PEAT_FIO_FLAG_WRITE)) {
@@ -329,5 +330,16 @@ class File_Storage_GZ
     void write_pending(File_Name_And_Ptr_GZ &file); // pending text left at close
 #endif
 };
+
+struct Global_Parameters;
+/* The line of the type in <trace_files>.trace.info of the directory, false if there is no such file or line */
+PEAT_Bool read_trace_info_line(const std::string &input_path, const std::string &trace_files, PEAT_Record_Type type, String_Split &line);
+/* The directory of the .com and .app files of the trace in input_path: input_path itself or, if it has only what mat -f or
+   pet wrote, the one trace.info names (PEAT_RT_Paths) */
+std::string get_source_path(const Global_Parameters &globals);
+/* The times of the trace in the directory are absolute (written by mat -f or pet); false if trace.info does not tell */
+PEAT_Bool has_absolute_times(const std::string &input_path, const std::string &trace_files);
+/* For the tools that read only the relative times of tractor: ends with an error if the times are absolute */
+void check_relative_times(const std::string &input_path, const std::string &trace_files);
 
 #endif // __FILE_IO_H__

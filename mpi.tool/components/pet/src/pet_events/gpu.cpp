@@ -85,5 +85,7 @@ PET_Event *PET_GPU_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *
         gz_MPI->printf(rank, ":%llx", extra_params[p]);
     }
     gz_MPI->printf(rank, "\n");
-    return write_trace_line(gz_MPI);
+    write_trace_line(gz_MPI);
+    write_nested_records(gz_MPI, gz_bind);
+    return this;
 }

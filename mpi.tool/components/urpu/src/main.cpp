@@ -25,6 +25,7 @@
 #include <time.h>
 
 #include "urpu.h"
+#include "file_io.h"
 #include "utils.h"
 
 #define TRACEFILEMASK "tractor_t"
@@ -110,6 +111,7 @@ int main(int argc, char **argv)
         Model_ID model_id_storage;
         model_id_storage.initialize(glob_param);
 
+        check_relative_times(glob_param.input_path, glob_param.trace_files);
         std::map<PEAT_Rank, std::string> MPI_files = get_file_names(glob_param.input_path, glob_param.trace_files, ".mpi", true);
         glob_param.trace_comm_size = MPI_files.size();
         std::string outpath = glob_param.input_path;

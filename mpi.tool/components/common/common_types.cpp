@@ -98,7 +98,7 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
 {
     //	user_region_store = new Address_File_Storage(globals.input_path, globals.user_region_file, globals.trace_files, globals.com_ext, globals.app_ext, globals.rank_set, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, &modelIdStorage);
 
-    std::map<PEAT_Rank, std::string> user_region_file = get_file_names(globals.input_path, globals.trace_files, globals.com_ext, globals.rank_set, true);
+    std::map<PEAT_Rank, std::string> user_region_file = get_file_names(get_source_path(globals), globals.trace_files, globals.com_ext, globals.rank_set, true);
     File_Storage_GZ com_ext(user_region_file, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
     if (!com_ext.is_any_file_good()) {
         peat_throw_error(peat_format("Trace is not usable. Can't open file {}\n", globals.user_region_file + globals.com_ext).c_str());
@@ -126,7 +126,7 @@ Address_File_Storage::Address_File_Storage(const Global_Parameters &globals, int
     }
     {
         std::map<PEAT_Rank, std::string> file_names;
-        file_names[0] = globals.input_path + DIR_DELIMITER + globals.trace_files + globals.app_ext;
+        file_names[0] = get_source_path(globals) + DIR_DELIMITER + globals.trace_files + globals.app_ext;
         File_Storage_GZ app_File(file_names, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, globals.verbose);
         if (!app_File.is_file_good(0)) {
             peat_throw_error(peat_format("Can't open Application file  {}\n", file_names[0]).c_str());

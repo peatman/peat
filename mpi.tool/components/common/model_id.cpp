@@ -28,7 +28,7 @@ Model_ID::Model_ID(): frame_marker (PEAT_INVALID_INDEX), num_tscs(PEAT_INVALID_S
 
 void Model_ID::initialize(const Global_Parameters &glob)
 {
-    const std::string file_name = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
+    const std::string file_name = get_source_path(glob) + DIR_DELIMITER + glob.trace_files + glob.app_ext;
     std::map<PEAT_Rank, std::string> fileSet;
     fileSet[0] = file_name;
     File_Storage_GZ appFile(fileSet, PEAT_FIO_FLAG_READ | PEAT_FIO_FLAG_LAZY | PEAT_FIO_FLAG_ICLOSE, NULL, glob.verbose);
@@ -37,7 +37,6 @@ void Model_ID::initialize(const Global_Parameters &glob)
     }
     String_Split line;
     PEAT_Bool definitionsEnd = false;
-    std::vector<std::string> unknown_functions;
     PEAT_Bool hasMoreLines = true;
     while (hasMoreLines) {
         hasMoreLines = appFile.read_lines(line, 0, ':');
@@ -142,7 +141,7 @@ void Model_ID::initialize(const Global_Parameters &glob)
                     const PEAT_MPI_Func_ID func_id = find_estimator_function_id(modelFunctionIdName);
                     model_function_tags[modelTagId] = func_id;
                     if (func_id == TMPI_FUNC_ID_NONE)
-                        unknown_functions.push_back(modelFunctionIdName);
+                        unknown_functions[modelTagId] = modelFunctionIdName;
                 }
             } break;
             case PEAT_RT_Sync_Point:
@@ -164,8 +163,8 @@ void Model_ID::initialize(const Global_Parameters &glob)
         peat_print(stderr, "Warning: {} names in the function table of the trace are unknown, records of such functions can't be processed{}\n",
                    unknown_functions.size(), glob.verbose ? ":" : " (--verbose lists them)");
         if (glob.verbose)
-            for (const std::string &name : unknown_functions)
-                peat_print(stderr, "  {}\n", name);
+            for (const std::pair<const PEAT_MPI_Func_ID, std::string> &function : unknown_functions)
+                peat_print(stderr, "  {}\n", function.second);
     }
 }
 PEAT_Record_Type inc_frt(PEAT_Record_Type r)
@@ -254,5 +253,27 @@ PEAT_OMP_PRAGMA(omp critical(peat_translate_function_id_warning))
     if (first_time) {
         peat_warning(peat_format("Trace function id {} is not in the trace's function name/ID table ({})\n", trace_id, print_record_type(PEAT_RT_MPI_Function_Name_ID)).c_str());
     }
+    return TMPI_FUNC_ID_NONE;
+}
+
+PEAT_MPI_Func_ID Model_ID::get_function_id(const char *field) const
+{
+    const PEAT_MPI_Func_ID func_id = translate_function_id(field);
+    // a GPU kernel has a name of its own and is not in the function table of the trace
+    PEAT_Bool known = func_id != TMPI_FUNC_ID_NONE;
+    if (func_id > TMPIfunc_id_Size) {
+        for (const std::pair<const PEAT_MPI_Func_ID, std::string> &function : unknown_functions)
+            known = known && strcasecmp(field, function.second.c_str()) != 0;
+    }
+    if (known)
+        return func_id;
+    std::string name = field;
+    long long trace_id = 0;
+    extract(trace_id, field, 10, false);
+    std::map<PEAT_MPI_Func_ID, std::string>::const_iterator it = unknown_functions.find(static_cast<PEAT_MPI_Func_ID>(trace_id));
+    if (it != unknown_functions.end())
+        name = it->second;
+PEAT_OMP_PRAGMA(omp critical(peat_unknown_function)) // the message of one thread is enough
+    peat_throw_error(peat_format("Error: the trace has a record of {}, this tool does not know such a function.\n", name).c_str());
     return TMPI_FUNC_ID_NONE;
 }
