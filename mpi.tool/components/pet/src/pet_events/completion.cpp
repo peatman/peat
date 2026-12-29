@@ -148,6 +148,7 @@ PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
         if (req.event && req.event->get_completion() == this && req.event->get_mpi_request() > 0 && done.insert(req.event).second)
             req.event->write_completion_bind(gz_bind);
     }
+    get_core()->get_imbalance().complete(*this, done);
     write_nested_records(gz_MPI, gz_bind); // trace order, nested records included
     return this;
 }

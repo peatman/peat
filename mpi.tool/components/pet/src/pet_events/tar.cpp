@@ -73,6 +73,7 @@ PEAT_Bool PET_TaR_Event::write_bind(File_Storage_GZ *gz_bind)
                         peer_rank, peat_bind_ids_string(peer_ids, peer_init_ids).c_str(), t_bytes);
         get_core()->messages_bound[rank]++;
     }
+    get_core()->get_imbalance().enter_pair(*this);
     if (request > 0 && is_ended_by_local_call()) // MPI_Isendrecv*
         write_completion_bind(gz_bind);
 

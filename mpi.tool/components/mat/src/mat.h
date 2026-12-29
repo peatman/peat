@@ -73,6 +73,7 @@ class Mat
     File_Storage_GZ *output_MPI;
     File_Storage_GZ *output_bind;
     std::vector<PEAT_LNum> rank_events_processed;
+    PEAT_Late_Partners late_partners;
     PEAT_LNum events_processed;
 
     // File_Storage_GZ *output_model;

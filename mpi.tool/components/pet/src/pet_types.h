@@ -51,11 +51,9 @@ struct PET_Func_ID_Pair {
 };
 struct PET_Time_Event {
     PEAT_Time e_time, o_time, t_time, ut_time;
-#if 1 // def _DEBUG
-    PEAT_Time raw_time;
+    PEAT_Time raw_time;        // the fields of the record: relative to its start (that to time_predictor), absolute if the trace has absolute times
     PEAT_Clock time_predictor;
     PET_Time_Event() : time_predictor(PEAT_INVALID_CLOCK) {};
-#endif
 };
 struct PET_Time_Parts {
     PEAT_Clock prolog = 0;

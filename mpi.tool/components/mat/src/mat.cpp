@@ -20,6 +20,7 @@
 #ifdef PEAT_OMP
 Mat_Recursive_Spin_Lock mat_store_lock;
 #endif
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #ifdef PEAT_MPI
@@ -486,6 +487,7 @@ Mat::Mat(Global_Parameters &glob, Model_ID &model_id_storage) : ptp(NULL), input
     comm_func_store->track_free = globals.check_trace != 0;
     osc_func_store->initialize(ptp, comm_store, req_store, request_func_store, output_MPI, output_bind);
     gpu_func_store->initialize(ptp, comm_store, output_MPI, output_bind);
+	p2p_func_store->late_partners = coll_func_store->late_partners = &late_partners;
 	coll_func_store->initialize(ptp, comm_store, req_store, comm_func_store, request_func_store, output_MPI, output_bind);
 	p2p_func_store->initialize(ptp, comm_store, req_store, request_func_store, gpu_func_store, output_MPI, output_bind);
 	request_func_store->initialize(ptp, comm_store, req_store, p2p_func_store, comm_func_store, osc_func_store, coll_func_store, output_MPI, output_bind);
@@ -546,12 +548,15 @@ static void print_table_title(const char *title, int region)
 }
 static void print_clock_titles()
 {
-    printf("  %10s  %12s %12s %14s  %12s %7s\n", "Calls", "Min", "Max", "Total", "Imbalance", "%");
+    printf("  %10s  %12s %12s %14s  %12s %7s\n", "Calls", "Min", "Max", "Total", "Late partner", "% wait");
 }
 static void print_clock(const MAT_Clock_Stat &clock)
 {
-    printf("  %10lld  %12lld %12lld %14lld  %12lld %7.2f", clock.occ, clock.min_c, clock.max_c, clock.total_c, clock.imb_c,
-           clock.total_c > 0 ? clock.imb_c * 100.0 / clock.total_c : 0.0);
+    printf("  %10lld  %12lld %12lld %14lld", clock.occ, clock.min_c, clock.max_c, clock.total_c);
+    if (clock.wait_c > 0)
+        printf("  %12lld %7.2f", clock.imb_c, clock.imb_c * 100.0 / clock.wait_c);
+    else
+        printf("  %12s %7s", "-", "-");
 }
 static void print_p2p_statistics(int region, const std::map<MAT_P2P_Stat_Record, MAT_Clock_Stat> &records)
 {
@@ -590,6 +595,52 @@ static void print_collective_statistics(int region, const std::map<MAT_Collectiv
             print_clock(clock);
             printf(" %s\n", record.bytes_string(rank).c_str());
         }
+    }
+    print_rule(width);
+}
+typedef std::pair<PEAT_Rank, PEAT_Late_Partners::Cost> MAT_Rank_Cost;
+static std::vector<MAT_Rank_Cost> sort_by_cost(const std::map<PEAT_Rank, PEAT_Late_Partners::Cost> &costs)
+{
+    std::vector<MAT_Rank_Cost> sorted(costs.begin(), costs.end());
+    std::sort(sorted.begin(), sorted.end(), [](const MAT_Rank_Cost &l, const MAT_Rank_Cost &r) {
+        return l.second.clocks != r.second.clocks ? l.second.clocks > r.second.clocks : l.first < r.first;
+    });
+    return sorted;
+}
+// who waited for whom, the most expensive first
+static void print_late_partners(int region, const PEAT_Late_Partners::Rank_Costs &costs)
+{
+    std::map<PEAT_Rank, PEAT_Late_Partners::Cost> late, waiting;
+    PEAT_LNum calls = 0;
+    for (const auto &[late_rank, by_rank] : costs) {
+        for (const auto &[rank, cost] : by_rank) {
+            for (PEAT_Late_Partners::Cost *sum : {&late[late_rank], &waiting[rank]}) {
+                sum->calls += cost.calls;
+                sum->clocks += cost.clocks;
+            }
+            calls += cost.calls;
+        }
+    }
+    if (calls == 0)
+        return;
+    const size_t width = 48;
+    print_table_title("Waits for late partners", region);
+    print_rule(width);
+    printf("%9s %12s %10s %14s\n", "Late rank", "Waiting rank", "Calls", "Time");
+    print_rule(width);
+    for (const auto &[late_rank, sum] : sort_by_cost(late)) {
+        if (sum.calls == 0) // charged to another partner later
+            continue;
+        printf("%9d %12s %10lld %14lld\n", late_rank, "all", sum.calls, sum.clocks);
+        for (const auto &[rank, cost] : sort_by_cost(costs.at(late_rank))) {
+            if (cost.calls > 0)
+                printf("%9s %12d %10lld %14lld\n", "", rank, cost.calls, cost.clocks);
+        }
+    }
+    print_rule(width);
+    for (const auto &[rank, sum] : sort_by_cost(waiting)) {
+        if (sum.calls > 0)
+            printf("%9s %12d %10lld %14lld\n", "all", rank, sum.calls, sum.clocks);
     }
     print_rule(width);
 }
@@ -824,6 +875,8 @@ void Mat::process()
         print_p2p_statistics(region, p2p_func_store->printed_p2p[region]);
     for (const int region : regions)
         print_collective_statistics(region, coll_func_store->printed_collective[region]);
+    for (const int region : regions)
+        print_late_partners(region, late_partners.costs[region]);
     for (const int region : regions)
         print_class_statistics(region, timings[region]);
     for (const int region : regions)

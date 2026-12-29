@@ -30,7 +30,7 @@ set(PET_EVENTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/pet_events)
 
 add_executable(pet
   main.cpp collstorage.cpp pet_bind.cpp pet_core.cpp pet_node.cpp pet_parameters.cpp pet_rank.cpp pet_thread.cpp
-  requests.cpp stat.cpp te_timeline.cpp tempdebug.cpp timeline.cpp events.cpp transport.cpp func_split.cpp
+  requests.cpp stat.cpp te_timeline.cpp tempdebug.cpp timeline.cpp events.cpp transport.cpp func_split.cpp imbalance.cpp
   ${PET_EVENTS_DIR}/base.cpp ${PET_EVENTS_DIR}/collective.cpp
   ${PET_EVENTS_DIR}/comm.cpp ${PET_EVENTS_DIR}/completion.cpp ${PET_EVENTS_DIR}/local.cpp
   ${PET_EVENTS_DIR}/localbuf.cpp ${PET_EVENTS_DIR}/osc.cpp ${PET_EVENTS_DIR}/start.cpp ${PET_EVENTS_DIR}/tar.cpp

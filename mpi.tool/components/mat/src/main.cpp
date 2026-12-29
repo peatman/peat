@@ -80,7 +80,7 @@ void help(int rank)
         printf("By default mat only writes the .bind files (next to the trace, where pet reads them with the raw trace) and does not\n"
                "read the timestamps of the trace.\n");
         printf("--full (-f) also rewrite the .mpi files (into <input directory>/out by default), read the timestamps, correct negative times and\n"
-               "calculate the imbalance statistics\n");
+               "print the statistics of the calls and the waits for late partners (which rank was waited for, by whom and how long)\n");
         printf("--matching-only (-m) the default, accepted for old command lines\n");
         printf("--check-trace warn about what is suspicious in the trace though not an error of the program: communicators that\n"
                "MPI_Comm_free was called for on some of their ranks only, or on none (MPI_Comm_free is local); nonblocking\n"

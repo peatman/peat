@@ -84,6 +84,18 @@ class Communicators
     std::map<PEAT_Rank, PEAT_Rank> get_ranks_map_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const; // rank: whose MPI_COMM_SELF
     std::set<PEAT_Rank> get_ranks_set_from_comm(const PEAT_MPI_Comm comm, const PEAT_Rank rank) const;
     std::map<PEAT_MPI_Comm, Communicator_Info> comms;
+    PEAT_Bool is_intercommunicator(PEAT_MPI_Comm comm) const;
+    // the ranks that are the keys of members, in the order of the communicator; in their own one if the trace does not tell it
+    template <typename T> std::vector<PEAT_Rank> order_as_in_comm(PEAT_MPI_Comm comm, const std::map<PEAT_Rank, T> &members) const
+    {
+        const std::map<PEAT_MPI_Comm, Communicator_Info>::const_iterator info = comms.find(comm);
+        if (info != comms.end() && info->second.ranks.size() == members.size())
+            return info->second.ranks;
+        std::vector<PEAT_Rank> ranks;
+        for (const auto &member : members)
+            ranks.push_back(member.first);
+        return ranks;
+    }
     PEAT_Num get_comms_num() const { return comms.size(); }
     PEAT_MPI_Comm get_MPI_COMM_NULL() const
     {

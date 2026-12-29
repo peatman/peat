@@ -195,6 +195,7 @@ Tractor_Event::Tractor_Event(const PEAT_Rank r, const String_Split &line_mpi, co
         ((func_id >= MPI_P2P_COLL_REQUEST_START) && (func_id < MPI_P2P_COLL_REQUEST_END))) {
 
         Requests.flag = false;
+        Requests.is_part = false;
 
         extract(Requests.input_request_num, line_mpi.at(b + 1));
         extract(Requests.triggered_request_num, line_mpi.at(b + 2));

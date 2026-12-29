@@ -145,3 +145,10 @@ Options list:
 After the report of the estimated run pet prints how the sends of every node used its serial transports (parallel 0): Busy is the time (s) with
 at least one transfer, >1 the one with more than one there or waiting for its turn, Max the most at once; the percents are of the estimated run
 time. RTS, CTS and ACK are transfers too, Messages and Bytes have only the data (a part of a partitioned message is a message).
+
+Then come the waits for late partners in the original run and in the estimated one, in clocks: the time from the entry of a call to the entry
+of the latest partner it could not be over without, by the rules of mat --full (see its README). The first table tells which rank was waited
+for and by whom, the second one in which functions; % is of the time of the calls that could wait, `-` means it is not known. Of the sends only
+the synchronous ones are counted in the original run, in the estimated one the rendezvous sends too: do not compare the two there. A loop of
+MPI_Test merged into an MPI_Wait is one wait, without the work between the polls. With --no-estimation the loops are not merged and only the
+last poll is counted, as mat does.

@@ -296,6 +296,18 @@ void Communicators::process_global_communicators(const String_Split &line) // fi
     comms[comm_id] = comm;
 }
 
+PEAT_Bool Communicators::is_intercommunicator(PEAT_MPI_Comm comm) const
+{
+    const std::map<PEAT_MPI_Comm, Communicator_Info>::const_iterator info = comms.find(comm);
+    if (info == comms.end())
+        return false;
+    for (const auto &[rank, remote_group] : info->second.groups[1]) {
+        if (!remote_group.empty())
+            return true;
+    }
+    return false;
+}
+
 void Communicators::process_local_communicators(const PEAT_Rank rank, const String_Split &line) // extends comm info to groups
 {
     // cerr << "Communicators::processNewComm " << line << " rank " << rank << endl;

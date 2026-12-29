@@ -682,10 +682,8 @@ PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
 
 PEAT_Bool PET_Core::update_time_predictor(PEAT_Clock &predictor, PET_Time_Event *event, PET_Event *host_evt)
 {
-#if 1 // def _DEBUG
     event->raw_time = event->e_time;
     event->time_predictor = predictor;
-#endif
     event->e_time.func.in += predictor;
     if (host_evt == NULL) predictor = event->e_time.func.in; // only update predictor on regular functions
     event->e_time.mpi.in += event->e_time.func.in;
@@ -717,6 +715,19 @@ void PET_Core::take_out_transport_cost(PET_Event *event)
         if (*clk > 0)
             *clk = r->without_transport_cost(thread, *clk);
     event->ut_time = event->e_time;
+}
+
+/* The MPI part of a call in the original run, to be compared with the calls of other ranks: with the time of the transport records.
+   o_time is without it, every rank has its own there */
+PEAT_Time_Event PET_Core::get_traced_time(const PET_Event &event) const
+{
+    PEAT_Time_Event time = event.raw_time.mpi;
+    if (!absolute_times) {
+        const PEAT_Clock begin = event.time_predictor + event.raw_time.func.in;
+        time.in = ptp->get_real_time(begin + time.in, event.rank);
+        time.out = ptp->get_real_time(begin + time.out, event.rank);
+    }
+    return time;
 }
 
 void PET_Core::build_transport_events_list(PET_Event *event)

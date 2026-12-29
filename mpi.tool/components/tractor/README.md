@@ -162,7 +162,7 @@ mpi={impi, mpich5.eng, openmpi5, ...} (the MPI layer; it loads libtractor.core.s
 LD_PRELOAD=$PEAT_ROOT/mpi.tool/lib/<compiler>/libtractor.${mpi}.so
 (a core variant first: LD_PRELOAD=.../libtractor_dbg.core.so:.../libtractor.${mpi}.so)
 
-If you want to execute PTP Daemon please do it manually. (for trace estimation only - do not required for analysis)
+If you want to execute PTP Daemon please do it manually. (needed for traces of several nodes: for the estimation (pet), the waits for late partners (mat, pet) and the common time line (qTV); mat matches the calls without it)
 1.2. PControl related.
 export PEAT_TRACTOR_PCONTROL={0 or 1} 1 if pcontrol is used, 0 (default) pcontrol is not used.
 export PEAT_TRACTOR_PCONTROL_FUNCS={comma separated list}  (no spaces or other delimiters allowed) a list of mpi functions with will be 

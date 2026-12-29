@@ -102,24 +102,16 @@ void P2PAL::print_func_err(const MAT_P2P_Record &event)
 #if _DEBUG
 static long long max_dif = 0;
 #endif
-void P2PAL::add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &right, MAT_Clock_Stat &left_clock, MAT_Clock_Stat &right_clock)
+void P2PAL::count_wait(MAT_P2P_Record &record)
 {
-    PEAT_Clock left_in = left.ph.tsc_time.func.in;
-    PEAT_Clock left_out = left.ph.tsc_time.func.out; 
-    PEAT_Clock right_in = right.ph.tsc_time.func.in; 
-    PEAT_Clock right_out = right.ph.tsc_time.func.out;   
-    if (left_out < right_in) return; // most likely eager send, so no imbalance    
-    if (right_out < left_in) return; // technically error but sometime happens can't do anything here
-    if (left_in < right_in) {
-        PEAT_Clock diff = right_in - left_in;
-        left_clock.imb_c += diff;
-    } else {
-        PEAT_Clock diff = left_in - right_in;
-        right_clock.imb_c += diff;
-    }
+    if (!record.wait || !record.stat)
+        return;
+    late_partners->add(*record.wait, record.ph.func_id, record.peer_rank, record.peer_entered, record.stat->imb_c, record.stat->wait_c);
+    record.wait.reset(); // a completed record with a request is not deleted
+    record.stat = NULL;
 }
 #define PRINT_STAT
-void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
+void P2PAL::print_bind(MAT_P2P_Record &left, MAT_P2P_Record &right)
 {
 #if 0 //_DEBUG
     if (right.ph.tsc_time.func.out < left.ph.tsc_time.func.in) {
@@ -203,7 +195,18 @@ void P2PAL::print_bind(const MAT_P2P_Record &left, const MAT_P2P_Record &right)
         if (right_clock.max_c < duration)
             right_clock.max_c = duration;
         // printed_p2p[pc_level][r_right] = right_clock;
-        add_imbalance(left, right, left_clock,right_clock);
+        // an ordinary send may be over before the receive is posted (eager): whether it waited is not known
+        if (left.is_sync) {
+            left.peer_entered = right.ph.tsc_time.mpi.in;
+            left.stat = &left_clock;
+        }
+        right.peer_entered = left.ph.tsc_time.mpi.in;
+        right.stat = &right_clock;
+        for (MAT_P2P_Record *record : {&left, &right}) {
+            if (record->request == 0)
+                record->wait = std::make_shared<PEAT_Late_Call>(record->rank, record->pc_level, peat_ids_nested(record->ph.ids), record->ph.tsc_time.mpi);
+            count_wait(*record);
+        }
     }
 
     {
@@ -305,7 +308,7 @@ PEAT_Bool P2PAL::match_peer(matching_event_type &queues, std::list<MAT_P2P_Recor
 }
 
 
-PEAT_Bool P2PAL::update_request(const PEAT_Rank rank, const Request_Store_Record_Type type, const PEAT_MPI_Tag tag, const PEAT_Rank source, const PEAT_Message_Size size, PEAT_MPI_Request request, const Phase &phase, PEAT_Bool is_remote)
+PEAT_Bool P2PAL::update_request(const PEAT_Rank rank, const Request_Store_Record_Type type, const PEAT_MPI_Tag tag, const PEAT_Rank source, const PEAT_Message_Size size, PEAT_MPI_Request request, const Phase &phase, const std::shared_ptr<PEAT_Late_Call> &wait, PEAT_Bool is_remote)
 {
 	MAT_P2P_Record* record = NULL;
     MAT_Request_Store_Record ret_it;
@@ -344,6 +347,9 @@ PEAT_Bool P2PAL::update_request(const PEAT_Rank rank, const Request_Store_Record
                 record->size = size;
         }
         record->completed = true;
+        if (!record->is_send || record->is_sync)
+            record->wait = wait;
+        count_wait(*record);
         request_func_store->print_req_bind(rank, request, record->ph, phase, is_remote);
         }
         if (was_wildcard) // resolved now: it and the receives held behind it may enter the matching queues
@@ -623,6 +629,7 @@ void P2PAL::parse_P2PTx(PEAT_Rank rank, const Tractor_Event &event, PEAT_Bool pr
         record->tag = event.P2P.tag;
         record->size = event.P2P.transfered_bytes;
         record->is_send = true;
+        record->is_sync = global_func_id.check_property(event.func_id, PEAT_PROP_DATA_SYNC);
         if (event.P2P.request) {
             record->request = event.P2P.request;
         }

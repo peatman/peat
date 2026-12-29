@@ -127,6 +127,7 @@
     <ClCompile Include="..\contrib\getopt\source\getopt.c" />
     <ClCompile Include="..\pet\src\collstorage.cpp" />
     <ClCompile Include="..\pet\src\func_split.cpp" />
+    <ClCompile Include="..\pet\src\imbalance.cpp" />
     <ClCompile Include="..\pet\src\pet_events\base.cpp" />
     <ClCompile Include="..\pet\src\pet_events\gpu.cpp" />
     <ClCompile Include="..\pet\src\pet_events\ompt.cpp" />
@@ -177,7 +178,9 @@
     <ClInclude Include="..\common\utils.h" />
     <ClInclude Include="..\pet\src\pet_defines.h" />
     <ClInclude Include="..\pet\src\collstorage.h" />
+    <ClInclude Include="..\common\late_partners.h" />
     <ClInclude Include="..\pet\src\func_split.h" />
+    <ClInclude Include="..\pet\src\imbalance.h" />
     <ClInclude Include="..\pet\src\pet_bind.h" />
     <ClInclude Include="..\pet\src\pet_event.h" />
     <ClInclude Include="..\pet\src\pet_rank.h" />

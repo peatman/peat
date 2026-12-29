@@ -12,13 +12,34 @@ Buildable in two flavors from the same sources (`Makefile` `TARGET=`):
 
 Available on Linux (GNU Makefile) and Windows (MSVC solution).
 
+## Waits for late partners
+
+`--full` tells how long the calls waited for ranks that had not entered the operation yet. An operation cannot be over before
+its partner enters it (posts it, for a nonblocking one), so the time from the entry of a call to the entry of the latest
+partner it needed is a wait: `Late partner` in the tables, `% wait` is its share of the time of the calls that could wait. What
+follows is the transfer or the progress of the library and is not counted. The table `Waits for late partners` tells which
+rank was waited for and by whom.
+
+- The wait of a nonblocking operation is the one of the call that completes it. A call completing several operations
+  (`MPI_Waitall`) waits once: its wait goes to the operation with the latest partner, the others get 0.
+- Whom a collective waits for: all the ranks; `Bcast` and `Scatter` the root; `Reduce` and `Gather` only the root waits, for
+  all; `Scan` and `Exscan` the lower ranks of the communicator.
+- `-`: not known. Ordinary sends (they may be over before the receive is posted), neighborhood collectives, collectives on
+  intercommunicators.
+- Not counted: a partner that entered after the end of the call, the time between unsuccessful `MPI_Test` calls.
+- Nested calls are counted in the table of their function, but not in `Waits for late partners`.
+- The times of the ranks are brought to one clock by the data of the PTP daemon (PTPD, the `.ptp` file). What error is left between
+  the nodes goes to the waits; a run on several nodes traced without PTPD has no correct waits between them.
+- pmat: every process prints the calls it has matched. A call completing several requests is not counted for those matched by
+  another process.
+
 ## Modes
 
 - Default (binding only): writes the `.bind` files and `.trace.info` next to the trace (or into `-o <dir>`), without reading the
   timestamps of the trace. pet reads them together with the raw trace: `mat -i tractor_t`, then
   `pet -w <trace dir> -i tractor_t ...`. `-m`/`--matching-only` selects this mode too; it is kept for old command lines.
 - `-f`/`--full`: also rewrites the `.mpi` files with absolute times into `out` under the input directory (or `-o <dir>`), corrects negative times and
-  calculates the imbalance statistics. `.trace.info` tells where the `.mpi` files are and which times they have (line
+  prints the statistics of the calls and the waits for late partners (see below). `.trace.info` tells where the `.mpi` files are and which times they have (line
   `87|<0 relative, 1 absolute>|<dir>`): qTV opens the rewritten files by the `.trace.info` in `out`.
 - `--check-trace` (with either mode): warnings about what is suspicious in the trace though not an error of the program.
   Now: communicators that `MPI_Comm_free` was called for on some of their ranks only, or on none (`MPI_Comm_free` is

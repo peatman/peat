@@ -180,6 +180,7 @@ PEAT_Bool PET_ToR_Event::write_bind(File_Storage_GZ *gz_bind)
     }*/
     // if (global_func_id.check_property(func_id, PEAT_PROP_DATA_TX)) get_peer()->src_written();
     // if (global_func_id.check_property(func_id, PEAT_PROP_DATA_RX)) get_peer()->dst_written();
+    get_core()->get_imbalance().enter_pair(*this);
     if (request > 0 && is_ended_by_local_call())
         write_completion_bind(gz_bind);
     return true;

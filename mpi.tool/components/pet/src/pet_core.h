@@ -34,6 +34,7 @@
 #include "collstorage.h"
 #include "communicators.h"
 #include "func_split.h"
+#include "imbalance.h"
 #include "model_id.h"
 #include "pet_transport_event.h"
 #include "requests.h"
@@ -169,6 +170,7 @@ class PET_Core
         return get_pet_rank(rank)->destroy_chain(entry, event);
     }
 
+    PET_Imbalance &get_imbalance() { return imbalance; }
     PEAT_Clock get_blank() { return 10000; }
     PET_Event *get_prev_event(PET_Event *event, PEAT_Bool reverse);
     PET_Event *get_prev_event(PET_Event *event, PEAT_Thread thread_id, PEAT_Bool reverse, PEAT_Bool use_cache);
@@ -307,6 +309,7 @@ class PET_Core
     PEAT_Ratio print_report(const Event_Set_Stat::t_stat_type type);
     void write_ompt_regions();
     void print_channel_use(PEAT_Ratio run_time); // serial transports of the nodes; run_time in seconds
+    void print_late_partners(); // who waited for whom, and in which functions
     void print_parallel_region_report(const Event_Set_Stat::t_stat_type type);
     PEAT_FREQ get_trace_freq() const // of the ticks of the trace and of all timelines, estimated ones included
     {
@@ -419,6 +422,7 @@ class PET_Core
     void build_transport_events_list(PET_Event *event);
     PEAT_Bool read_transport_events(PET_Event *event);
     void take_out_transport_cost(PET_Event *event); // reads the transport records down to its end, then moves its times
+    PEAT_Time_Event get_traced_time(const PET_Event &event) const;
     // the rank has a transport file: the transport layer was traced
     PEAT_Bool has_transport_records(PEAT_Rank rank) const { return globals.pe_transport_files_in_rank.count(rank) != 0; }
     PEAT_Bool update_time_predictor(PEAT_Clock &, PET_Time_Event *, PET_Event *);
@@ -507,6 +511,7 @@ class PET_Core
 
     PET_Event *get_event(const PEAT_Rank rank, String_Split &trace_line_MPI, String_Split &trace_line_TRC, PET_Event *container = NULL); // container: the record a nested one is read inside
     Event_Set_Stat stat;
+    PET_Imbalance imbalance;
     PTP *ptp;
     PET_Transport *transport;
 

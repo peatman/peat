@@ -109,6 +109,7 @@ PEAT_Bool PET_Collective_Event::write_bind(File_Storage_GZ *gz_bind)
             gz_bind->printf(rank, "\n");
             get_core()->collectives_bound++;
         }
+        get_core()->get_imbalance().enter_collective(*this, collective->coll_uids);
         get_core()->leave_coll(collective, rank);
         is_written = true;
     } else {

@@ -56,6 +56,9 @@
     <ClInclude Include="..\mat\src\requests.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\common\late_partners.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\mat\src\records.h">
       <Filter>Header Files</Filter>
     </ClInclude>

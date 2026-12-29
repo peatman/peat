@@ -1309,6 +1309,113 @@ void PET_Core::print_channel_use(PEAT_Ratio run_time)
         print_rule(width);
 }
 
+/* Sorted by the time of the last run there is, then by the one before it */
+struct PET_Late_Cost {
+    PEAT_Late_Partners::Cost run[PET_Imbalance::RUNS];
+    void add(const PET_Late_Cost &right)
+    {
+        for (int i = 0; i < PET_Imbalance::RUNS; i++) {
+            run[i].calls += right.run[i].calls;
+            run[i].clocks += right.run[i].clocks;
+        }
+    }
+};
+typedef std::pair<PEAT_Rank, PET_Late_Cost> PET_Late_Rank;
+static std::vector<PET_Late_Rank> sort_by_cost(const std::map<PEAT_Rank, PET_Late_Cost> &costs)
+{
+    std::vector<PET_Late_Rank> sorted(costs.begin(), costs.end());
+    std::sort(sorted.begin(), sorted.end(), [](const PET_Late_Rank &l, const PET_Late_Rank &r) {
+        for (int i = PET_Imbalance::RUNS - 1; i >= 0; i--) {
+            if (l.second.run[i].clocks != r.second.run[i].clocks)
+                return l.second.run[i].clocks > r.second.run[i].clocks;
+        }
+        return l.first < r.first;
+    });
+    return sorted;
+}
+static void print_late_cost(const std::string &late_rank, const std::string &rank, const PET_Late_Cost &cost, int runs)
+{
+    printf("%9s %12s", late_rank.c_str(), rank.c_str());
+    for (int i = 0; i < runs; i++)
+        printf("  %10lld %14lld", (long long)cost.run[i].calls, (long long)cost.run[i].clocks);
+    printf("\n");
+}
+void PET_Core::print_late_partners()
+{
+    const int runs = no_estimation() ? 1 : PET_Imbalance::RUNS;
+    std::map<PEAT_Rank, std::map<PEAT_Rank, PET_Late_Cost>> costs; // [late rank][waiting rank]
+    std::map<PEAT_Rank, PET_Late_Cost> late, waiting;
+    for (int run = 0; run < runs; run++) {
+        for (const auto &[late_rank, by_rank] : imbalance.partners[run].costs[0]) {
+            for (const auto &[rank, cost] : by_rank) {
+                if (cost.calls > 0) // else charged to another partner later
+                    costs[late_rank][rank].run[run] = cost;
+            }
+        }
+    }
+    if (costs.empty())
+        return;
+    for (const auto &[late_rank, by_rank] : costs) {
+        for (const auto &[rank, cost] : by_rank) {
+            late[late_rank].add(cost);
+            waiting[rank].add(cost);
+        }
+    }
+    size_t width = 22 + 27 * runs;
+    printf("\nWaits for late partners, clocks\n");
+    print_rule(width);
+    printf("%9s %12s  %25s", "", "", "Original run       ");
+    if (runs > 1)
+        printf("  %25s", "Estimated run      ");
+    printf("\n%9s %12s", "Late rank", "Waiting rank");
+    for (int i = 0; i < runs; i++)
+        printf("  %10s %14s", "Calls", "Time");
+    printf("\n");
+    print_rule(width);
+    for (const PET_Late_Rank &late_rank : sort_by_cost(late)) {
+        print_late_cost(std::to_string(late_rank.first), "all", late_rank.second, runs);
+        for (const PET_Late_Rank &rank : sort_by_cost(costs.at(late_rank.first)))
+            print_late_cost("", std::to_string(rank.first), rank.second, runs);
+    }
+    print_rule(width);
+    for (const PET_Late_Rank &rank : sort_by_cost(waiting))
+        print_late_cost("all", std::to_string(rank.first), rank.second, runs);
+    print_rule(width);
+
+    std::map<std::string, PEAT_MPI_Func_ID> functions; // that waited in one of the runs
+    for (int run = 0; run < runs; run++) {
+        for (const auto &[func_id, cost] : imbalance.functions[run]) {
+            if (cost.late > 0)
+                functions[global_func_id.name_by_idx(func_id)] = func_id;
+        }
+    }
+    width = 30 + 26 * runs;
+    printf("\nWaits for late partners by function, clocks and %% of the time of the calls that could wait\n");
+    print_rule(width);
+    printf("%-30s  %24s", "", "Original run      ");
+    if (runs > 1)
+        printf("  %24s", "Estimated run     ");
+    printf("\n%-30s", "Function");
+    for (int i = 0; i < runs; i++)
+        printf("  %14s %9s", "Time", "%");
+    printf("\n");
+    print_rule(width);
+    for (const auto &[name, func_id] : functions) {
+        printf("%-30s", name.c_str());
+        for (int run = 0; run < runs; run++) {
+            const auto cost = imbalance.functions[run].find(func_id);
+            if (cost == imbalance.functions[run].end())
+                printf("  %14s %9s", "-", "-"); // it is not known if it waited
+            else
+                printf("  %14lld %9.2f", (long long)cost->second.late, percent((PEAT_Ratio)cost->second.late, (PEAT_Ratio)cost->second.length));
+        }
+        printf("\n");
+    }
+    print_rule(width);
+    if (runs > 1)
+        printf("The estimated run includes the rendezvous sends: whether such a send waited in the original run is not known\n");
+}
+
 void PET_Core::print_parallel_region_report(const Event_Set_Stat::t_stat_type type)
 {
     assert(ptp);
@@ -1615,6 +1722,7 @@ PEAT_Ratio PET_Core::analyze(const std::string &output_file)
     } else {
         estimated = tractor;
     }
+    print_late_partners();
     print_parallel_region_report(Event_Set_Stat::tst_orig);
     print_parallel_region_report(Event_Set_Stat::tst_trc);
     if (!no_estimation()) {

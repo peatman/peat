@@ -42,14 +42,17 @@ struct MAT_MPI_Translation_Message {
 };
 
 struct MAT_Clock_Stat {
-    PEAT_Clock total_c, min_c, max_c,imb_c;
+    PEAT_Clock total_c, min_c, max_c;
+    PEAT_Clock imb_c;  // the wait for late partners (late_partners.h)
+    PEAT_Clock wait_c; // the length of the calls that could wait; 0 if it is not known whom the function waits for
     PEAT_LNum occ;
-    MAT_Clock_Stat() : total_c(0), min_c(LLONG_MAX), max_c(0), imb_c(0), occ(0) {};
+    MAT_Clock_Stat() : total_c(0), min_c(LLONG_MAX), max_c(0), imb_c(0), wait_c(0), occ(0) {};
 
     MAT_Clock_Stat &operator+=(const MAT_Clock_Stat &right)
     {
         total_c += right.total_c;
         imb_c += right.imb_c;
+        wait_c += right.wait_c;
         min_c = right.min_c < min_c ? right.min_c : min_c;
         max_c = right.max_c > max_c ? right.max_c : max_c;
         occ += right.occ;
@@ -110,6 +113,7 @@ struct Tractor_Event : public Phase {
             PEAT_Signed_Num triggered_request_num = 0;
             PEAT_Signed_Num flag = 0;
             PEAT_Addr buf;
+            PEAT_Bool is_part; // pmat: one of several requests the call completed, sent to the process that has it
         } Requests;
 
         struct {                            // 8 + 8 + 4 + 4 + 4
