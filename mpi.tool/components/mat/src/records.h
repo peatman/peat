@@ -22,6 +22,7 @@
 #include "func_id.h"
 #include <list>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 struct Tractor_Event;
@@ -128,6 +129,8 @@ struct MAT_OSC_Record : public MAT_Record {
     virtual Phase& get_ph() { return ph; }
 };
 
+struct MAT_Wait;
+struct PEAT_Single_Event_Clock;
 struct MAT_P2P_Record : public MAT_Record {
     std::string to_string() const;
     MAT_P2P_Record() : MAT_Record(), comm(0), size(0), tag(0), message(0), peer_rank(PEAT_ERROR_INVALID_PARAM), request(0), peer_assigned(false), is_send(false), completed(false) {}
@@ -141,6 +144,10 @@ struct MAT_P2P_Record : public MAT_Record {
     PEAT_Bool peer_assigned;
     PEAT_Bool is_send;
     PEAT_Bool completed; // its request's completion (Wait/Test...) has been parsed: a receive's size is the received one
+    PEAT_Bool is_sync = false; // a synchronous send: not over before the receive is posted
+    std::shared_ptr<MAT_Wait> wait; // the call that completed it
+    PEAT_Clock peer_entered = 0;    // when the peer posted its part,
+    PEAT_Single_Event_Clock *stat = NULL;    // the statistics to count the wait in: both since it is paired
     PEAT_Event_IDs cancel_ids; // its MPI_Cancel, empty without one
     Phase ph;
     virtual int record_type() {return 1;}

@@ -99,7 +99,7 @@ PEAT_Bool Requests::parse_P2P_completion_phase(const PEAT_Rank rank, const Reque
                                          const PEAT_Rank source,
                                          const PEAT_Message_Size size,
                                          const Phase& phase,
-                                         const int pc_level,
+                                         const std::shared_ptr<MAT_Wait> &wait,
                                          PEAT_Bool is_remote)
 {
     // cerr << "DBG1 " << event << "\n";
@@ -109,7 +109,7 @@ PEAT_Bool Requests::parse_P2P_completion_phase(const PEAT_Rank rank, const Reque
         return false;
     }
     if (request > 0) {
-        p2p_func_store->update_request(rank, type, tag, source, size, request, phase,is_remote);
+        p2p_func_store->update_request(rank, type, tag, source, size, request, phase, wait, is_remote);
         return true;
     }
 
@@ -145,7 +145,7 @@ PEAT_Bool Requests::parse_osc_completion_phase(const PEAT_Rank rank, const PEAT_
     return false;
 }
 
-PEAT_Bool Requests::parse_collective_completion_phase(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &phase, const int pc_level, PEAT_Bool is_fio, PEAT_Bool is_remote)
+PEAT_Bool Requests::parse_collective_completion_phase(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &phase, const std::shared_ptr<MAT_Wait> &wait, PEAT_Bool is_fio, PEAT_Bool is_remote)
 {
     if (request == comm_store->get_MPI_REQUEST_NULL()) {
         peat_print(stderr, "Null request detected. Rank: {}. Skipped.\n", rank);
@@ -157,7 +157,7 @@ PEAT_Bool Requests::parse_collective_completion_phase(const PEAT_Rank rank, cons
             print_req_bind(rank, request, ret_it.record->get_ph(), phase, is_remote);
         } else {
             MAT_Collectives_Record* coll = (MAT_Collectives_Record*)ret_it.record;
-            coll_func_store->update_request(rank, request, phase, coll->coll_event,is_remote);
+            coll_func_store->update_request(rank, request, phase, coll->coll_event, wait, is_remote);
         }
         return true;
     }
@@ -346,6 +346,10 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
         return;
     }
     // special cases handled above. Now ordinal ones (wait/test)
+    // the operations the call completes share it. A part of a call pmat has split does not tell which of them was the last
+    std::shared_ptr<MAT_Wait> wait;
+    if (!event.Requests.is_part)
+        wait = std::make_shared<MAT_Wait>(rank, event.PControl.ctl, ph_cn);
     for (PEAT_Num i = 0; i < event.Requests.triggered_request_num; ++i) {
         // pull requests from all available queues: message_queues[SENDQ],message_queues[RECVQ]
         PEAT_MPI_Request request = event.requests.at(event.statuses.at(i).index);
@@ -375,6 +379,7 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
                             tmp_evt.addrs.clear();
                             tmp_evt.buffers.clear();
                             tmp_evt.Requests.triggered_request_num = tmp_evt.Requests.input_request_num = 1;
+                            tmp_evt.Requests.is_part = event.Requests.triggered_request_num > 1;
                             tmp_evt.requests.push_back(request);
                             PEAT_MPI_R4Status s = event.statuses.at(i);
                             s.index = 0;
@@ -397,6 +402,7 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
                                 tmp_evt.addrs.clear();
                                 tmp_evt.buffers.clear();
                                 tmp_evt.Requests.triggered_request_num = tmp_evt.Requests.input_request_num = 1;
+                                tmp_evt.Requests.is_part = event.Requests.triggered_request_num > 1;
                                 tmp_evt.requests.push_back(request);
                                 PEAT_MPI_R4Status s = event.statuses.at(i);
                                 s.index = 0;
@@ -419,7 +425,7 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
         if (request != comm_store->get_MPI_REQUEST_NULL() && request != 0) { //ignore MPI_REQUEST_NULL and lightweight requests 
             switch (select_event(rank, request, is_internal, is_remote)) {
             case REQUEST_TYPE_USER_P2P:
-                parse_P2P_completion_phase(rank, REQUEST_TYPE_USER_P2P, request, tag, source, size, ph_cn, event.PControl.ctl, is_remote);
+                parse_P2P_completion_phase(rank, REQUEST_TYPE_USER_P2P, request, tag, source, size, ph_cn, wait, is_remote);
                 break;
             case REQUEST_TYPE_USER_COMM:
                 parse_comm_completion_phase(rank, request, ph_cn, is_remote);
@@ -428,13 +434,13 @@ void Requests::parse_cn(const PEAT_Rank rank, Tractor_Event &event, PEAT_Bool is
                 parse_osc_completion_phase(rank, request, ph_cn, is_remote);
                 break;
             case REQUEST_TYPE_INTERNAL:
-                parse_P2P_completion_phase(rank, REQUEST_TYPE_INTERNAL,  request, tag, source, size, ph_cn, event.PControl.ctl, is_remote);
+                parse_P2P_completion_phase(rank, REQUEST_TYPE_INTERNAL,  request, tag, source, size, ph_cn, wait, is_remote);
                 break;
             case REQUEST_TYPE_USER_COLLECTIVE:
-                parse_collective_completion_phase(rank, request, ph_cn, false, event.PControl.ctl, is_remote);
+                parse_collective_completion_phase(rank, request, ph_cn, wait, false, is_remote);
                 break;
             case REQUEST_TYPE_USER_FIO:
-                parse_collective_completion_phase(rank, request, ph_cn, true, event.PControl.ctl, is_remote);
+                parse_collective_completion_phase(rank, request, ph_cn, wait, true, is_remote);
                 break;
             default:
                 // MPID_Request_Release of a request mat doesn't hold: the user's own request released after the user

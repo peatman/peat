@@ -22,6 +22,8 @@
 #include "requests.h"
 #include "comm.h"
 #include <assert.h>
+#include <cstring>
+#include <limits>
 
 
 MAT_FIO_Record::MAT_FIO_Record(const Tractor_Event& s) : MAT_Record()
@@ -49,7 +51,7 @@ MAT_Collectives_Record::~MAT_Collectives_Record()
 {
     delete coll_event;
 }
-Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc_time(s.tsc_time), tsc_u_time(s.tsc_u_time), root(PEAT_INVALID_INDEX)
+Collective_Event::Collective_Event(const Tractor_Event& s) : addrs(s.addrs), tsc_time(s.tsc_time), tsc_u_time(s.tsc_u_time), func_id(s.func_id), root(PEAT_INVALID_INDEX)
 {
     switch(s.func_class) {
     case PEAT_PROP_CLASS_FIO:
@@ -161,6 +163,67 @@ void Collectives::print_collective_bind_str(PEAT_Rank rank, const char *str)
     output_bind->puts(rank, str);
     collectives_bound++;
 }
+void Collectives::count_waits(const MAT_Collective &record, MAT_Collective_Clocks &stat)
+{
+    const std::map<PEAT_Rank, Collective_Event *> &events = record.coll_events_list;
+    const Collective_Event &first = *events.begin()->second;
+    const char *const name = global_func_id.name_by_idx(first.func_id);
+    // the others (MPI_Init, the communicator functions) need not wait for all; whom a neighborhood collective waits for is not in the trace
+    if (!global_func_id.check_property(first.func_id, PEAT_PROP_CLASS_COLLECTIVE) || strstr(name, "eighbor") ||
+        !(global_func_id.check_property(first.func_id, PEAT_PROP_DATA_COLLECTIVE) || strstr(name, "arrier")))
+        return;
+    std::vector<PEAT_Rank> ranks; // in the order of the communicator
+    const auto comm = comm_store->comms.find(record.comm);
+    if (comm != comm_store->comms.end()) {
+        for (const auto &[rank, remote_group] : comm->second.groups[1]) {
+            if (!remote_group.empty())
+                return; // an intercommunicator: a rank waits for the other group
+        }
+        ranks = comm->second.ranks;
+    }
+    if (ranks.size() != events.size()) {
+        ranks.clear();
+        for (const auto &[rank, event] : events)
+            ranks.push_back(rank);
+    }
+    const PEAT_Bool from_root = global_func_id.check_property(first.func_id, PEAT_PROP_ROOT_SEND);
+    const PEAT_Bool to_root = global_func_id.check_property(first.func_id, PEAT_PROP_ROOT_RECV);
+    const PEAT_Bool from_lower = strstr(name, "scan") || strstr(name, "Scan");
+    auto entered = [&events](PEAT_Rank rank) { return events.at(rank)->ph.tsc_time.mpi.in; };
+    // the latest of the first num ranks that entered before limit
+    auto find_latest = [&](size_t num, PEAT_Clock limit) {
+        PEAT_Rank latest = ranks[0];
+        PEAT_Clock latest_in = 0;
+        for (size_t i = 0; i < num; i++) {
+            const PEAT_Clock in = entered(ranks[i]);
+            if (in <= limit && in > latest_in) {
+                latest = ranks[i];
+                latest_in = in;
+            }
+        }
+        return latest;
+    };
+    const PEAT_Rank latest_of_all = find_latest(ranks.size(), std::numeric_limits<PEAT_Clock>::max());
+    PEAT_Rank latest_lower = ranks[0]; // of the ranks up to this one
+    for (size_t i = 0; i < ranks.size(); i++) {
+        const PEAT_Rank rank = ranks[i];
+        Collective_Event &event = *events.at(rank);
+        if (entered(rank) > entered(latest_lower))
+            latest_lower = rank;
+        std::shared_ptr<MAT_Wait> call;
+        call.swap(event.wait);
+        if (event.permanent_request == 0)
+            call = std::make_shared<MAT_Wait>(rank, record.pc_level, event.ph);
+        if (!call || (from_root && rank == event.root) || (to_root && rank != event.root))
+            continue; // the time of its completion is not known, or it waits for nobody
+        PEAT_Rank partner = from_root ? event.root : from_lower ? latest_lower : latest_of_all;
+        if (!events.count(partner))
+            continue;
+        if (!from_root && entered(partner) > call->out) // the call has not waited for this one
+            partner = find_latest(from_lower ? i + 1 : ranks.size(), call->out);
+        late_partners->add(*call, event.func_id, partner, entered(partner), stat.clocks[rank]);
+    }
+}
 #define PRINT_STAT
 void Collectives::print_collective_bind(const MAT_Collective &record)
 {
@@ -226,26 +289,19 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
         r_col.size = record.size;
         r_col.comm = record.comm;
         int pc_level = record.pc_level;
-        MAT_Collective_Clocks r_col_clk = printed_collective[pc_level][r_col];
-        PEAT_Clock max_in = 0;
+        MAT_Collective_Clocks &r_col_clk = printed_collective[pc_level][r_col];
         for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
             // PEAT_Rank rank = it->first;
             Collective_Event *evt = it->second;
-            PEAT_Clock duraton = evt->tsc_time.mpi.out - evt->tsc_time.mpi.in;
+            PEAT_Clock duraton = evt->ph.tsc_time.mpi.out - evt->ph.tsc_time.mpi.in;
             r_col_clk.clocks[it->first].total_c += duraton;
             r_col_clk.clocks[it->first].occ++;
             if (r_col_clk.clocks[it->first].min_c == 0 || r_col_clk.clocks[it->first].min_c > duraton)
                 r_col_clk.clocks[it->first].min_c = duraton;
             if (r_col_clk.clocks[it->first].max_c < duraton)
                 r_col_clk.clocks[it->first].max_c = duraton;
-            max_in = std::max(max_in, evt->tsc_time.mpi.in);
         }
-        for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
-            Collective_Event *evt = it->second;
-            PEAT_Clock in = evt->tsc_time.mpi.in;
-            r_col_clk.clocks[it->first].imb_c += max_in - in;
-        }
-        printed_collective[pc_level][r_col] = r_col_clk;
+        count_waits(record, r_col_clk);
     }
 #endif
 }
@@ -579,12 +635,13 @@ PEAT_Bool Collectives::find_collective(const PEAT_Rank rank, Collective_Event* e
     return false;
 }
 
-PEAT_Bool Collectives::update_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &phase, Collective_Event *event, PEAT_Bool is_remote)
+PEAT_Bool Collectives::update_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase &phase, Collective_Event *event, const std::shared_ptr<MAT_Wait> &wait, PEAT_Bool is_remote)
 {
     collective_list::iterator coll;
     if(find_collective(rank,event, &coll)) {
         assert(coll_get_value(coll, coll_events_list).at(rank)->request == request);
         coll_get_value(coll, coll_events_list).at(rank)->request = 0;
+        coll_get_value(coll, coll_events_list).at(rank)->wait = wait;
         request_func_store->print_req_bind(rank, request, coll_get_value(coll, coll_events_list).at(rank)->ph, phase, is_remote);
         if(coll_get_value(coll, expected_ranks).empty()) {
 

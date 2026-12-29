@@ -17,6 +17,7 @@
  */
 
 #include "mat.h"
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #ifdef PEAT_MPI
@@ -477,6 +478,7 @@ Mat::Mat(Global_Parameters &glob, Model_ID &model_id_storage) : ptp(NULL), input
     comm_func_store->initialize(ptp, comm_store, req_store, request_func_store, output_MPI, output_bind);
     osc_func_store->initialize(ptp, comm_store, req_store, request_func_store, output_MPI, output_bind);
     gpu_func_store->initialize(ptp, comm_store, output_MPI, output_bind);
+	p2p_func_store->late_partners = coll_func_store->late_partners = &late_partners;
 	coll_func_store->initialize(ptp, comm_store, req_store, comm_func_store, request_func_store, output_MPI, output_bind);
 	p2p_func_store->initialize(ptp, comm_store, req_store, request_func_store, gpu_func_store, output_MPI, output_bind);
 	request_func_store->initialize(ptp, comm_store, req_store, p2p_func_store, comm_func_store, osc_func_store, coll_func_store, output_MPI, output_bind);
@@ -506,6 +508,56 @@ PEAT_Rank Mat::get_soonest_event(PEAT_Clock &tsc)
     tsc = it_rank->first;
     timeline.erase(it_rank);
     return rank;
+}
+typedef std::pair<PEAT_Rank, Late_Partners::Cost> MAT_Rank_Cost;
+static std::vector<MAT_Rank_Cost> sort_by_cost(const std::map<PEAT_Rank, Late_Partners::Cost> &costs)
+{
+    std::vector<MAT_Rank_Cost> sorted(costs.begin(), costs.end());
+    std::sort(sorted.begin(), sorted.end(), [](const MAT_Rank_Cost &l, const MAT_Rank_Cost &r) {
+        return l.second.clocks != r.second.clocks ? l.second.clocks > r.second.clocks : l.first < r.first;
+    });
+    return sorted;
+}
+// who waited for whom, the most expensive first
+static void print_late_partners(int region, const std::map<PEAT_Rank, std::map<PEAT_Rank, Late_Partners::Cost>> &costs)
+{
+    std::map<PEAT_Rank, Late_Partners::Cost> late, waiting;
+    PEAT_LNum calls = 0;
+    for (const auto &[late_rank, by_rank] : costs) {
+        for (const auto &[rank, cost] : by_rank) {
+            for (Late_Partners::Cost *sum : {&late[late_rank], &waiting[rank]}) {
+                sum->calls += cost.calls;
+                sum->clocks += cost.clocks;
+            }
+            calls += cost.calls;
+        }
+    }
+    if (calls == 0)
+        return;
+    if (region)
+        printf("%20s: %7d\n", "PC Region", region);
+    else
+        printf("%20s:\n", "Out of any PC region");
+    printf("Waits for late partners\n");
+    printf("%9s %12s %10s %14s\n", "Late rank", "Waiting rank", "Calls", "Time");
+    for (const auto &[late_rank, sum] : sort_by_cost(late)) {
+        if (sum.calls == 0) // charged to another partner later
+            continue;
+        printf("%9d %12s %10lld %14lld\n", late_rank, "all", sum.calls, sum.clocks);
+        for (const auto &[rank, cost] : sort_by_cost(costs.at(late_rank))) {
+            if (cost.calls > 0)
+                printf("%9s %12d %10lld %14lld\n", "", rank, cost.calls, cost.clocks);
+        }
+    }
+    for (const auto &[rank, sum] : sort_by_cost(waiting)) {
+        if (sum.calls > 0)
+            printf("%9s %12d %10lld %14lld\n", "all", rank, sum.calls, sum.clocks);
+    }
+}
+// the wait for late partners and its share of the calls that could wait
+static std::string late_partner_string(const PEAT_Single_Event_Clock &clock)
+{
+    return clock.wait_c > 0 ? peat_format("{} ({:3.2f}%)", clock.imb_c, (double)clock.imb_c * 100.0 / (double)clock.wait_c) : std::string("-");
 }
 #define CYCLE_EVENT 100000
 void Mat::process()
@@ -590,32 +642,32 @@ void Mat::process()
         for (std::map<int, int>::iterator tm_it = pc_levels.begin(); tm_it != pc_levels.end(); ++tm_it) {
             if (!p2p_func_store->printed_p2p[tm_it->first].empty()) {
                 printf("%20s: %7d\n", "PC Region", tm_it->first);
-                printf("%17s %10s %10s<=>%10s %14s %14s %14s %20s %14s\n", "func_id", "Bytes", "Rank", "Peer", "Min", "Max", "Total", "Imbalance", "Calls");
+                printf("%17s %10s %10s<=>%10s %14s %14s %14s %20s %14s\n", "func_id", "Bytes", "Rank", "Peer", "Min", "Max", "Total", "Late partner (%)", "Calls");
                 for (std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>::iterator rIt = p2p_func_store->printed_p2p[tm_it->first].begin(); rIt != p2p_func_store->printed_p2p[tm_it->first].end(); ++rIt) {
                     PEAT_P2P_Record record = rIt->first;
                     PEAT_Single_Event_Clock clock = rIt->second;
-                    const std::string imbalance = peat_format("{} ({:3.2f})", clock.imb_c, (double)clock.imb_c * 100.0 / (double)clock.total_c);
+                    const std::string late_partner = late_partner_string(clock);
                     printf("%15s %10lld %10d<=>%10d %14lld %14lld %14lld %20s %14lld\n",
                            global_func_id.name_by_idx(record.func_id),
                            record.bytes,
                            record.rank, record.peer,
-                           clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ);
+                           clock.min_c, clock.max_c, clock.total_c, late_partner.c_str(), clock.occ);
                 }
             }
         }
     }
     if (!p2p_func_store->printed_p2p[0].empty()) {
         printf("%20s:\n", "Out of any PC region");
-        printf("%17s %10s %10s<=>%10s %14s %14s %14s %20s %14s\n", "func_id", "Bytes", "Rank", "Peer", "Min", "Max", "Total", "Imbalance", "Calls");
+        printf("%17s %10s %10s<=>%10s %14s %14s %14s %20s %14s\n", "func_id", "Bytes", "Rank", "Peer", "Min", "Max", "Total", "Late partner (%)", "Calls");
         for (std::map<PEAT_P2P_Record, PEAT_Single_Event_Clock>::iterator rIt = p2p_func_store->printed_p2p[0].begin(); rIt != p2p_func_store->printed_p2p[0].end(); ++rIt) {
             PEAT_P2P_Record record = rIt->first;
             PEAT_Single_Event_Clock clock = rIt->second;
-            const std::string imbalance = peat_format("{} ({:3.2f})", clock.imb_c, (double) clock.imb_c * 100.0 / (double) clock.total_c);
+            const std::string late_partner = late_partner_string(clock);
             printf("%15s %10lld %10d<=>%10d %14lld %14lld %14lld %20s %14lld\n",
                    global_func_id.name_by_idx(record.func_id),
                    record.bytes,
                    record.rank, record.peer,
-                   clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ);
+                   clock.min_c, clock.max_c, clock.total_c, late_partner.c_str(), clock.occ);
         }
     }
 
@@ -623,17 +675,17 @@ void Mat::process()
         for (std::map<int, int>::iterator tm_it = pc_levels.begin(); tm_it != pc_levels.end(); ++tm_it) {
             if (!coll_func_store->printed_collective[tm_it->first].empty()) {
                 printf("%20s: %7d\n", "PC Region", tm_it->first);
-                printf("%15s %10s %10s %10s %10s %14s %14s %14s %20s %14s %10s\n", "Function", "Comm", "Root", "Size", "Rank", "Min", "Max", "Total", "Imbalance", "Calls", "Parameters");
+                printf("%15s %10s %10s %10s %10s %14s %14s %14s %20s %14s %10s\n", "Function", "Comm", "Root", "Size", "Rank", "Min", "Max", "Total", "Late partner (%)", "Calls", "Parameters");
                 for (std::map<MAT_Collective_Record, MAT_Collective_Clocks>::iterator cIt = coll_func_store->printed_collective[tm_it->first].begin(); cIt != coll_func_store->printed_collective[tm_it->first].end(); ++cIt) {
                     MAT_Collective_Record record = cIt->first;
                     MAT_Collective_Clocks clocks = cIt->second;
                     printf("%15s %10x %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
-                    for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
+                    for (std::map<PEAT_Rank, PEAT_Single_Event_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
                         PEAT_Rank o_rank = rIt->first;
-                        MAT_Collective_Clock clock = rIt->second;
-                        const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, (double)clock.imb_c * 100.0 / (double)clock.total_c);
+                        PEAT_Single_Event_Clock clock = rIt->second;
+                        const std::string late_partner = late_partner_string(clock);
                         printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                               o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, " ");
+                               o_rank, clock.min_c, clock.max_c, clock.total_c, late_partner.c_str(), clock.occ, " ");
                         if (!record.send_bytes.empty()) {
                             printf("Send:");
                             if (record.send_bytes.is_vector) {
@@ -669,17 +721,17 @@ void Mat::process()
     }
     if (!coll_func_store->printed_collective[0].empty()) {
         printf("%20s:\n", "Out of any PC region");
-        printf("%15s %10s %10s %10s %10s %14s %14s %14s %20s %14s %10s\n", "Function", "Comm", "Root", "Size", "Rank", "Min", "Max", "Total", "Imbalance", "Calls", "Parameters");
+        printf("%15s %10s %10s %10s %10s %14s %14s %14s %20s %14s %10s\n", "Function", "Comm", "Root", "Size", "Rank", "Min", "Max", "Total", "Late partner (%)", "Calls", "Parameters");
         for (std::map<MAT_Collective_Record, MAT_Collective_Clocks>::iterator cIt = coll_func_store->printed_collective[0].begin(); cIt != coll_func_store->printed_collective[0].end(); ++cIt) {
             MAT_Collective_Record record = cIt->first;
             MAT_Collective_Clocks clocks = cIt->second;
             printf("%15s %10x %10d %10d \n", global_func_id.name_by_idx(record.func_id), record.comm, record.root, record.size);
-            for (std::map<PEAT_Rank, MAT_Collective_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
+            for (std::map<PEAT_Rank, PEAT_Single_Event_Clock>::iterator rIt = clocks.clocks.begin(); rIt != clocks.clocks.end(); ++rIt) {
                 PEAT_Rank o_rank = rIt->first;
-                MAT_Collective_Clock clock = rIt->second;
-                const std::string imbalance = peat_format("{}({:3.2f})", clock.imb_c, (double) clock.imb_c * 100.0 / (double)clock.total_c);
+                PEAT_Single_Event_Clock clock = rIt->second;
+                const std::string late_partner = late_partner_string(clock);
                 printf("%15s %10s %10s %10s %10d %14lld %14lld %14lld %20s %14lld %10s\n", record.comp_func.c_str(), " ", " ", " ",
-                       o_rank, clock.min_c, clock.max_c, clock.total_c, imbalance.c_str(), clock.occ, " ");
+                       o_rank, clock.min_c, clock.max_c, clock.total_c, late_partner.c_str(), clock.occ, " ");
                 if (!record.send_bytes.empty()) {
                     printf("Send:");
                     if (record.send_bytes.is_vector) {
@@ -726,6 +778,11 @@ void Mat::process()
     for (std::map<PEAT_Property, Mat_Time>::iterator t_it = t_times.begin(); t_it != t_times.end(); ++t_it) {
         printf("%20s: %10lld - %12lld\n", print_record_properties(t_it->first), t_it->second.occurences, t_it->second.durations);
     }
+
+    for (const std::pair<const int, int> &level : pc_levels)
+        print_late_partners(level.first, late_partners.costs[level.first]);
+    if (!pc_levels.count(0))
+        print_late_partners(0, late_partners.costs[0]);
 
     printf("%20s:\n", "Transfers");
     if (!pc_levels.empty()) {

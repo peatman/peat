@@ -25,6 +25,7 @@
 #include "records.h"
 #include "tevent.h"
 #include "request_store.h"
+#include "late_partners.h"
 
 #include <list>
 #include <map>
@@ -183,10 +184,11 @@ class P2PAL : public Outputs
   public:
     void print_P2PL(const Tractor_Event &event);
     void print_P2PE(const MAT_P2P_Record &event);
-    void print_P2PF(const MAT_P2P_Record &left, const MAT_P2P_Record &right);
-    void add_imbalance(const MAT_P2P_Record &left, const MAT_P2P_Record &right, PEAT_Single_Event_Clock &left_clock, PEAT_Single_Event_Clock &right_clock);
+    void print_P2PF(MAT_P2P_Record &left, MAT_P2P_Record &right);
+    void count_wait(MAT_P2P_Record &record); // once it is paired and completed, whichever comes last
+    Late_Partners *late_partners = NULL;
     void print_Local(const Tractor_Event &event);
-    PEAT_Bool update_request(const PEAT_Rank rank, const Request_Store_Record_Type type, const PEAT_MPI_Tag tag, const PEAT_Rank source, const PEAT_Message_Size size, PEAT_MPI_Request request, const Phase &phase, PEAT_Bool is_remote);
+    PEAT_Bool update_request(const PEAT_Rank rank, const Request_Store_Record_Type type, const PEAT_MPI_Tag tag, const PEAT_Rank source, const PEAT_Message_Size size, PEAT_MPI_Request request, const Phase &phase, const std::shared_ptr<MAT_Wait> &wait, PEAT_Bool is_remote);
     PEAT_Bool match_peer(matching_event_type &queues, std::list<MAT_P2P_Record *>::iterator &ret_it, const MAT_P2P_Record &input_record) const;
     PEAT_Bool add_pers_req_start(const PEAT_Rank rank, PEAT_MPI_Func_ID init_func_id, MAT_P2P_Record *record);
     void process_unbound_events(PEAT_Rank my_rank);

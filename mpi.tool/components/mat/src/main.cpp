@@ -77,7 +77,7 @@ void help(int rank)
         printf("--input=<mask> (-i) select input file mask (default tractor_t)\n");
         printf("--output=<dir> (-o) select output directory (default ./out)\n");
         printf("--wdir=<dir> (-w) select working (input) directory (default current one)\n");
-        printf("--matching-only (-m) only write .bind files, don't rewrite .mpi, don't read the timestamps of the trace, and skip negative-time correction/imbalance calculation (default off)\n");
+        printf("--matching-only (-m) only write .bind files, don't rewrite .mpi, don't read the timestamps of the trace, and skip negative-time correction and the statistics of the calls with the waits for late partners (default off)\n");
         printf("--verbose (-v) print additional info\n");
         printf("\n");
     }

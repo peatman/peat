@@ -51,7 +51,7 @@ class Requests : public Outputs
                                     const PEAT_Rank source,
                                     const PEAT_Message_Size size,
                                     const Phase& phase,
-                                    const int pc_level,
+                                    const std::shared_ptr<MAT_Wait> &wait,
                                     PEAT_Bool is_remote);
     Request_Store_Record_Type  select_event(PEAT_Rank rank, const PEAT_MPI_Request request, PEAT_Bool  is_internal, PEAT_Bool is_remote);
     PEAT_Bool discard_P2P_event(const PEAT_Rank rank, const PEAT_MPI_Request request, PEAT_Bool is_remote);
@@ -59,7 +59,7 @@ class Requests : public Outputs
 
     void parse_P2P_start_phase(const PEAT_Rank rank, const Phase& phase, const PEAT_MPI_Request request, MAT_Request_Store_Record* ret_it, const int pc_level, PEAT_Bool is_remote);
     void parse_collective_start_phase(const PEAT_Rank rank, const Phase& phase, const PEAT_MPI_Request request, MAT_Request_Store_Record* ret_it, const int pc_level, PEAT_Bool is_remote);
-    PEAT_Bool parse_collective_completion_phase(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase& phase, const int pc_level, PEAT_Bool is_fio, PEAT_Bool is_remote);
+    PEAT_Bool parse_collective_completion_phase(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase& phase, const std::shared_ptr<MAT_Wait> &wait, PEAT_Bool is_fio, PEAT_Bool is_remote);
     PEAT_Bool parse_comm_completion_phase(const PEAT_Rank rank, PEAT_MPI_Request request, const Phase& phase, PEAT_Bool is_remote);
     PEAT_Bool parse_osc_completion_phase(const PEAT_Rank rank, PEAT_MPI_Request request, const Phase& phase, PEAT_Bool is_remote);
 
