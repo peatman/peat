@@ -766,38 +766,12 @@ PEAT_Clock PET_ToR_Event::get_ack_start() const
     return PEAT_INVALID_CLOCK;
 }
 
-PET_Event *PET_ToR_Event::get_real_event(PET_Event *evt)
-{
-    PET_Event *comp_event = evt->get_completion();
-    if (comp_event) {
-        return comp_event->get_real_event(evt);
-    }
-    return evt;
-}
-
 PET_Transport_Event *PET_ToR_Event::get_send_event(PEAT_UID index)
 {
     PEAT_UID i = 0;
     PET_Transport_Event *evt = NULL;
     for (std::list<PET_Transport_Event>::iterator event_it = transport_events.begin(); event_it != transport_events.end(); ++event_it) {
         if (event_it->is_tx()) {
-            evt = &(*event_it);
-            if (index <= i) { // sometimes index=-1
-                return evt;
-            } else {
-                i++;
-            }
-        }
-    }
-    return evt; // last event found
-}
-
-PET_Transport_Event *PET_ToR_Event::get_recv_event(PEAT_UID index)
-{
-    PEAT_UID i = 0;
-    PET_Transport_Event *evt = NULL;
-    for (std::list<PET_Transport_Event>::iterator event_it = transport_events.begin(); event_it != transport_events.end(); ++event_it) {
-        if (event_it->is_rx()) {
             evt = &(*event_it);
             if (index <= i) { // sometimes index=-1
                 return evt;

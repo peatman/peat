@@ -160,10 +160,6 @@ PEAT_Clock PET_Collective_Event::get_message_finish() const
 {
     return e_time.mpi.out + event_parts.epilog;
 }
-PEAT_Clock PET_Collective_Event::get_ack_finish() const
-{
-    return get_message_finish();
-}
 
 PEAT_Message_Size PET_Collective_Event::get_real_tx_bytes() const
 {

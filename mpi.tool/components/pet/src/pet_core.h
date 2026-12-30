@@ -50,11 +50,6 @@ enum HANDLE_EVENT_CODE {
     EVENT_INITIATED
 };
 
-struct Timeline_Entry {
-    PEAT_Rank rank;
-    PEAT_UID idx;
-};
-
 #ifdef _DEBUG
 #define _DEBUG_CURRENT_EVENTS_
 struct PET_Event_Definition { // identity of a trace record: rank, thread and id path
@@ -75,7 +70,6 @@ struct PET_Event_Definition { // identity of a trace record: rank, thread and id
 void pet_dump_event_tree(FILE *fp, int depth, PET_Event *evt); // verbose diagnostic: one event and its nested records
 class PET_Core
 {
-    std::map<PEAT_Rank, PEAT_Clock> last_read_idx;
     PEAT_Bool e_timeline_state_changed;
     Estimation_Event global_min_event;
     std::map<PEAT_Rank, PEAT_Bool> ranks_read; // every rank from the constructor on: the threads only flip the flags
@@ -95,7 +89,6 @@ class PET_Core
     void process_exhaust_events();
     TE_Event *update_te_timelines(PEAT_Clock clk);
     TE_Event *update_te_timelines_parallel(PEAT_Clock clk);
-    TE_Event *update_te_timelines_serial(PEAT_Clock clk);
     TE_Event *complete_te_event(TE_Event *evt);
     TE_Event *insert_te_event(TE_Event *evt);
     PEAT_Num check_for_outstanding_progress_messages(PEAT_Node node, PEAT_Rank rank, PEAT_Clock time);
@@ -112,7 +105,6 @@ class PET_Core
     PET_Bind_Store &get_bind_store() { return bind_store; }
     PEAT_Bool has_absolute_times() const { return absolute_times; }
     PEAT_UID get_missing_event_num(); // events the files of the collector count, but the trace read to its end does not have
-    int get_id_columns(const PEAT_Rank rank) const { return user_region_file->get_id_columns(rank); }
     PEAT_Addr get_addr_by_id(const PEAT_Rank rank, const PEAT_UID addr) const { return user_region_file->get_addr_by_id(rank, addr)->addr; }
 
     PET_Thread *get_pet_thread(PET_Event *evt)
@@ -289,10 +281,6 @@ class PET_Core
         return get_pet_rank(rank)->tractor_overhead_time;
     }
 
-    PEAT_Clock get_sub_time(PEAT_Rank rank)
-    {
-        return get_pet_rank(rank)->sub_time;
-    }
     PTP *get_ptp()
     {
         assert(ptp);
@@ -347,11 +335,6 @@ class PET_Core
     void update_active_event_chain_tn0_in(PEAT_Clock sub_t, PET_Event *event);
 
     // void move_openmp_regions(PEAT_Clock sub_t, PET_Event* event);
-    // void update_current_event(PEAT_Clock start, PET_Event *);
-    PET_Event *find_event_by_id(PEAT_Rank rank, PEAT_UID uidx)
-    {
-        return get_pet_rank(rank)->find_event_by_id(uidx);
-    };
     PET_Event *find_event_by_request(PEAT_Rank rank, PEAT_MPI_Request request)
     {
         return get_pet_rank(rank)->find_event_by_request(request);
@@ -400,8 +383,6 @@ class PET_Core
             n_it->set_all_node_ranks_finished();
         }
     }
-    void re_fill() { re_fill_queue = true; }
-    PEAT_Bool collect_garbage();
     PEAT_Bool add_persistent_request(PEAT_Rank rank, PEAT_MPI_Request request, PET_Event *init) // takes ownership
     {
         return get_pet_rank(rank)->add_persistent_request(request, init);
@@ -524,13 +505,11 @@ class PET_Core
     File_Storage_GZ *input_transport;
     File_Storage_GZ *output_MPI;
     File_Storage_GZ *output_bind;
-    std::vector<PEAT_Clock> output_model_tsc;
 
     Address_File_Storage *user_region_file;
     PET_Function_Splitter *func_split;
     PET_Parameters globals;
 
-    std::map<PEAT_Rank, User_Region_Store> addr_idx;
     PEAT_FREQ freq;
 
   public:

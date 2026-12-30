@@ -169,10 +169,6 @@ struct TE_Event {
     {
         return !(*this == s);
     }
-    PEAT_Clock get_cpu_times()
-    {
-        return tr_env.get_cpu_times();
-    };
     PEAT_Clock get_overlap() const
     {
         if (finish > 0)

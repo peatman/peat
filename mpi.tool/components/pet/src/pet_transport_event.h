@@ -40,21 +40,6 @@ struct PET_Transport_Event : public PET_Time_Event {
     PET_Transport_Event() : id(PEAT_INVALID_INDEX), func_id(TMPI_FUNC_ID_NONE), total_clocks_bitween_calls(PEAT_INVALID_CLOCK), l_num_calls(PEAT_INVALID_SIZE), thread(PEAT_INVALID_INDEX) {}
 
   public:
-    PEAT_Clock remove_tractor_everhead()
-    {
-        PEAT_Clock overhead = e_time.mpi.in - e_time.func.in + e_time.func.out - e_time.mpi.out;
-        e_time.func.out -= overhead;
-        e_time.mpi.in = e_time.func.in;
-        e_time.mpi.out = e_time.func.out;
-        return overhead;
-    }
-    PEAT_Bool check_and_split(PEAT_Time &bounds)
-    {
-        if ( // o_time.func.in > bounds.func.in &&
-            o_time.func.out < bounds.func.out)
-            return true;
-        return false;
-    }
     PET_Transfer_Type get_t_type() const
     {
         switch (func_id) {
@@ -136,12 +121,6 @@ struct PET_Transport_Event : public PET_Time_Event {
             return true;
         return false;
     }
-    PEAT_Bool is_ack() const
-    {
-        if (func_id == MPIDI_CH3I_SMP_PROCESS_HEADER_ID)
-            return true;
-        return false;
-    }
     PEAT_Bool is_isend() const
     {
         if (func_id == PSM2_MQ_ISEND_ID || func_id == PSM2_MQ_ISEND2_ID || func_id == IBV_POST_SEND_ID || func_id == PSM3_MQ_ISEND2_ID || func_id == UCP_TAG_SEND_NB_ID || func_id == UCP_TAG_SEND_NBR_ID || func_id == UCP_TAG_SEND_SYNC_NB_ID || is_ofi_send())
@@ -220,10 +199,6 @@ struct PET_Transport_Event : public PET_Time_Event {
     PEAT_Bool is_tx() const
     {
         return is_send() || is_isend();
-    }
-    PEAT_Bool is_rx() const
-    {
-        return is_recv() || is_irecv();
     }
     PEAT_Bool is_non_block() const
     {

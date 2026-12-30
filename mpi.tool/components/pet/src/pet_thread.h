@@ -82,20 +82,6 @@ class PET_Thread
     // void collect_garbage();
     friend PET_Core;
 
-    PET_Event *find_event_by_id(PEAT_UID uidx)
-    {
-        std::list<PET_Event *>::iterator event_it;
-        PEAT_Bool r = get_head_event(event_it);
-        // try to search in active events first
-        while (r) {
-            PET_Event *event = *event_it;
-            if (event->ids[0] == uidx) {
-                return event;
-            }
-            r = get_next_event(event_it);
-        };
-        return NULL;
-    }
     PET_Event *find_event_by_request(PEAT_MPI_Request request)
     {
         std::list<PET_Event *>::iterator event_it;
@@ -214,38 +200,12 @@ class PET_Thread
         }
         return event_it;
     }
-    std::list<PET_Event *>::reverse_iterator get_rfirst_event(PET_Event *event)
-    { // gets last event in the thread
-        return active_events.rbegin();
-    }
-    std::list<PET_Event *>::reverse_iterator get_rlast_event(PET_Event *event)
-    { // gets first event in the thread which starts later or @ the same time than 'event'
-        std::list<PET_Event *>::iterator event_it = active_events.begin();
-        for (; event_it != active_events.end(); ++event_it) {
-            if ((*event_it)->e_time.func.in >= event->e_time.func.in)
-                break;
-        }
-        return make_reverse_iterator(event_it);
-    }
-    std::list<PET_Event *>::iterator get_first_event(PET_Event *event)
-    { // gets first event in the thread which starts later than 'event'
-        std::list<PET_Event *>::iterator event_it = active_events.begin();
-        for (; event_it != active_events.end(); ++event_it) {
-            if ((*event_it)->e_time.func.in > event->e_time.func.in)
-                break;
-        }
-        return event_it;
-    }
     PET_Event *get_first_event()
     { // gets first event in the thread which starts later than 'event'
         std::list<PET_Event *>::iterator first = active_events.begin();
         if (first != active_events.end())
             return *first;
         return NULL;
-    }
-    std::list<PET_Event *>::iterator get_last_event(PET_Event *event)
-    { // gets last event in the thread
-        return active_events.end();
     }
 
     friend PET_Node;

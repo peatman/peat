@@ -581,30 +581,6 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
         PEAT_MPI_Request req;
         extract(req, mpi_string.at(hdr.payload + 5 + i), 16);
         input_requests[i] = req;
-#if 0
-		if (req == get_core()->com_store->get_MPI_REQUEST_NULL()) continue;
-		if (!get_core()->no_estimation()) { // no need to push blank events in the no-estimation mode
-			if (func_id != MPID_REQUEST_RELEASE_ID) {
-				PET_Event* event = get_core()->find_event_by_request(rank, req);
-				if (event == NULL) event = find_event_by_request(req, host);
-				if (event) {
-					if (event->get_event_type() == PET_EVENT_TYPE_START) {
-						event = event->get_event_from_req(req);
-						if (event == NULL) {
-							pet_throw_error(pet_core, this, NULL, "Event not found.\n");
-						}
-						//assert(event);
-					}
-					event->set_blank(this);
-#ifdef _DEBUG
-				}
-				else {
-					event = get_core()->find_event_by_request(rank, req);
-#endif
-				}
-			}
-		}
-#endif
     }
     PET_Event *completed = NULL; // the last operation below that mat completes with this record
     // 4 - tuples(index, tag, source, transferred_bytes)

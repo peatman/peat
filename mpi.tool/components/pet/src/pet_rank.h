@@ -87,7 +87,6 @@ struct Completion_Chain {
         return locker;
     }
     void lock(PET_Event *evt) { locker = evt; }
-    void unlock() { locker = NULL; }
 };
 
 struct Completion_Entry {
@@ -139,7 +138,6 @@ class PET_Rank
     /* These members are moving to PET_Thread */
     std::list<PET_Event *> pairing_rank_events;
     std::vector<PET_Thread *> threads;
-    std::map<PEAT_Rank, Event_Set_Stat> stats;
     std::list<PET_Event *> omp_parallel_sections;
     // std::list<PET_Event*> omp_parallel_begin_sections;
     int verbose; // if true, add algo debug output
@@ -454,20 +452,6 @@ class PET_Rank
     {
         std::map<PEAT_MPI_Request, PET_Event *>::iterator it = pers_store.find(request);
         return it == pers_store.end() ? NULL : it->second;
-    }
-    PET_Event *find_event_by_id(PEAT_UID uidx)
-    {
-        std::list<PET_Event *>::iterator event_it;
-        PEAT_Bool r = get_head_event(event_it);
-        // try to search in active events first
-        while (r) {
-            PET_Event *event = *event_it;
-            if (event->ids[0] == uidx) {
-                return event;
-            }
-            r = get_next_event(event_it);
-        };
-        return NULL;
     }
     // the partitioned send started on req last before the record before (driven by its start or taken over by its completion)
     PET_ToR_Event *find_started_partitioned_send(PEAT_MPI_Request req, PEAT_UID before);

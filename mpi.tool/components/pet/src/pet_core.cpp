@@ -1019,27 +1019,6 @@ void PET_Core::estimate()
 
     return;
 }
-/*
-void PET_Core::update_current_event(PEAT_Clock start, PET_Event *event)
-{
-    PET_Event *evt = get_entry(event->rank, event->thread_id, start);
-    if (evt == event) {
-        remove_entry(event, start);
-    }
-    insert_entry(event);
-}
-*/
-TE_Event *PET_Core::update_te_timelines_serial(PEAT_Clock clk)
-{
-    TE_Event *e = NULL;
-    for (std::vector<PET_Node>::iterator node_it = nodes.begin(); node_it != nodes.end(); ++node_it) {
-        e = min_te_event(e, node_it->update_te_timelines_write(clk));
-    }
-    for (std::vector<PET_Node>::iterator node_it = nodes.begin(); node_it != nodes.end(); ++node_it) {
-        e = min_te_event(e, node_it->update_te_timelines_read(clk));
-    }
-    return e;
-}
 
 /* The CPU parts of the profiles are scaled by the ratio of the frequencies. A trace may have the frequency of the moment it
    was started in (tractor, where the kernel does not tell the one of the model): then the ratio is arbitrary */

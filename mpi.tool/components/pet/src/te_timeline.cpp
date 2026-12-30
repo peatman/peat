@@ -304,14 +304,6 @@ void SEQ_Timeline::check_and_correct_write(PEAT_Clock clk)
         tw_event.t_finish = tw_event.ideal_finish;
     }
 }
-void SEQ_Timeline::check_and_correct_read(PEAT_Clock clk)
-{
-    tr_event.valid_till = clk;
-    if (tr_event.t_finish > 0 && tr_event.t_finish < tr_event.ideal_finish) {
-        pet_warning(tr_event.owner->pet_core, tr_event.owner, "Actual finish is earlier than ideal(selection): precision lost\n");
-        tr_event.t_finish = tr_event.ideal_finish;
-    }
-}
 
 TE_Event *SEQ_Timeline::insert_req_chunk(TE_Event *evt, PEAT_Clock last_start)
 {

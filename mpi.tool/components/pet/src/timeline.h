@@ -76,25 +76,11 @@ struct Estimation_Event {
 };
 
 struct Estimation_Timeline {
-    PEAT_Bool state_changed;
     static PEAT_UID order_id;
     static Estimation_Event last_deleted_event;
     static FILE *fp_debug;
     std::map<PEAT_Clock, std::list<Estimation_Event>> timeline;
     PEAT_Mutex event_mutex; // by value: PET_Node/PET_Rank get copied into containers, a shared heap mutex was deleted with the copy
-    void set_changed()
-    {
-        state_changed = true;
-    }
-    void clear_changed()
-    {
-        state_changed = false;
-    }
-    PEAT_Bool get_state()
-    {
-        return state_changed;
-    }
-
     PEAT_Bool insert_event(Estimation_Event *event, PEAT_Bool is_posted);
     PEAT_Bool repeat_last_ee_entry(PET_Event *event, PEAT_Bool log_event);
     PEAT_Bool delete_event(Estimation_Event *event, PEAT_Bool is_posted);
@@ -108,9 +94,6 @@ struct Estimation_Timeline {
             return &ee_it->second.front();
         }
         return NULL;
-    }
-    Estimation_Timeline() : state_changed(false)
-    {
     }
 };
 

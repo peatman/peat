@@ -148,16 +148,6 @@ PET_Event *PET_Event::get_completion_target()
     return static_cast<PET_Event *>(host_event);
 }
 
-PEAT_Bool PET_Event::is_nested_child(const PET_Event *event) const
-{
-    PEAT_Num size = nested_events.size();
-    for (PEAT_Num i = 0; i < size; i++) {
-        if (nested_events[i] == event)
-            return true;
-    }
-    return false;
-}
-
 /* a nested record is done when its calculations are finished; the estimated flag alone is not reliable here
    because a completion that consumes the record clears it again (see clear_estimated) */
 static inline PEAT_Bool pet_nested_done(const PET_Event *event)
@@ -292,16 +282,6 @@ PEAT_Clock PET_Event::move_nested_from(PET_Event *from, PEAT_Clock sub_t)
             nested_events[i]->move_event(sub_t);
     }
     return found ? sub_t : 0;
-}
-
-PEAT_Num PET_Event::nested_count_total() const
-{
-    PEAT_Num size = nested_events.size();
-    PEAT_Num total = size;
-    for (PEAT_Num i = 0; i < size; i++) {
-        total += nested_events[i]->nested_count_total();
-    }
-    return total;
 }
 
 void PET_Event::assign_cache_pointers()

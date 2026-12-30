@@ -54,11 +54,6 @@
 #define PET_DDR_UNIT_LENGTH 64
 #define MAX_DDR_CHAINS LLONG_MAX
 
-struct TE_Interval {
-    PEAT_Clock start, finish;
-    PEAT_LNum t_units;
-    TE_Event *evt;
-};
 /* A channel of one node: the transfers waiting for it or going through it, those being sent apart from those being received.
 
    PET_Core::estimate() works with it in two steps:
@@ -167,7 +162,6 @@ class SEQ_Timeline : public TE_Timeline
     void forget_idle_reads();
 
     void check_and_correct_write(PEAT_Clock clk); // closes a prediction: it holds until clk, its end is not before the ideal one
-    void check_and_correct_read(PEAT_Clock clk);
     TE_Event *insert_req_chunk(TE_Event *evt, PEAT_Clock last_start); // the unit of evt that sets out at last_start goes to the requests to read of the receiving node
     /*void clear_tmp_read_requests(PEAT_Clock valid_till) {
         for(std::map <PEAT_UID, TE_Event>::iterator evt_it = temp_read_requests.lower_bound(valid_till); evt_it != temp_read_requests.end();) {

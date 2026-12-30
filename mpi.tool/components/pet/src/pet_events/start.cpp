@@ -276,10 +276,6 @@ PEAT_Bool PET_Start_Event::can_be_destroyed()
     return PET_Event::can_be_destroyed();
 }
 
-PET_Event *PET_Start_Event::get_real_event(PET_Event *evt)
-{
-    return driven_by_request(evt->get_mpi_request(), true);
-}
 PEAT_Rank PET_Start_Event::get_rank_read_suggestion()
 {
     PET_Event *unbound = find_started([](PET_Event *evt) { return !evt->is_bound(); });

@@ -47,7 +47,6 @@ PEAT_Bool Estimation_Timeline::insert_event(Estimation_Event *event, PEAT_Bool i
         if (fp_debug && is_posted)
             event->print(fp_debug, "POSTED: ");
         timeline[event->start].push_back(*event);
-        set_changed();
     }
     event_mutex.unlock();
 
@@ -72,7 +71,6 @@ PEAT_Bool Estimation_Timeline::repeat_last_ee_entry(PET_Event *evt, PEAT_Bool lo
         if (fp_debug && log_event)
             event.print(fp_debug, "INSERTED: ");
         timeline[event.start].push_back(event);
-        set_changed();
     }
     event_mutex.unlock();
     return true;
@@ -106,7 +104,6 @@ PEAT_Bool Estimation_Timeline::delete_event(Estimation_Event *event, PEAT_Bool i
         ee_it->second.pop_front();
         if (ee_it->second.empty())
             timeline.erase(ee_it);
-        set_changed();
     }
     event_mutex.unlock();
     return true;
