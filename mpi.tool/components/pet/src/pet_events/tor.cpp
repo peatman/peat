@@ -236,7 +236,7 @@ PEAT_Bool PET_ToR_Event::costs_handling() const
             return false;
     return true;
 }
-/* What the processor of this rank spends on an arrived message besides the copy of a rendezvous one: the epilog of MPI_Recv
+/* What the processor of this rank spends on an arrived message besides its copy (copy_time()): the epilog of MPI_Recv
    in the function split profile, nothing without it */
 PEAT_Clock PET_ToR_Event::handling_cost(PET_Transports t, PEAT_Message_Size bytes) const
 {
@@ -266,8 +266,9 @@ PEAT_Clock PET_ToR_Event::get_pass_before_end() const
     const PEAT_Clock gap = t_time.func.out - nested_events.back()->t_time.func.out - event_parts.epilog;
     return __max__(__min__(handling_cost(rx_message.tr_env.t_id, get_rx_bytes()), gap), (PEAT_Clock)0);
 }
-/* The turn of an arrived short message on the processor of this rank (PET_Rank::copy_free), clk: not before. The message counts as
-   received when its turn comes: the time to handle the last one is in the epilog of the waiting call */
+/* The turn of an arrived short message on the processor of this rank (PET_Rank::copy_free), clk: not before. One that has waited for its
+   turn is copied only then; the transfer of one that is waited for has the copy in it. The message counts as received when it is copied:
+   the time to handle the last one is in the epilog of the waiting call */
 void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
 {
     const PET_Transports t = rx_message.tr_env.t_id;
@@ -276,7 +277,7 @@ void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
         return;
     is_handled = true;
     PEAT_Clock &copy_free = get_rank()->copy_free;
-    rx_message.finish = __max__(__max__(copy_free, clk), rx_message.finish);
+    rx_message.finish = __max__(__max__(copy_free, clk) + copy_time(rx_message), rx_message.finish);
     copy_free = rx_message.finish + handling_cost(t, get_rx_bytes());
 }
 PEAT_Clock PET_ToR_Event::copy_time(const TE_Event &message)

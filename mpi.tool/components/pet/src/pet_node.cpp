@@ -43,7 +43,7 @@ void PET_Node::create_transenvs(const PET_Transport *transports)
             } else {
                 abstract_transenvs[i] = new SEQ_Timeline(transports->te_orig[i].chain_num, transports->te_orig[i].unit_size, transports->te_orig[i].packet_size, transports->te_orig[i].pair_num);
             }
-            abstract_transenvs[i]->set_estimate_read(transports->globals.estimate_read);
+            abstract_transenvs[i]->set_estimate_read(i == PET_TRANSPORT_NIC);
         } else {
             abstract_transenvs[i] = NULL;
         }

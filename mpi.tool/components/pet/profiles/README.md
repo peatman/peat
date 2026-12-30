@@ -119,7 +119,7 @@ tables of all measured sizes, in ticks of the timer. pet does not read them.
 |---|---|---|
 | 1 | 80 | |
 | 2 | transport: 0 DDR, 1 HBM, 2 link between sockets, 3 network | |
-| 3 | parallel: 1 - messages do not hinder each other, 0 - they share the channel | 1 for memory, 0 for others |
+| 3 | parallel: 1 - messages do not hinder each other, 0 - they share the channel, for a network that of the receiving node too | 1 for memory, 0 for others |
 | 4 | packet, bytes: a message takes whole packets | default |
 | 5 | unit, bytes: the messages in a shared channel take turns by units | default, 4096 for a network |
 | 6 | chains: messages that share the channel at once, 0 - any number, 1 - one after another | 0 |

@@ -64,6 +64,7 @@ Options list:
   it can be given to --transport-file. The trace does not tell the parallelism, packet and unit sizes, chains,
   left/right ratios and cross-packet delay of a transport: its line 80 has default values for them, to be tuned by hand:
   messages do not hinder each other in memory (DDR, HBM: parallel 1) and share the channel elsewhere (parallel 0, units of 4096 bytes).
+  The messages of several nodes to one share the network channel of the receiving node too.
   chains is the number of messages that share the channel at once, 0 - any number, 1 - one message after another.
   The latency is the time from the end of a short eager MPI_Send to the end of the MPI_Recv waiting for it, taken from
   round trips (the clocks of the ranks differ): the trace needs a ping-pong, mask 20000 (hex) of Tune/tune_pet.c (it goes over the sizes
@@ -90,8 +91,9 @@ Options list:
   The last field of line 80 (set by hand, -g writes 0) is the number of messages of one rank to another that share the channel at once, the later
   ones wait for them: 0 - any number, 1 - one after another, as in the one connection tcp has for a pair of ranks. With 1 a rank that sends
   another one several large messages at a time takes one share of the channel with them, not one for each. For parallel 0 only.
-  With 1 or 2 in the field before it the processor also handles the short messages one after another, each for the time
-  of the epilog of MPI_Recv in the function split file (-f; without it they take no time). The receiver spends it on the RTS of a
+  With 1 or 2 in the field before it the processor also handles the short messages one after another: it copies each one that has waited
+  (its size by the bandwidth of the transport) and spends the time of the epilog of MPI_Recv in the function split file on it (-f;
+  without it there is only the copy). The receiver spends that epilog on the RTS of a
   rendezvous message too when that finds it busy (an idle one does it within the latency), and the sender on the news that the
   copy is over. A copy of the receiver begins only when a call of its rank polls (MPI_Wait*, MPI_Test*, blocking calls), not in
   MPI_Start(all) or a nonblocking call; with --progress-engine 1 in any call, with 2 at once. The messages of nonblocking and persistent collectives follow the same rules, and so do

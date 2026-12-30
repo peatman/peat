@@ -131,12 +131,12 @@ PEAT_Bool TE_Timeline::remove_event(TE_Event *evt)
         break;
     }
     if (queue == TE_Read) {
-        if (read_requests.count(evt->uniq_id) > 0) {
-            if (read_requests.at(evt->uniq_id).owner == evt->owner) {
+        if (read_requests.count(arrival_key(*evt)) > 0) {
+            if (read_requests.at(arrival_key(*evt)).owner == evt->owner) {
 #ifdef PET_CHECK_REFS
-                uncount_refs(read_requests.at(evt->uniq_id));
+                uncount_refs(read_requests.at(arrival_key(*evt)));
 #endif
-                read_requests.erase(evt->uniq_id);
+                read_requests.erase(arrival_key(*evt));
                 deleted = true;
             } else {
                 assert(0);
@@ -204,10 +204,10 @@ TE_Event *TE_Timeline::insert(TE_Event *evt)
     case TE_Event_CTS_R:
     case TE_Event_Message_RX:
     case TE_Event_ACK_R:
-        std::map<PEAT_UID, TE_Event> *read_requests_local;
+        Read_Requests *read_requests_local;
         read_requests_local = &evt->dst_timeline->get_read_requests();
-        while (read_requests_local->count(evt->uniq_id) > 0) {
-            if (read_requests_local->at(evt->uniq_id) == *evt) {
+        while (read_requests_local->count(arrival_key(*evt)) > 0) {
+            if (read_requests_local->at(arrival_key(*evt)) == *evt) {
                 event_mutex->unlock();
                 return &empty_event;
             }
@@ -225,15 +225,15 @@ TE_Event *TE_Timeline::insert(TE_Event *evt)
 #pragma omp atomic
             global_order_id++;
         }
-        (*read_requests_local)[evt->uniq_id] = *evt;
+        (*read_requests_local)[arrival_key(*evt)] = *evt;
 #ifdef PET_CHECK_REFS
-        count_refs(read_requests_local->at(evt->uniq_id));
+        count_refs(read_requests_local->at(arrival_key(*evt)));
 #endif
         if (fp_debug)
             evt->print(fp_debug, "INSERTED: ");
         evt->dst_timeline->clear_cache(true);
         event_mutex->unlock();
-        return &read_requests_local->at(evt->uniq_id);
+        return &read_requests_local->at(arrival_key(*evt));
         break;
     default:
         assert(0);
@@ -291,7 +291,10 @@ TE_Event *SEQ_Timeline::insert(TE_Event *evt)
             SEQ_Timeline::clear_cache(true); // tr_event = empty_event; // clear cache
         }
     }
-    return TE_Timeline::insert(evt);
+    TE_Event *inserted = TE_Timeline::insert(evt);
+    if (estimate_read && evt->get_evt_tr_type() == TR_TYPE_TRANSMIT)
+        static_cast<SEQ_Timeline *>(evt->dst_timeline)->units_on_way.insert(evt->start + get_lat(evt));
+    return inserted;
 }
 void SEQ_Timeline::check_and_correct_write(PEAT_Clock clk)
 {
@@ -543,73 +546,79 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
         pet_throw_error(NULL, NULL, NULL, "Event Stage Finish calculation error.");
     return NULL;
 }
+/* The end of a unit that takes length of the receiving side from its arrival on: first the idle periods, then the time after busy_till. */
+PEAT_Float SEQ_Timeline::receive_unit(PEAT_Float arrival, PEAT_Float length, PEAT_Float &busy_till, std::map<PEAT_Float, PEAT_Float> &idle) const
+{
+    std::map<PEAT_Float, PEAT_Float>::iterator it = idle.upper_bound(arrival);
+    if (it != idle.begin() && std::prev(it)->second > arrival)
+        --it; // it comes in the middle of this one
+    while (it != idle.end()) {
+        const PEAT_Float idle_start = it->first, idle_end = it->second;
+        const PEAT_Float start = __max__(idle_start, arrival);
+        it = idle.erase(it);
+        if (start > idle_start)
+            idle[idle_start] = start;
+        if (idle_end - start >= length) {
+            if (idle_end - start > length)
+                idle[start + length] = idle_end;
+            return start + length;
+        }
+        length -= idle_end - start;
+    }
+    const PEAT_Float start = __max__(busy_till, arrival);
+    if (start > busy_till && estimate_read)
+        idle[busy_till] = start;
+    busy_till = start + length;
+    return busy_till;
+}
+/* Drops the idle periods too old for any unit still to come */
+void SEQ_Timeline::forget_idle_reads()
+{
+    PEAT_Float oldest = last_read_clock;
+    if (!units_on_way.empty())
+        oldest = __min__(oldest, (PEAT_Float)*units_on_way.begin());
+    if (!read_requests.empty())
+        oldest = __min__(oldest, read_requests.begin()->first.first);
+    while (!idle_reads.empty() && idle_reads.begin()->second <= oldest)
+        idle_reads.erase(idle_reads.begin());
+}
 /* The receiving side: the units come in one after another in the order of their arrival, each takes its time of the channel. A
-   transfer is received with its last unit (num_units is 0). The next one is found by both branches in the same way; the first
-   only predicts it, the second also removes the units passed by. */
+   transfer is received with its last unit (num_units is 0). write: false only predicts it, true also removes the units passed by. */
 TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
 {
     PET_Event *prev_evt_owner = NULL;
-    if (!write) {
-        PEAT_Float cur_clock = last_read_clock;
-        // for (std::map <PEAT_UID, TE_Event>::iterator req_it = temp_read_requests.begin(); req_it != temp_read_requests.end(); ++req_it) {
-        for (std::map<PEAT_UID, TE_Event>::iterator req_it = read_requests.begin(); req_it != read_requests.end(); ++req_it) {
-            TE_Event *evt = &req_it->second;
-            PEAT_BW bw = get_bw(evt);
-            PEAT_Clock mult_lat = get_multiplexing_lat(evt);
-            PEAT_Float time_mtu = ((PEAT_Float)(evt->num_units > 0 ? get_unit_length(evt->size) : evt->remainder) / bw);
-            if (prev_evt_owner == evt->owner)
-                mult_lat = 0; // chunks from the same request
-            cur_clock = __max__(cur_clock + time_mtu + mult_lat, evt->stage_finish + time_mtu + mult_lat);
-            if (cur_clock > clk)
-                return NULL;
-            if (evt->num_units == 0) {
-                tr_event = *evt;
-                tr_event.finish = tr_event.t_finish = (PEAT_Clock)ceil(cur_clock);
-                return &tr_event;
-            }
-            prev_evt_owner = evt->owner;
-        }
-    } else {
-        PEAT_Float cur_clock = last_read_clock;
-        /*
-        for (std::map <PEAT_UID, TE_Event>::iterator req_it = temp_read_requests.begin(); req_it != temp_read_requests.end();) {
-            TE_Event* evt = &req_it->second;
-            PEAT_BW bw = get_bw(evt);
-            PEAT_Clock mult_lat = get_multiplexing_lat(evt);
-            PEAT_Float time_mtu = ((PEAT_Float)(evt->num_units > 0 ? get_unit_length(evt->size) : evt->remainder) / bw);
-            cur_clock = __max__(cur_clock + time_mtu, evt->stage_finish + time_mtu);
-            if (cur_clock > clk) return NULL;
-            if (evt->num_units == 0) {
-                temp_read_requests.erase(req_it);
-                break;
-            } else {
-                req_it = temp_read_requests.erase(req_it);
-            }
-        }
-        cur_clock = last_read_clock;*/
-        for (std::map<PEAT_UID, TE_Event>::iterator req_it = read_requests.begin(); req_it != read_requests.end();) {
-            TE_Event *evt = &req_it->second;
-            PEAT_BW bw = get_bw(evt);
-            PEAT_Clock mult_lat = get_multiplexing_lat(evt);
-            PEAT_Float time_mtu = ((PEAT_Float)(evt->num_units > 0 ? get_unit_length(evt->size) : evt->remainder) / bw);
-            if (prev_evt_owner == evt->owner)
-                mult_lat = 0; // chunks from the same request
-            cur_clock = __max__(cur_clock + time_mtu + mult_lat, evt->stage_finish + time_mtu + mult_lat);
-            if (cur_clock > clk)
-                return NULL;
-            prev_evt_owner = evt->owner;
-            if (evt->num_units == 0) {
-                tur_event = *evt;
-                last_read_clock = cur_clock;
-                tur_event.finish = tur_event.t_finish = (PEAT_Clock)ceil(cur_clock);
+    PEAT_Float busy_till = last_read_clock;
+    std::map<PEAT_Float, PEAT_Float> idle = idle_reads; // a prediction changes nothing
+    for (Read_Requests::iterator req_it = read_requests.begin(); req_it != read_requests.end();) {
+        TE_Event *evt = &req_it->second;
+        PEAT_BW bw = get_bw(evt);
+        PEAT_Clock mult_lat = get_multiplexing_lat(evt);
+        PEAT_Float time_mtu = ((PEAT_Float)(evt->num_units > 0 ? get_unit_length(evt->size) : evt->remainder) / bw);
+        if (prev_evt_owner == evt->owner)
+            mult_lat = 0; // chunks from the same request
+        const PEAT_Float finish = receive_unit(evt->stage_finish, time_mtu + mult_lat, busy_till, idle);
+        if (finish > clk)
+            return NULL;
+        prev_evt_owner = evt->owner;
+        if (evt->num_units == 0) {
+            TE_Event &received = write ? tur_event : tr_event;
+            received = *evt;
+            received.finish = received.t_finish = (PEAT_Clock)ceil(finish);
+            if (write) {
+                last_read_clock = busy_till;
+                idle_reads.swap(idle);
                 update_completed_event(true);
-                return &tur_event;
-            } else {
-#ifdef PET_CHECK_REFS
-                uncount_refs(*evt);
-#endif
-                req_it = read_requests.erase(req_it);
+                forget_idle_reads();
             }
+            return &received;
+        }
+        if (write) {
+#ifdef PET_CHECK_REFS
+            uncount_refs(*evt);
+#endif
+            req_it = read_requests.erase(req_it);
+        } else {
+            ++req_it;
         }
     }
     return NULL;
@@ -696,6 +705,10 @@ TE_Event *SEQ_Timeline::update_completed_event(PEAT_Bool isread)
         messages++;
         bytes += __max__(tuw_event.size, 0);
     }
+    if (!isread && estimate_read) { // all its units are there now
+        std::multiset<PEAT_Clock> &on_way = static_cast<SEQ_Timeline *>(tuw_event.dst_timeline)->units_on_way;
+        on_way.erase(on_way.find(tuw_event.start + get_lat(&tuw_event)));
+    }
     return TE_Timeline::update_completed_event(isread);
 }
 
@@ -748,7 +761,7 @@ TE_Event *PAR_Timeline::update_read(PEAT_Clock clk, PEAT_Bool write)
     PEAT_Clock max_allowed_clock = clk;
     // first build working set, ordering it by time
     TE_Event *evt, *ret_evt = NULL;
-    for (std::map<PEAT_UID, TE_Event>::iterator r_it = read_requests.begin(); r_it != read_requests.end(); ++r_it) {
+    for (Read_Requests::iterator r_it = read_requests.begin(); r_it != read_requests.end(); ++r_it) {
         evt = &r_it->second;
         assert(evt->finish > evt->start || evt->finish < 0);
         if (evt->finish > 0) {

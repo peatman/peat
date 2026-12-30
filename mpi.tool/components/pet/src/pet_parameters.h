@@ -48,7 +48,6 @@ struct PET_Parameters : public Global_Parameters {
     int pcontrol_mode = 0;
     PEAT_Rank pcontrol_mode_rank = PEAT_ERROR_INVALID_PARAM;
     PEAT_FREQ target_freq = 0;
-    PEAT_Bool estimate_read = false;
     int progress_engine = 0;
     int partitioned_mode = 0; // when a partitioned send (MPI_Psend_init) transfers: PEAT_PARTITIONED_*
     int use_up = 0;

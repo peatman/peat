@@ -20,6 +20,7 @@
 #define __TE_TIMELINE_H__
 #include <map>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -77,12 +78,13 @@ class TE_Timeline
     static TE_Event last_deleted_event;
     TE_Event last_evt; // the last completed one: no transfer may be sent or end before it any more
     std::map<PEAT_UID, TE_Event> write_requests; // to be sent, in the order of their starts
-    std::map<PEAT_UID, TE_Event> read_requests;  // on their way to this node, in the order of their arrival
+    typedef std::map<std::pair<PEAT_Float, PEAT_UID>, TE_Event> Read_Requests; // by stage_finish and uniq_id: many units may come within a tick
+    Read_Requests read_requests;                 // on their way to this node, in the order of their arrival
     PEAT_UID order_id, completed_id;
     PEAT_LNum unit_length;      // the portion that a transfer sends in its turn, bytes
     PEAT_LNum packet_length;    // the size of a transfer is rounded up to whole packets
     PEAT_Float last_read_clock; // the receiving side is busy until then
-    PEAT_Bool estimate_read;    // every unit takes its time on the receiving side too; otherwise only the last one is passed there
+    PEAT_Bool estimate_read;    // a network: every unit takes its time on the receiving side too; otherwise only the last one is passed there
     PEAT_LNum get_unit_length()
     {
         return unit_length;
@@ -115,7 +117,8 @@ class TE_Timeline
     virtual TE_Event *update_write(PEAT_Clock clk, PEAT_Bool write) = 0;
     virtual TE_Event *update_read(PEAT_Clock clk, PEAT_Bool write) = 0;
     virtual TE_Event *complete(TE_Event *);
-    std::map<PEAT_UID, TE_Event> &get_read_requests() { return read_requests; };
+    static std::pair<PEAT_Float, PEAT_UID> arrival_key(const TE_Event &evt) { return std::make_pair(evt.stage_finish, evt.uniq_id); }
+    Read_Requests &get_read_requests() { return read_requests; };
     virtual void clear_cache(PEAT_Bool isread) {}
 };
 /* A channel whose transfers share the bandwidth. A transfer is cut into units; those in the channel (active_events) send
@@ -131,6 +134,10 @@ class SEQ_Timeline : public TE_Timeline
     PEAT_Num active_event = 0;           // the index of the one whose turn is the next
     PEAT_Num max_per_pair;               // 0: any number
     std::vector<TE_Event> waiting_events; // in the order of their arrival; there are some only while max_per_pair of their pair are in the channel
+    /* The units of a transfer come to read_requests all at once, when its last one has set out: the receiving side may have
+       taken later ones of other transfers by then. They get the time it was idle, not the time after last_read_clock. */
+    std::multiset<PEAT_Clock> units_on_way;      // the earliest arrival of the first unit, of every transfer whose units are to come
+    std::map<PEAT_Float, PEAT_Float> idle_reads; // the idle periods before last_read_clock that such units may still use: start -> end
     PEAT_Bool is_pair_full(const std::vector<TE_Event> &active, const TE_Event &evt) const; // max_per_pair transfers from the rank to the rank of evt are there
 
   public:
@@ -150,6 +157,8 @@ class SEQ_Timeline : public TE_Timeline
     virtual TE_Event *update_write(PEAT_Clock clk, PEAT_Bool write);
     virtual TE_Event *update_read(PEAT_Clock clk, PEAT_Bool write);
     TE_Event *re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write); // update_read() without the cached prediction
+    PEAT_Float receive_unit(PEAT_Float arrival, PEAT_Float length, PEAT_Float &busy_till, std::map<PEAT_Float, PEAT_Float> &idle) const;
+    void forget_idle_reads();
 
     void check_and_correct_write(PEAT_Clock clk); // closes a prediction: it holds until clk, its end is not before the ideal one
     void check_and_correct_read(PEAT_Clock clk);

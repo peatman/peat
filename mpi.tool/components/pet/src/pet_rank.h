@@ -259,7 +259,7 @@ class PET_Rank
     }
     void collect_garbage();
     /* A processor that copies the data of rendezvous messages (PET_Copied_By) is busy with arrived messages until then, one after another:
-       with the copies, the short messages (PET_ToR_Event::handling_cost()), the RTS that finds it busy (an idle one handles it within the
+       with the copies, the short messages (PET_ToR_Event::handle_arrived()), the RTS that finds it busy (an idle one handles it within the
        latency) and the news to the sender that its copy is over */
     PEAT_Clock copy_free = 0;
     std::map<std::pair<PEAT_MPI_Comm, PEAT_MPI_Tag>, PEAT_Signed_Num> schedule_transfers; // MPIC_Isend, MPIC_Irecv of a collective: started and not released yet
