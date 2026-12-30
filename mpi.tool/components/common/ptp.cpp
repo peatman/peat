@@ -609,6 +609,18 @@ std::string PTP::get_host_name(PEAT_Rank rank) const
     }
 }
 
+std::string PTP::get_tgt_node_name(PEAT_Node node) const
+{
+    if (!map_node_names.empty())
+        return map_node_names.at(node);
+    if (globals.target_ppn == 0) {
+        for (const auto &master : master_to_node_tgt)
+            if (master.second == node && MPM_host_names.count(master.first))
+                return MPM_host_names.at(master.first);
+    }
+    return "n" + std::to_string(node);
+}
+
 void PTP::consistency_check()
 {
     if (PTPD_host_names.empty() && MPMMasterGrp.size() > 1) {
@@ -760,6 +772,7 @@ void PTP::read_target_map()
         if (master.second) {
             const PEAT_Node new_node = static_cast<PEAT_Node>(master_to_node_tgt.size()); // numbered in the order of the ranks
             master_to_node_tgt[rank] = new_node;
+            map_node_names.push_back(place.second.first);
         }
         SMP_to_master_tgt[rank] = master.first->second;
         const PEAT_Node node = get_tgt_node(rank);

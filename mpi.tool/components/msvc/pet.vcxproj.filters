@@ -85,6 +85,9 @@
     <ClCompile Include="..\pet\src\imbalance.cpp">
       <Filter>Sources</Filter>
     </ClCompile>
+    <ClCompile Include="..\pet\src\fabric.cpp">
+      <Filter>Sources</Filter>
+    </ClCompile>
     <ClCompile Include="..\common\model_id.cpp">
       <Filter>Sources\common</Filter>
     </ClCompile>
@@ -163,6 +166,9 @@
       <Filter>Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\pet\src\imbalance.h">
+      <Filter>Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\pet\src\fabric.h">
       <Filter>Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\common\file_io.h">

@@ -117,6 +117,10 @@ int parse_strings(int argc, char *const *argv, PET_Parameters &glob_param, const
                 glob_param.target_map_file = optarg;
                 break;
             }
+            if (0 == strcasecmp(long_options[option_index].name, "fabric-file")) {
+                glob_param.fabric_file = optarg;
+                break;
+            }
             if (0 == strcasecmp(long_options[option_index].name, "pcontrol")) {
                 glob_param.pcontrol_mode = 1;
                 if (optarg) {
@@ -368,6 +372,7 @@ int main(int argc, char **argv)
         {"target-cpu-freq", required_argument, 0, 0},
         {"target-ppn", required_argument, 0, 0},
         {"target-map", required_argument, 0, 0},
+        {"fabric-file", required_argument, 0, 0},
         {"read-ahead-ratio", required_argument, 0, 0},
         {"onetime-pass-per-rank", required_argument, 0, 0},
         {"garbage-limit", required_argument, 0, 0},

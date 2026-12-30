@@ -49,6 +49,7 @@ struct PET_Parameters : public Global_Parameters {
     PEAT_Rank pcontrol_mode_rank = PEAT_ERROR_INVALID_PARAM;
     PEAT_FREQ target_freq = 0;
     int progress_engine = 0;
+    std::string fabric_file; // the switches and links between the target nodes, see fabric.h
     int partitioned_mode = 0; // when a partitioned send (MPI_Psend_init) transfers: PEAT_PARTITIONED_*
     int use_up = 0;
     int no_estimation = 0; // the whole pipeline without the time model (pipeline debugging)

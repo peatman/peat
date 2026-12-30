@@ -38,7 +38,7 @@ CXXFLAGS=-O2 -std=c++20 -g  -I. -I../../common $(ZLIBINCLUDE) -fopenmp $(CONTROL
 .SUFFIXES: .cpp .o .h
 
 EXECUTABLE=pet
-PET_MAIN_FILES = collstorage pet_bind pet_core pet_node pet_parameters pet_rank pet_thread requests stat te_timeline tempdebug timeline events transport func_split imbalance
+PET_MAIN_FILES = collstorage pet_bind pet_core pet_node pet_parameters pet_rank pet_thread requests stat te_timeline tempdebug timeline events transport func_split imbalance fabric
 PET_EVENT_FILES = base collective comm completion local localbuf osc start tar tor gpu ompt
 COMMON_FILES = file_io func_id utils common_types communicators model_id ptp
 

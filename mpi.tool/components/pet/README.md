@@ -16,6 +16,7 @@ Used for estimation purposes. Usualy you don't need this utility for performance
 - `pet_node.cpp`/`.h`, `pet_rank.cpp`/`.h`, `pet_thread.cpp`/`.h` - per-node/rank/thread modelling.
 - `pet_event.h`, `pet_fabric_event.h`, `pet_defines.h` - event and fabric-related type definitions.
 - `te_timeline.cpp`/`.h`, `timeline.cpp`/`.h`, `te_event.h` - timeline construction from trace events.
+- `fabric.cpp`/`.h` - the switches and links between the target nodes (`--fabric-file`).
 - `pet_events/` - per-event-kind estimation handlers: `collective.cpp`/`coll.cpp`, `comm.cpp`, `completion.cpp`, `gpu.cpp`, `local.cpp`/`localbuf.cpp`, `ompt.cpp` (OpenMP regions), `start.cpp`, `tar.cpp`/`tor.cpp`, `base.cpp`.
 - `collstorage.cpp`/`.h`, `events.cpp`, `stat.cpp`/`.h`, `requests.cpp`/`.h` - collective/statistic/request bookkeeping.
 - `main.cpp` - CLI entry point, argument parsing and driving the estimation run.
@@ -136,6 +137,30 @@ Options list:
   nodes); the two exclude each other. A line per rank: rank:node[:numa_node], e.g. 5:n1:0. The node is any name, the NUMA node a
   number (0 if omitted), # starts a comment. Every rank of the trace has to be there once. A name without / is looked for in
   the trace directory, as the one of the transport profile
+--fabric-file=<file> the switches and links between the target nodes. The messages between nodes share every link and switch on their
+  way evenly, and the latencies of those are added. Without it a message only shares the adapters of its two nodes. A line per
+  statement, # starts a comment:
+    switch <names> [latency=ns] [capacity=bytes/ns] [buffer=bytes]
+                                                            capacity: of all messages in the switch together (default: no limit)
+    link <names> <names> [bw=bytes/ns] [count=N] [latency=ns] [buffer=bytes]
+                                                            every left name with every right one, count links each; bw is that
+                                                            of a link in each direction (default: the one of the transport profile)
+    route static|spread                                     static (default): a pair of nodes has one of the shortest paths, chosen
+                                                            by the receiver; spread: its messages use all of them evenly
+    profile latency=ns                                      what the transport profile has of the switches already: it is taken out
+  Names may have ranges: leaf[1-4,7]. A name that is no switch is a node. The target nodes are called as in --target-map; n0, n1, ...
+  with --target-ppn; by their hosts as traced. All of them have to be linked. A full path of the file or one from the current directory. E.g.
+  two leaves with 4 nodes each and two spines, half the bandwidth between the leaves:
+    switch leaf[1-2] latency=100
+    switch spine[1-2] latency=100
+    link n[0-3] leaf1
+    link n[4-7] leaf2
+    link leaf[1-2] spine[1-2] bw=12.5
+  A message longer than a unit (field 5 of the lines 80 of the transport profile) goes through all links of its way at once, as fast as
+  the busiest of them lets it. A shorter one, RTS, CTS and ACK too, goes from link to link and waits before each: for the short ones that
+  came there earlier and for the bytes of the long ones that stand before a full link, buffer of them (of the link, at both ends; else of
+  the switch, before each of its links). Without buffer it is a unit of every long message that stands there. A buffer is taken as full as
+  soon as the link is; that a jam holds up messages of other links is not estimated. The model has not been compared with a real network yet
 --garbage-limit=<N> destroy the written events once N per rank have been written since the last time (default 1000): a
   pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one
   makes it destroy them more often
@@ -147,6 +172,7 @@ Options list:
 After the report of the estimated run pet prints how the sends of every node used its serial transports (parallel 0): Busy is the time (s) with
 at least one transfer, >1 the one with more than one there or waiting for its turn, Max the most at once; the percents are of the estimated run
 time. RTS, CTS and ACK are transfers too, Messages and Bytes have only the data (a part of a partitioned message is a message).
+With --fabric-file a table of the links and switches follows: Busy is the time with a transfer, Full the one with no speed left for one more.
 
 Then come the waits for late partners in the original run and in the estimated one, in clocks: the time from the entry of a call to the entry
 of the latest partner it could not be over without, by the rules of mat --full (see its README). The first table tells which rank was waited

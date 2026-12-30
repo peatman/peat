@@ -26,6 +26,7 @@
 
 #include "pet_bind.h"
 #include "pet_event.h"
+#include "fabric.h"
 #include "pet_node.h"
 #include "pet_parameters.h"
 #include "ptp.h"
@@ -514,6 +515,8 @@ class PET_Core
     PET_Imbalance imbalance;
     PTP *ptp;
     PET_Transport *transport;
+    PET_Fabric *fabric = NULL; // --fabric-file: the network between the nodes, with a channel for all of them
+    Fabric_Timeline *fabric_timeline = NULL;
 
     File_Storage_GZ *input_MPI;
     File_Storage_GZ *input_transport;

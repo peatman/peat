@@ -113,6 +113,14 @@ PET_Core::PET_Core(const PET_Parameters &glob, const Model_ID &model_id_storage)
     for (std::vector<PET_Node>::iterator node_it = nodes.begin(); node_it != nodes.end(); ++node_it) {
         node_it->create_transenvs(transport);
     }
+    if (!globals.fabric_file.empty()) {
+        std::vector<std::string> node_names;
+        for (PEAT_Node node = 0; node < ptp->get_tgt_node_num(); node++)
+            node_names.push_back(ptp->get_tgt_node_name(node));
+        fabric = new PET_Fabric(globals.fabric_file, node_names, (PEAT_Float)get_trace_freq() / 1e9);
+        const PET_Ext_Transport_Environment &nic = transport->te_orig[PET_TRANSPORT_NIC];
+        fabric_timeline = new Fabric_Timeline(*fabric, nic, nic.pair_num);
+    }
     // all ranks exist before any parallel phase: the node maps are only read from then on, without a lock
     for (std::map<PEAT_Rank, std::string>::const_iterator it = globals.pe_MPI_files_in_rank.begin(); it != globals.pe_MPI_files_in_rank.end(); ++it) {
         nodes[ptp->get_tgt_node(it->first)].ranks[it->first];
@@ -163,6 +171,8 @@ PET_Core::~PET_Core()
     if (globals.verbose)
         bind_store.print_stats(stderr);
     delete ptp;         // ptp = 0;
+    delete fabric_timeline;
+    delete fabric;
     delete transport;   // prof_hw = 0;
     delete com_store;   // com_store = 0;
     delete input_MPI;   // input_MPI = 0;
@@ -785,11 +795,17 @@ TE_Event *PET_Core::update_te_timelines_parallel(PEAT_Clock clk)
 TE_Event *PET_Core::update_te_timelines(PEAT_Clock clk)
 {
     TE_Event *evt = update_te_timelines_parallel(clk);
+    if (fabric_timeline) {
+        evt = min_te_event(evt, fabric_timeline->update_write(clk, false));
+        evt = min_te_event(evt, fabric_timeline->update_read(clk, false));
+    }
     return evt;
 }
 
 TE_Event *PET_Core::insert_te_event(TE_Event *evt)
 {
+    if (fabric_timeline && evt->tr_env.t_id == PET_TRANSPORT_NIC)
+        return fabric_timeline->insert(evt);
     return (nodes.at(evt->n_src).insert_te_event(evt));
 }
 
@@ -800,6 +816,8 @@ TE_Event *PET_Core::complete_te_event(TE_Event *evt)
     if (evt == NULL) {
         pet_throw_error(this, NULL, NULL, "Event is NULL.\n");
     }
+    if (fabric_timeline && evt->tr_env.t_id == PET_TRANSPORT_NIC)
+        return fabric_timeline->complete(evt);
     if (evt->get_evt_tr_type() == TR_TYPE_TRANSMIT)
         return (nodes.at(evt->n_src).complete_te_event(evt));
     if (evt->get_evt_tr_type() == TR_TYPE_RECEIVE)
@@ -1064,6 +1082,8 @@ PEAT_Bool PET_Core::assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PE
     PEAT_Num numa_ppn = ptp->get_numa_pp(n_src, p_src);
     evt.tr_env = transport->get_env(t_num, func_id, parent_id, evt.size, numa_ppn, globals.transport_selector);
     evt.tr_env.func_id = func_id;
+    if (fabric && t_num == PET_TRANSPORT_NIC)
+        evt.tr_env.general_lat = __max__(evt.tr_env.general_lat + fabric->get_latency_change(n_src, n_dst), (PET_LAT)1);
     return true;
 }
 
@@ -1307,6 +1327,8 @@ void PET_Core::print_channel_use(PEAT_Ratio run_time)
     }
     if (!is_empty)
         print_rule(width);
+    if (fabric_timeline)
+        fabric_timeline->print_use(run_time, freq);
 }
 
 /* Sorted by the time of the last run there is, then by the one before it */

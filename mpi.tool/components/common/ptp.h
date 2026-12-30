@@ -74,6 +74,7 @@ class PTP
     PEAT_Rank get_tgt_node_num() { return static_cast<PEAT_Rank>(master_to_node_tgt.size()); }
     PEAT_Rank get_src_node_num() { return static_cast<PEAT_Rank>(master_to_node_src.size()); }
     std::string get_host_name(PEAT_Rank rank) const;
+    std::string get_tgt_node_name(PEAT_Node node) const; // from the target map; as traced: the host; else n0, n1, ...
     PEAT_Clock get_real_time(const PEAT_Clock tsc_in, const PEAT_Rank rank);
     PEAT_FREQ get_trace_freq(const PEAT_Rank rank) const
     {
@@ -146,6 +147,7 @@ class PTP
     void consistency_check();
     void parse(const String_Split &line, PEAT_Rank rank); // temp
     void read_target_map();
+    std::vector<std::string> map_node_names; // of the target map, by the target node
 
     std::map<std::string, std::string> trace_info; // PEAT_RT_Profile_Info
     std::map<PEAT_Rank, std::string> MPM_host_names;
