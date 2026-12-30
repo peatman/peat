@@ -172,6 +172,8 @@ PEAT_Bool PET_OMPT_Event::estimate(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Repeated Estimation Attempt.\n");
         }
         estimation_started = true;
+        if (func_id == OMPT_PARALLEL_END_ID) // update_finish() adds the wait for the other threads to its own length
+            o_event_parts.meat = event_parts.meat = e_time.mpi.duration();
         /*
                 if (!get_core()->no_estimation()) {
                     split_event();

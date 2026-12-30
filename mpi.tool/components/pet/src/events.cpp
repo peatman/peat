@@ -242,6 +242,10 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
     records_read++;
     PEAT_Record_Header hdr; // ids, thread and nesting of the record
     user_region_file->parse_record_header(hdr, trace_line_TRC, rank);
+    if (hdr.level == 0) {
+#pragma omp atomic
+        get_pet_rank(rank)->events_read++;
+    }
     const PEAT_MPI_Func_ID func_id = model_id.get_function_id(trace_line_MPI.at(hdr.payload)); // names and the collector's numeric ids
 
     if (func_id >= MPI_START_FILE_GROUP && func_id < MPI_END_FILE_GROUP) {

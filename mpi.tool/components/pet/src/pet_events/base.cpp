@@ -529,6 +529,12 @@ void PET_Event::concatenate_event()
         const PEAT_Bool by_polls = get_event_type() == PET_EVENT_TYPE_COMPLETION && (parts_measured || parts_from_profile);
         const PEAT_Clock first = by_polls ? e_time.mpi.in + event_parts.prolog : nested_events[0]->e_time.func.in;
         event_parts.meat = nested_meat(nested_events[size - 1]->e_time.func.out - first);
+        if (event_parts.meat < 0) { // the nested records end before the prolog does: the prolog ends with them
+            event_parts.prolog += event_parts.meat;
+            event_parts.meat = 0;
+            if (event_parts.prolog < 0)
+                pet_throw_error(pet_core, this, NULL, "A nested record ends before its call begins\n");
+        }
     }
     e_time.func.in = e_time.mpi.in;
     e_time.mpi.out = e_time.func.out = e_time.mpi.in + event_parts.prolog +

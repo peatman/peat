@@ -474,7 +474,8 @@ Mat::Mat(Global_Parameters &glob, Model_ID &model_id_storage) : ptp(NULL), input
 	coll_func_store = new Collectives(globals.print_location
 #ifdef PEAT_MPI
 									  ,
-									  &active_deliveries, whole_ranks, my_ranks, globals.comm_compute, globals.comm_size, globals.comm_rank
+									  // only processes with ranks of the trace match collectives: the others have no files to write them to
+									  &active_deliveries, whole_ranks, my_ranks, globals.comm_compute, std::min<PEAT_Num>(globals.comm_size, whole_ranks.size()), globals.comm_rank
 #endif
 	);
 	request_func_store = new Requests(globals.skip_processing

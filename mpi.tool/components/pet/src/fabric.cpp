@@ -291,13 +291,15 @@ void Fabric_Timeline::share(State &s)
     s.speeds_known = true;
     flows_num.assign(resources.size(), 0);
     for (const Flow &flow : s.flows)
-        for (const PET_Fabric::Part &part : flow.path->parts)
-            flows_num[part.resource]++;
+        if (flow.begins <= s.time)
+            for (const PET_Fabric::Part &part : flow.path->parts)
+                flows_num[part.resource]++;
     std::vector<Sharing> growing;
     std::vector<PET_Fabric::Part> queue_parts;
     queue_parts.reserve(s.queues.size()); // growing has pointers to them
     for (Flow &flow : s.flows)
-        growing.push_back({flow.bw, flow.bw, flow.path->parts.data(), flow.path->parts.size(), &flow.speed});
+        if (flow.begins <= s.time)
+            growing.push_back({flow.bw, flow.bw, flow.path->parts.data(), flow.path->parts.size(), &flow.speed});
     for (auto &q : s.queues) {
         Queue &queue = q.second;
         queue.speed = get_speed(q.first, queue.bw);
@@ -361,8 +363,23 @@ PEAT_Bool Fabric_Timeline::may_start(const State &s, const TE_Event &evt) const
 }
 void Fabric_Timeline::start_transfers(State &s)
 {
-    Waiting::iterator it = s.waiting.begin();
-    while (it != s.waiting.end() && (PEAT_Float)it->start <= s.time) {
+    while (!s.waiting.empty() && (PEAT_Float)s.waiting.begin()->start <= s.time) {
+        const TE_Event &evt = write_requests.at(s.waiting.begin()->id);
+        const PEAT_Bool is_packet = evt.remainder <= unit_length;
+        PEAT_Float begins = s.time;
+        for (const PET_Fabric::Part &part : fabric.get_path(evt.n_src, evt.n_dst).parts) {
+            const PEAT_Float buffer = fabric.resources[part.resource].buffer;
+            if (buffer <= 0 || (is_packet && part.level > 0)) // without a buffer the transfers take turns; a packet waits link by link
+                continue;
+            if (!s.speeds_known)
+                share(s);
+            PEAT_Num transfers;
+            begins += part.share * std::min(get_standing_bytes(s, part.resource, transfers), buffer) / get_speed(part.resource, evt.tr_env.general_bw);
+        }
+        s.ready.push_back({evt.uniq_id, begins});
+        s.waiting.erase(s.waiting.begin());
+    }
+    for (std::vector<Ready_Transfer>::iterator it = s.ready.begin(); it != s.ready.end();) {
         const TE_Event &evt = write_requests.at(it->id);
         if (!may_start(s, evt)) {
             ++it;
@@ -370,53 +387,71 @@ void Fabric_Timeline::start_transfers(State &s)
         }
         const PEAT_Float length = (PEAT_Float)evt.remainder;
         if (evt.remainder > unit_length) {
-            s.flows.push_back({evt.uniq_id, &fabric.get_path(evt.n_src, evt.n_dst), evt.tr_env.general_bw, length});
+            s.flows.push_back({evt.uniq_id, &fabric.get_path(evt.n_src, evt.n_dst), evt.tr_env.general_bw, length, it->begins});
             s.speeds_known = false;
         } else {
             const size_t choice = fabric.is_spread() ? s.packets_num++ : (size_t)evt.n_dst;
-            s.packets.push_back({evt.uniq_id, evt.n_src, evt.n_dst, evt.src, evt.dst, length, evt.tr_env.general_bw, (size_t)evt.n_src, choice, s.time, s.time + length / evt.tr_env.general_bw});
+            s.packets.push_back({evt.uniq_id, evt.n_src, evt.n_dst, evt.src, evt.dst, length, evt.tr_env.general_bw, (size_t)evt.n_src, choice, s.time, s.time + length / evt.tr_env.general_bw, it->begins});
         }
-        it = s.waiting.erase(it);
+        it = s.ready.erase(it);
     }
 }
-/* How long the bytes of the flows that stand before the link hold a packet up */
-PEAT_Float Fabric_Timeline::get_flows_wait(const State &s, size_t resource, PEAT_Float speed) const
+/* The transfers that stand before the link and what is left of them: the link is full and nothing before it holds them up. Those that wait
+   for the end of another one of their node or pair follow it without a gap, they stand there too */
+PEAT_Float Fabric_Timeline::get_standing_bytes(const State &s, size_t resource, PEAT_Num &transfers) const
 {
-    if (s.flows.empty() || flows_num[resource] == 0)
-        return 0;
-    const PET_Fabric::Resource &r = fabric.resources[resource];
-    const PEAT_Float unit = (PEAT_Float)unit_length;
-    if (!is_full(resource)) // nothing stands there; a unit may be going through, a half of it is left on average
-        return (1 - capacity_left[resource] / (r.capacity > 0 ? r.capacity : (PEAT_Float)r.lines)) * unit / speed / 2;
-    // the flows stand here if nothing before this link holds them up
-    PEAT_Num standing = 0;
     PEAT_Float bytes = 0;
-    for (const Flow &flow : s.flows) {
+    transfers = 0;
+    if (s.flows.empty() || !is_full(resource))
+        return 0;
+    const auto stands_here = [&](const PET_Fabric::Path &path) {
         int level = -1, full_level = -1; // of this link, of the first full one
-        for (const PET_Fabric::Part &part : flow.path->parts) {
+        for (const PET_Fabric::Part &part : path.parts) {
             if (part.resource == resource)
                 level = part.level;
             if (full_level < 0 && is_full(part.resource))
                 full_level = part.level;
         }
-        if (level >= 0 && full_level == level) {
-            standing++;
+        return level >= 0 && full_level == level;
+    };
+    for (const Flow &flow : s.flows)
+        if (stands_here(*flow.path)) {
+            transfers++;
             bytes += flow.left;
         }
+    for (const Ready_Transfer &ready : s.ready) {
+        const TE_Event &evt = write_requests.at(ready.id);
+        if (stands_here(fabric.get_path(evt.n_src, evt.n_dst)))
+            bytes += (PEAT_Float)evt.remainder;
     }
+    return bytes;
+}
+/* How long the bytes of the flows that stand before the link hold a packet up */
+PEAT_Float Fabric_Timeline::get_flows_wait(State &s, size_t resource, PEAT_Float bw)
+{
+    if (!s.speeds_known)
+        share(s);
+    if (s.flows.empty() || flows_num[resource] == 0)
+        return 0;
+    const PET_Fabric::Resource &r = fabric.resources[resource];
+    const PEAT_Float unit = (PEAT_Float)unit_length, speed = get_speed(resource, bw); // bw: of the packet alone
+    if (!is_full(resource)) // nothing stands there; a unit may be going through, a half of it is left on average
+        return (1 - capacity_left[resource] / (r.capacity > 0 ? r.capacity : (PEAT_Float)r.lines)) * unit / speed / 2;
+    PEAT_Num standing;
+    const PEAT_Float bytes = get_standing_bytes(s, resource, standing);
     if (standing == 0)
         return unit / speed / 2;
     return std::min(bytes, r.buffer > 0 ? r.buffer : (PEAT_Float)standing * unit) / speed;
 }
-/* A packet comes to a link or a switch at the time given; returns when it begins to go through */
-PEAT_Float Fabric_Timeline::enter_queue(State &s, size_t resource, const Packet &packet, PEAT_Float time, PEAT_Bool write)
+/* A packet comes to a link or a switch at the time given; returns when it begins to go through. flows_wait:
+   for the bytes of the flows, get_flows_wait() */
+PEAT_Float Fabric_Timeline::enter_queue(State &s, size_t resource, const Packet &packet, PEAT_Float time, PEAT_Float flows_wait, PEAT_Bool write)
 {
     if (!s.speeds_known)
-        share(s);
+        share(s); // the queue may be new
     Queue &queue = s.queues[resource];
-    const PEAT_Float speed = get_speed(resource, packet.bw);
     const PEAT_Float packets_wait = queue.bytes > 0 ? queue.bytes / queue.speed : 0;
-    const PEAT_Float start = std::max(time + std::max(packets_wait, get_flows_wait(s, resource, speed)), queue.last_start);
+    const PEAT_Float start = std::max(time + std::max(packets_wait, flows_wait), queue.last_start);
     queue.bytes += packet.length;
     queue.bw = packet.bw;
     queue.last_start = start;
@@ -437,14 +472,16 @@ void Fabric_Timeline::move_packets(State &s, PEAT_Bool write)
             PEAT_Float start = s.time;
             const PET_Switch *sw = fabric.get_switch(packet.vertex);
             if (sw && sw->capacity != PET_Switch::ANY_SPEED) {
-                start = enter_queue(s, sw->capacity, packet, start, write);
+                start = enter_queue(s, sw->capacity, packet, start, get_flows_wait(s, sw->capacity, packet.bw), write);
                 packet.tail = std::max(packet.tail, start + packet.length / get_speed(sw->capacity, packet.bw));
             }
             const PET_Fabric::Link &link = fabric.get_next_link(packet.vertex, packet.n_dst, packet.choice);
             const PEAT_Float line_bw = std::min(get_speed(link.resource, packet.bw) / (PEAT_Float)link.lines, packet.bw);
-            start = enter_queue(s, link.resource, packet, start, write);
+            const PEAT_Bool is_first = packet.vertex == (size_t)packet.n_src;
+            const PEAT_Float flows_wait = is_first && fabric.resources[link.resource].buffer > 0 ? packet.begins - s.time : get_flows_wait(s, link.resource, packet.bw);
+            start = enter_queue(s, link.resource, packet, start, flows_wait, write);
             packet.tail = std::max(packet.tail, start + packet.length / line_bw);
-            if (packet.vertex == (size_t)packet.n_src)
+            if (is_first)
                 packet.sent = packet.tail;
             packet.vertex = link.to;
             const PET_Switch *next = fabric.get_switch(link.to);
@@ -463,11 +500,14 @@ void Fabric_Timeline::move_packets(State &s, PEAT_Bool write)
 void Fabric_Timeline::count_use(const State &s, PEAT_Float time)
 {
     std::map<size_t, PEAT_Num> transfers;
-    for (const Flow &flow : s.flows)
+    for (const Flow &flow : s.flows) {
+        if (flow.begins > s.time)
+            continue;
         for (const PET_Fabric::Part &part : flow.path->parts) {
             transfers[part.resource]++;
             fabric.resources[part.resource].bytes += std::min(flow.speed * time, flow.left) * part.share;
         }
+    }
     for (const auto &used : transfers) {
         fabric.resources[used.first].busy += time;
         if (is_full(used.first))
@@ -497,6 +537,13 @@ Fabric_Timeline::End Fabric_Timeline::run(State &s, PEAT_Clock clk, PEAT_Bool wr
         PEAT_Float till = nothing;
         size_t ended = 0;
         for (size_t i = 0; i < s.flows.size(); i++) {
+            if (s.flows[i].begins > s.time) {
+                if (s.flows[i].begins < till) {
+                    till = s.flows[i].begins;
+                    end.type = END_NONE;
+                }
+                continue;
+            }
             const PEAT_Float finish = s.time + s.flows[i].left / s.flows[i].speed;
             if (finish < till) {
                 till = finish;
@@ -530,10 +577,8 @@ Fabric_Timeline::End Fabric_Timeline::run(State &s, PEAT_Clock clk, PEAT_Bool wr
                 till = s.time + q.second.bytes / q.second.speed;
                 end.type = END_NONE;
             }
-        // the ones before s.time wait for the end of another transfer of their node or pair
-        const Waiting::const_iterator next_start = s.waiting.lower_bound({(PEAT_Clock)std::floor(s.time) + 1, std::numeric_limits<PEAT_Rank>::min(), std::numeric_limits<PEAT_UID>::min()});
-        if (next_start != s.waiting.end() && (PEAT_Float)next_start->start < till) {
-            till = (PEAT_Float)next_start->start;
+        if (!s.waiting.empty() && (PEAT_Float)s.waiting.begin()->start < till) {
+            till = (PEAT_Float)s.waiting.begin()->start;
             end.type = END_NONE;
         }
         if (till == nothing || std::ceil(till) > (PEAT_Float)clk)
@@ -541,8 +586,12 @@ Fabric_Timeline::End Fabric_Timeline::run(State &s, PEAT_Clock clk, PEAT_Bool wr
         const PEAT_Float length = std::max(till - s.time, 0.0);
         if (write)
             count_use(s, length);
-        for (Flow &flow : s.flows)
-            flow.left = std::max(flow.left - flow.speed * length, 0.0);
+        for (Flow &flow : s.flows) {
+            if (flow.begins <= s.time)
+                flow.left = std::max(flow.left - flow.speed * length, 0.0);
+            else if (flow.begins <= till)
+                s.speeds_known = false;
+        }
         for (std::map<size_t, Queue>::iterator it = s.queues.begin(); it != s.queues.end();) {
             Queue &queue = it->second;
             if (queue.bytes > 0) {

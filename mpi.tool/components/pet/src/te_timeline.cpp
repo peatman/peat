@@ -379,14 +379,14 @@ TE_Event *SEQ_Timeline::update_write(PEAT_Clock clk, PEAT_Bool write)
         if (!write)
             return;
         PEAT_Num present = active_events_wrk.size() + waiting_events.size();
-        busy += len;
+        sent.busy += len;
         if (present > 1)
-            shared += len;
+            sent.shared += len;
         // those ready but not started: the second one shares the channel since it is ready
         for (std::map<PEAT_UID, TE_Event>::const_iterator it = r_it; it != write_requests.end() && it->second.start < last_start; ++it)
             if (++present == 2)
-                shared += last_start - __max__((PEAT_Float)it->second.start, last_start - len);
-        max_transfers = __max__(max_transfers, present);
+                sent.shared += last_start - __max__((PEAT_Float)it->second.start, last_start - len);
+        sent.max_transfers = __max__(sent.max_transfers, present);
     };
 
     while (r_it != write_requests.end() || !active_events_wrk.empty()) {
@@ -571,6 +571,24 @@ PEAT_Float SEQ_Timeline::receive_unit(PEAT_Float arrival, PEAT_Float length, PEA
     busy_till = start + length;
     return busy_till;
 }
+/* For the report: a unit is received, it took length of this side */
+void SEQ_Timeline::count_received_unit(const TE_Event &unit, PEAT_Float length, PEAT_Float finish)
+{
+    const PEAT_Float arrival = unit.stage_finish, start = finish - length;
+    for (std::map<const PET_Event *, PEAT_Float>::iterator it = receiving.begin(); it != receiving.end();) {
+        if (it->second <= arrival)
+            it = receiving.erase(it);
+        else
+            ++it;
+    }
+    received.busy += length;
+    receiving[unit.owner] = finish;
+    if (receiving.size() > 1) { // it waits for the others
+        received.shared += __max__(start - __max__(arrival, waited_till), (PEAT_Float)0);
+        waited_till = __max__(waited_till, start);
+    }
+    received.max_transfers = __max__(received.max_transfers, (PEAT_Num)receiving.size());
+}
 /* Drops the idle periods too old for any unit still to come */
 void SEQ_Timeline::forget_idle_reads()
 {
@@ -600,6 +618,8 @@ TE_Event *SEQ_Timeline::re_arrange_chunks(PEAT_Clock clk, PEAT_Bool write)
         if (finish > clk)
             return NULL;
         prev_evt_owner = evt->owner;
+        if (write && estimate_read)
+            count_received_unit(*evt, time_mtu + mult_lat, finish);
         if (evt->num_units == 0) {
             TE_Event &received = write ? tur_event : tr_event;
             received = *evt;
@@ -702,8 +722,12 @@ TE_Event *SEQ_Timeline::update_completed_event(PEAT_Bool isread)
     //  if (isread) tr_event = empty_event; else tw_event = empty_event; // clear cache
     SEQ_Timeline::clear_cache(isread);
     if (!isread && tuw_event.type == TE_Event_Message_TX) {
-        messages++;
-        bytes += __max__(tuw_event.size, 0);
+        sent.messages++;
+        sent.bytes += __max__(tuw_event.size, 0);
+    }
+    if (isread && tur_event.type == TE_Event_Message_RX) {
+        received.messages++;
+        received.bytes += __max__(tur_event.size, 0);
     }
     if (!isread && estimate_read) { // all its units are there now
         std::multiset<PEAT_Clock> &on_way = static_cast<SEQ_Timeline *>(tuw_event.dst_timeline)->units_on_way;

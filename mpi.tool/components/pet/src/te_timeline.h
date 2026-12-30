@@ -121,6 +121,12 @@ class TE_Timeline
     Read_Requests &get_read_requests() { return read_requests; };
     virtual void clear_cache(PEAT_Bool isread) {}
 };
+/* Use of one side of a channel, for the report */
+struct PET_Channel_Use {
+    PEAT_Num messages = 0, bytes = 0; // data only, a part of a partitioned message counts as one
+    PEAT_Float busy = 0, shared = 0;  // time with a transfer (RTS, CTS and ACK too), with more than one there or waiting
+    PEAT_Num max_transfers = 0;       // at once
+};
 /* A channel whose transfers share the bandwidth. A transfer is cut into units; those in the channel (active_events) send
    one unit each in turn. Two limits hold the others back:
    max_chains:   how many transfers take turns at once. The next ones stay in write_requests;
@@ -138,13 +144,13 @@ class SEQ_Timeline : public TE_Timeline
        taken later ones of other transfers by then. They get the time it was idle, not the time after last_read_clock. */
     std::multiset<PEAT_Clock> units_on_way;      // the earliest arrival of the first unit, of every transfer whose units are to come
     std::map<PEAT_Float, PEAT_Float> idle_reads; // the idle periods before last_read_clock that such units may still use: start -> end
+    std::map<const PET_Event *, PEAT_Float> receiving; // the transfers on the receiving side and when their last units there end
+    PEAT_Float waited_till = 0;                        // the end of the last wait of a unit for another transfer there
+    void count_received_unit(const TE_Event &unit, PEAT_Float length, PEAT_Float finish);
     PEAT_Bool is_pair_full(const std::vector<TE_Event> &active, const TE_Event &evt) const; // max_per_pair transfers from the rank to the rank of evt are there
 
   public:
-    // use of the sending side, for the report
-    PEAT_Num messages = 0, bytes = 0;  // data only, a part of a partitioned message counts as one
-    PEAT_Float busy = 0, shared = 0;   // time with a transfer (RTS, CTS and ACK too), with more than one there or waiting
-    PEAT_Num max_transfers = 0;        // at once
+    PET_Channel_Use sent, received; // received: only with estimate_read, else the receiving side takes no time
     SEQ_Timeline(PEAT_Num max_c = MAX_NIC_CHAINS, PEAT_LNum l = PET_NIC_UNIT_LENGTH, PEAT_LNum p = PET_NIC_PACKET_LENGTH, PEAT_Num max_pair = 0) : TE_Timeline(max_c, l, p), max_per_pair(max_pair) {};
     PEAT_LNum get_unit_length(PEAT_LNum message_size)
     {

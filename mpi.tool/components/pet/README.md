@@ -49,7 +49,7 @@ tractor_t.mpi.<rank>.out.gz has a comment after ';' in every record, for the rea
   option (--no-pe-split); then the function and its transport calls
 In all files of a trace ';' ends the line for every tool, the rest of it is a comment.
 The times of the estimated trace are absolute: begin and end of the MPI call, begin and end of its transfer part. Its trace.info
-tells it by the line 87|1|<dir of the .mpi files> (87|0: the four relative times of tractor): qTV opens it by this trace.info.
+tells it by the line 87|1|<dir of the .mpi files> (87|0: the four relative times of tractor): qTV opens it by this trace.info, and pet takes it as an input.
 mat -f writes such files too, mat, ctt and urpu do not read them.
 
 Options list:
@@ -157,10 +157,15 @@ Options list:
     link n[4-7] leaf2
     link leaf[1-2] spine[1-2] bw=12.5
   A message longer than a unit (field 5 of the lines 80 of the transport profile) goes through all links of its way at once, as fast as
-  the busiest of them lets it. A shorter one, RTS, CTS and ACK too, goes from link to link and waits before each: for the short ones that
-  came there earlier and for the bytes of the long ones that stand before a full link, buffer of them (of the link, at both ends; else of
-  the switch, before each of its links). Without buffer it is a unit of every long message that stands there. A buffer is taken as full as
-  soon as the link is; that a jam holds up messages of other links is not estimated. The model has not been compared with a real network yet
+  the busiest of them lets it. A shorter one, RTS, CTS and ACK too, goes from link to link and waits before each for the short ones that
+  came there earlier. buffer is the number of bytes that stand before a full link (of the link, at both ends; else of the switch, before each of
+  its links): a message that comes there, long or short, begins when they have gone through. Without it a short one waits for a unit
+  of every long message that stands there, a long one shares the link from its start on. A buffer is taken as full as soon as the link is;
+  that a jam holds up messages of other links is not estimated.
+  The queue may be in the adapter or its driver as well, it is the buffer of the link of the node then: link node1 node2 buffer=360000 for two
+  nodes without a switch. Its size is the growth of the time of ping beside a stream, times the bandwidth. So measured, over tcp
+  (2.5 Gbit/s), the round trips of MPI messages (64 bytes, 32 KB, 256 KB) beside a stream of two or more messages in flight are within 6 %;
+  without buffer those of 64 bytes were 9 times too short. Beside one message at a time they are up to 15 % too long. Networks with switches have not been compared with real ones yet
 --garbage-limit=<N> destroy the written events once N per rank have been written since the last time (default 1000): a
   pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one
   makes it destroy them more often
@@ -169,9 +174,10 @@ Options list:
   into the one of the sender (1); pet itself writes its bind files the second way (1:1). Needed only if
   trace.info does not have it (pet warns then and assumes 1:0); given, it is used instead of trace.info
 
-After the report of the estimated run pet prints how the sends of every node used its serial transports (parallel 0): Busy is the time (s) with
-at least one transfer, >1 the one with more than one there or waiting for its turn, Max the most at once; the percents are of the estimated run
-time. RTS, CTS and ACK are transfers too, Messages and Bytes have only the data (a part of a partitioned message is a message).
+After the report of the estimated run pet prints how the transfers of every node used its serial transports (parallel 0), the sending side
+and, of the network, the receiving one (Side): Busy is the time (s) with at least one transfer, >1 the one with more than one there or waiting for its turn,
+Max the most at once; the percents are of the estimated run time. RTS, CTS and ACK are transfers too, Messages and Bytes have only the data
+(a part of a partitioned message is a message). A receiving side with a high >1 has many senders at once.
 With --fabric-file a table of the links and switches follows: Busy is the time with a transfer, Full the one with no speed left for one more.
 
 Then come the waits for late partners in the original run and in the estimated one, in clocks: the time from the entry of a call to the entry

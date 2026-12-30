@@ -111,6 +111,7 @@ class PET_Core
     PEAT_Thread get_max_thread_id(const PEAT_Rank rank) const { return user_region_file->last_thread_idx.at(rank); }
     PET_Bind_Store &get_bind_store() { return bind_store; }
     PEAT_Bool has_absolute_times() const { return absolute_times; }
+    PEAT_UID get_missing_event_num(); // events the files of the collector count, but the trace read to its end does not have
     int get_id_columns(const PEAT_Rank rank) const { return user_region_file->get_id_columns(rank); }
     PEAT_Addr get_addr_by_id(const PEAT_Rank rank, const PEAT_UID addr) const { return user_region_file->get_addr_by_id(rank, addr)->addr; }
 
@@ -414,11 +415,12 @@ class PET_Core
     };
     PEAT_Bool assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id);
     const PET_Function_Splitter *get_func_split() const { return func_split; }
-    // the tracer's cost of a record its stamps miss (PEAT_RT_Record_Cost of the function split profile), 0: not there
+    // the tracer's cost of a record its stamps miss (PEAT_RT_Record_Cost of the function split profile), 0: not there or taken out already
     void get_record_cost(PEAT_MPI_Func_ID func_id, PEAT_MPI_Func_ID parent_id, PEAT_Clock &inner, PEAT_Clock &outer) const
     {
         inner = outer = 0;
-        func_split->get_record_cost(PET_Func_ID_Pair(func_id, parent_id), inner, outer);
+        if (!absolute_times)
+            func_split->get_record_cost(PET_Func_ID_Pair(func_id, parent_id), inner, outer);
     }
     void build_transport_events_list(PET_Event *event);
     PEAT_Bool read_transport_events(PET_Event *event);

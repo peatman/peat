@@ -937,9 +937,22 @@ void PET_Core::dump_stall_state(FILE *fp)
     fflush(fp);
 }
 
+/* The output of pet does not have the completion calls merged into others, the files of the collector still count them */
+PEAT_UID PET_Core::get_missing_event_num()
+{
+    PEAT_UID missing = 0;
+    if (!absolute_times)
+        return missing;
+    for (std::map<PEAT_Rank, PEAT_Bool>::const_iterator it = ranks_read.begin(); it != ranks_read.end(); ++it) {
+        if (it->second)
+            missing += user_region_file->last_event_idx.at(it->first) - get_pet_rank(it->first)->events_read;
+    }
+    return missing;
+}
+
 void PET_Core::estimate()
 {
-    const PEAT_UID total_event_num = user_region_file->get_num_events(globals.my_ranks);
+    PEAT_UID total_event_num = user_region_file->get_num_events(globals.my_ranks);
     int cur_percent = 1;
     // sort();
     // timeline.clear();
@@ -986,6 +999,7 @@ void PET_Core::estimate()
             }
         }
     } while (event_processed < total_event_num && !finished);
+    total_event_num -= get_missing_event_num();
     if (event_processed < total_event_num) {
         fprintf(stderr, "Warning: estimation ended with %lld of %lld events processed; the remaining ones could not be estimated (output is incomplete). "
                         "An eager threshold below that of the traced run may do it: sends that did not wait there wait for their receivers.\n",
@@ -1306,23 +1320,28 @@ void PET_Core::print_channel_use(PEAT_Ratio run_time)
 {
     const char *const names[PET_TRANSPORT_MAX] = {"DDR", "HBM", "QPI", "NIC", "COLL"};
     const PEAT_Ratio freq = (PEAT_Ratio)get_trace_freq();
-    const size_t width = 101;
+    const size_t width = 110;
     PEAT_Bool is_empty = true;
     for (size_t node = 0; node < nodes.size(); node++) {
         for (int t = 0; t < PET_TRANSPORT_MAX; t++) {
             const SEQ_Timeline *const channel = dynamic_cast<SEQ_Timeline *>(nodes[node].get_transenv((PET_Transports)t));
-            if (channel == NULL || channel->max_transfers == 0)
+            if (channel == NULL)
                 continue;
-            if (is_empty) {
-                printf("\nEstimated use of the serial transports by the sends of a node: with a transfer (Busy), with more than one (>1)\n");
-                print_rule(width);
-                printf("%6s  %-9s  %10s  %15s  %11s %6s  %11s %6s  %5s  %8s\n", "Node", "Transport", "Messages", "Bytes", "Busy, s", "%", ">1, s", "%", "Max", "Bytes/ns");
-                print_rule(width);
-                is_empty = false;
+            for (const PET_Channel_Use *use : {&channel->sent, &channel->received}) {
+                if (use->max_transfers == 0)
+                    continue;
+                if (is_empty) {
+                    printf("\nEstimated use of the serial transports of a node: with a transfer (Busy), with more than one (>1)\n");
+                    print_rule(width);
+                    printf("%6s  %-9s  %-7s  %10s  %15s  %11s %6s  %11s %6s  %5s  %8s\n", "Node", "Transport", "Side", "Messages", "Bytes", "Busy, s", "%", ">1, s", "%", "Max", "Bytes/ns");
+                    print_rule(width);
+                    is_empty = false;
+                }
+                const PEAT_Ratio busy = use->busy / freq, shared = use->shared / freq;
+                printf("%6zu  %-9s  %-7s  %10lld  %15lld  %11.6f %6.2f  %11.6f %6.2f  %5lld  %8.2f\n", node, names[t], use == &channel->sent ? "send" : "receive",
+                       (long long)use->messages, (long long)use->bytes, busy, percent(busy, run_time), shared, percent(shared, run_time), (long long)use->max_transfers,
+                       busy > 0 ? (PEAT_Ratio)use->bytes / busy / 1e9 : 0);
             }
-            const PEAT_Ratio busy = channel->busy / freq, shared = channel->shared / freq;
-            printf("%6zu  %-9s  %10lld  %15lld  %11.6f %6.2f  %11.6f %6.2f  %5lld  %8.2f\n", node, names[t], (long long)channel->messages, (long long)channel->bytes,
-                   busy, percent(busy, run_time), shared, percent(shared, run_time), (long long)channel->max_transfers, busy > 0 ? (PEAT_Ratio)channel->bytes / busy / 1e9 : 0);
         }
     }
     if (!is_empty)

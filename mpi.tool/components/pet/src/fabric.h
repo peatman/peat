@@ -31,7 +31,7 @@ struct PET_Switch {
     static constexpr size_t ANY_SPEED = (size_t)-1;
     PEAT_Float latency = 0;      // from port to port, ticks
     size_t capacity = ANY_SPEED; // the resource that the messages share (PET_Fabric::resources); ANY_SPEED: it is as fast as all its ports
-    PEAT_Float buffer = 0;       // bytes that wait before a port of it that has more to send than it can; 0: a unit of each transfer
+    PEAT_Float buffer = 0;       // bytes that wait before a port of it that has more to send than it can; 0: every transfer sends a unit in turn
 };
 
 /* The network between the target nodes, read from --fabric-file: switches and the links between them. Without the file a message goes
@@ -43,7 +43,7 @@ struct PET_Switch {
    Names may have a range: leaf[1-4], node[1-8,12]. A name that is no switch is a node. link connects every one of the left names with
    every one of the right ones, count links each; bw and count are those of each direction. A link without bw is as fast as the
    transport profile says for the message that goes through it.
-   buffer: the bytes that stand before a busy port, a short message waits for them. That of a link (both ends) goes before that of the switch.
+   buffer: the bytes that stand before a busy port, a message that comes there waits for them. That of a link (both ends) goes before that of the switch.
    route: static - a pair of nodes has one of the shortest paths, chosen by the receiver; spread - its messages use all of them evenly.
    profile latency: that of the switches the latency of the transport profile has in it already. */
 class PET_Fabric
@@ -107,7 +107,7 @@ class PET_Fabric
    A long transfer is a flow: it goes through all links of its path at once. All flows get the same speed until some link or switch on their
    way is full, those going through it keep that speed, the others share what is left (max-min fairness). The speeds change only when a
    transfer begins or ends. The channels of the sender and the receiver are links too, so the receiving part of a flow only comes its
-   latency later.
+   latency later. A flow that comes to a full link with a buffer begins when the bytes standing there have gone through.
 
    A short one (a unit at most; RTS, CTS and ACK too) is a packet: it goes from link to link. Its beginning is passed on before its end has come
    (cut-through). Before every link it waits for the packets that came there earlier and for the bytes of the flows that stand there. The packets
@@ -119,6 +119,7 @@ class Fabric_Timeline : public TE_Timeline
         const PET_Fabric::Path *path;
         PEAT_Float bw;   // the transfer alone
         PEAT_Float left; // bytes
+        PEAT_Float begins; // before that it waits for what stood before the links of its path when it came there
         PEAT_Float speed = 0;
     };
     struct Packet {
@@ -130,6 +131,7 @@ class Fabric_Timeline : public TE_Timeline
         size_t choice;             // of its way, see PET_Fabric::get_next_link
         PEAT_Float head;           // its beginning is at the vertex; at the node of the receiver: the whole of it is received
         PEAT_Float tail;           // the same of its end
+        PEAT_Float begins;         // at the first link: not before, see Flow
         PEAT_Float sent = 0;       // the end has left the sender
         PEAT_Bool is_sent = false; // and that is completed
         PEAT_UID received_id = PEAT_INVALID_INDEX; // then: the uniq_id of its receiving part
@@ -156,9 +158,14 @@ class Fabric_Timeline : public TE_Timeline
         }
     };
     typedef std::set<Waiting_Transfer> Waiting;
+    struct Ready_Transfer { // it waits for the end of another transfer of its node or pair, already standing before the links with a buffer
+        PEAT_UID id;        // in write_requests
+        PEAT_Float begins;  // when the bytes that stood there have gone through
+    };
     struct State { // of the network; a prediction works with a copy
         PEAT_Float time = 0;
-        Waiting waiting;             // not on their way yet
+        Waiting waiting;             // not ready to go yet
+        std::vector<Ready_Transfer> ready;
         std::vector<Flow> flows;     // in the order of their starts, as the packets
         std::vector<Packet> packets;
         std::map<size_t, Queue> queues; // by the resource, those not empty
@@ -193,8 +200,9 @@ class Fabric_Timeline : public TE_Timeline
     PEAT_Bool may_start(const State &s, const TE_Event &evt) const;
     void start_transfers(State &s);
     void move_packets(State &s, PEAT_Bool write);
-    PEAT_Float enter_queue(State &s, size_t resource, const Packet &packet, PEAT_Float time, PEAT_Bool write);
-    PEAT_Float get_flows_wait(const State &s, size_t resource, PEAT_Float speed) const;
+    PEAT_Float enter_queue(State &s, size_t resource, const Packet &packet, PEAT_Float time, PEAT_Float flows_wait, PEAT_Bool write);
+    PEAT_Float get_standing_bytes(const State &s, size_t resource, PEAT_Num &transfers) const;
+    PEAT_Float get_flows_wait(State &s, size_t resource, PEAT_Float bw);
     void count_use(const State &s, PEAT_Float time);
     End run(State &s, PEAT_Clock clk, PEAT_Bool write);
     void predict(PEAT_Clock clk);

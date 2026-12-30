@@ -64,16 +64,18 @@ struct Completion_Chain {
         }
         return false;
     }
-    /* the discarded calls of the chain: they are in no list of events */
-    std::set<PET_Completion_Event *> get_discarded() const
+    /* the discarded calls of the chain in the order of the trace: they are in no list of events */
+    std::vector<PET_Completion_Event *> get_discarded() const
     {
-        std::set<PET_Completion_Event *> calls;
+        std::vector<PET_Completion_Event *> calls;
         for (const Extended_Request &slot : entry) {
             for (PET_Completion_Event *call : slot.events) {
                 if (call->discarded)
-                    calls.insert(call);
+                    calls.push_back(call);
             }
         }
+        std::sort(calls.begin(), calls.end(), [](const PET_Completion_Event *a, const PET_Completion_Event *b) { return a->ids < b->ids; });
+        calls.erase(std::unique(calls.begin(), calls.end()), calls.end()); // a call is in the slot of every request it has polled: leave it once
         return calls;
     }
     PEAT_Bool is_locked()
@@ -159,6 +161,7 @@ class PET_Rank
     static PEAT_LNum total_transport_events_removed;
     PET_Event *last_read_event;
     PEAT_Bool orphans_processed;
+    PEAT_UID events_read; // top-level records of the trace read
     std::map<PEAT_Event_IDs, PET_Event *> events_by_ids; // every currently-live event of this rank, keyed by its full id path (any nesting depth)
     PEAT_Mutex ids_mutex; // events_by_ids: changed by the rank's reader, searched by the threads of other nodes too (binding)
     /* per thread: the sync_regions being read whose end has not been passed yet, outermost first.
@@ -184,7 +187,7 @@ class PET_Rank
         std::map<PEAT_Event_IDs, PET_Event *>::iterator it = events_by_ids.find(ids);
         return it == events_by_ids.end() ? NULL : it->second;
     }
-    PET_Rank() : tractor_overhead_time(0), sub_time(0), rank_finished(false), last_progress_notify(0), last_read_event(NULL), orphans_processed(false)
+    PET_Rank() : tractor_overhead_time(0), sub_time(0), rank_finished(false), last_progress_notify(0), last_read_event(NULL), orphans_processed(false), events_read(0)
     {
         verbose = 1;
         // threads.resize(1);
@@ -407,6 +410,22 @@ class PET_Rank
         if (num_remained == 0) completion_chains[rank].erase(entry);
         return true;
     }*/
+    /* An open chain, not the own one of the call, that waits for a request the call completes: it leaves the store for chain. false: none */
+    PEAT_Bool take_open_chain(PET_Completion_Event &event, const Completion_Chain *own, Completion_Chain &chain)
+    {
+        for (std::map<Completion_Entry, Completion_Chain>::iterator it = completion_chains.begin(); it != completion_chains.end(); ++it) {
+            if (it->second.is_locked() || &it->second == own)
+                continue;
+            for (const Extended_Request &slot : it->second.entry) {
+                if (!slot.completed && event.find_triggered_request(slot.request) != NULL) {
+                    chain = it->second;
+                    completion_chains.erase(it);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
     PEAT_Bool destroy_chain(Completion_Entry &entry, PET_Completion_Event *event)
     {
         PEAT_Bool exist = completion_chains.count(entry);

@@ -125,9 +125,9 @@ PET_Event *PET_Completion_Event::write_event(File_Storage_GZ *gz_MPI, File_Stora
         }
     }
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%zu:%zu:%d", input_request_num, started.size(), flag);
+    gz_MPI->printf(rank, ":%zu:%zu:%d", input_requests.size(), started.size(), flag);
     gz_MPI->printf(rank, ":%llx", (long long)(intptr_t)addr);
-    for (int i = 0; i < input_request_num; i++) {
+    for (size_t i = 0; i < input_requests.size(); i++) {
         gz_MPI->printf(rank, ":%llx", input_requests[i]);
     }
     // 4 - tuples(index, tag, source, transferred_bytes)
@@ -200,24 +200,46 @@ void PET_Completion_Event::take_merged_operations(const Completion_Chain *chain)
         req->event->set_completion(this);
         started.push_back(*req);
     }
-    const std::set<PET_Completion_Event *> calls = chain->get_discarded();
-    merged_calls.assign(calls.begin(), calls.end());
+    const std::vector<PET_Completion_Event *> calls = chain->get_discarded();
+    merged_calls.insert(merged_calls.end(), calls.begin(), calls.end());
+}
+/* The loop over an array of requests may go on with other calls: MPI_Waitany, then MPI_Waitall or an MPI_Wait for each of the others. The
+   first one that completes a request of an open chain ends it: this call waits for what the discarded calls completed as well. */
+void PET_Completion_Event::end_open_chains()
+{
+    Completion_Entry entry(input_request_num, addr);
+    const Completion_Chain *own = is_chained ? get_core()->get_chain(rank, entry) : NULL; // MPI_Wait and MPI_Waitall are in no chain
+    Completion_Chain chain;
+    while (get_rank()->take_open_chain(*this, own, chain)) {
+        const std::vector<PET_Completion_Event *> calls = chain.get_discarded();
+        for (PET_Completion_Event *call : calls) {
+            for (const PET_Request &req : call->started) {
+                if (std::any_of(started.begin(), started.end(), [&req](const PET_Request &own_req) { return own_req.event == req.event; }))
+                    continue;
+                req.event->set_completion(this);
+                started.push_back(req);
+                started.back().index = input_requests.size();
+                input_requests.push_back(req.request);
+            }
+        }
+        merged_calls.insert(merged_calls.end(), calls.begin(), calls.end());
+    }
+    if (func_id == MPI_WAIT_ID && input_requests.size() > 1)
+        func_id = MPI_WAITALL_ID;
 }
 PEAT_Bool PET_Completion_Event::patch_nd_event(Completion_Chain *chain)
 {
     const std::vector<PEAT_Num> live = get_live_slots(chain, this);
-    PEAT_Num size = live.size();
-    if (size > 1) {
-        func_id = MPI_WAITALL_ID;
-    } else {
-        func_id = MPI_WAIT_ID;
-    }
-    input_request_num = triggered_request_num = size;
-    input_requests.resize(size);
-    for (PEAT_Num i = 0; i < size; i++)
-        input_requests[i] = chain->entry[live[i]].request;
-    for (PET_Request &req : started) // the place among the requests left
+    input_requests.clear();
+    for (PEAT_Num i : live)
+        input_requests.push_back(chain->entry[i].request);
+    for (PET_Request &req : started) { // the place among the requests left
         req.index = std::find(input_requests.begin(), input_requests.end(), req.request) - input_requests.begin();
+        if (req.index == input_requests.size()) // of another chain, see end_open_chains()
+            input_requests.push_back(req.request);
+    }
+    input_request_num = triggered_request_num = input_requests.size();
+    func_id = input_request_num > 1 ? MPI_WAITALL_ID : MPI_WAIT_ID;
     return true;
 }
 PET_Completion_Event::~PET_Completion_Event()
@@ -363,6 +385,8 @@ PEAT_Bool PET_Completion_Event::estimate(Estimation_Event *event)
         if (!is_children_overridden && get_core()->get_lock(rank, entry) == this)
             take_merged_operations(get_core()->get_chain(rank, entry));
     }
+    if (!is_children_overridden && !is_request_release() && host_event == NULL)
+        end_open_chains();
     if (override_children()) {
         PEAT_Clock max_finish = 0;
         PEAT_Clock min_start = LLONG_MAX;
@@ -668,12 +692,12 @@ PEAT_Bool PET_Completion_Event::read_event(PEAT_Rank r_rank, const String_Split 
             if (event->check_tx()) {
                 req.tag = event->get_send_tag();
                 req.src = event->get_dest();
-                req.t_bytes = get_tx_bytes();
+                req.t_bytes = event->get_tx_bytes();
             }
             if (event->check_rx()) {
                 req.tag = event->get_recv_tag();
                 req.src = event->get_src();
-                req.t_bytes = get_rx_bytes();
+                req.t_bytes = event->get_rx_bytes();
             }
             started.push_back(req);
             // func_id = MPIC_WAIT_ID;// crutch !!!

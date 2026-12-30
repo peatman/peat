@@ -1439,6 +1439,7 @@ struct PET_Completion_Event : public PET_Start_Event {
     PEAT_Bool discarded;
     PEAT_Bool patch_nd_event(Completion_Chain *);
     void take_merged_operations(const Completion_Chain *chain);
+    void end_open_chains();
     std::vector<PET_Completion_Event *> merged_calls; // the discarded calls of the chain this one completes (owned)
     void handle_event(Estimation_Event *event);
     virtual PEAT_Bool get_bounds();
