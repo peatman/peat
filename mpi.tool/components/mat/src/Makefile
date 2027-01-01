@@ -32,6 +32,11 @@ CXX=mpiicpx
 CXXFLAGS=$(COMMON_FLAGS) $(INCLUDES) -DPEAT_MPI
 endif
 
+ifeq "$(TARGET)" "mpich"
+CXX=mpicxx
+CXXFLAGS=$(COMMON_FLAGS) $(INCLUDES) -DPEAT_MPI
+endif
+
 ifeq "$(TARGET)" "mvapich2"
 CXX=mpicxx
 CXXFLAGS=$(COMMON_FLAGS) $(INCLUDES) -DPEAT_MPI

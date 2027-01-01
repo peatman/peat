@@ -8,7 +8,7 @@ Reads the raw trace files produced by `tractor` (P2P, collective, GPU and commun
 
 Buildable in two flavours from the same sources (`Makefile` `TARGET=`):
 - `serial` - plain single-process `mat` binary, simplest option for traces that fit in one system's RAM.
-- `impi`/`mvapich2`/`ompi` - MPI-parallelized `pmat.<target>` ("parallel mat") binary that distributes matching/statistics work across ranks, for extremely large traces where a single system's RAM isn't sufficient.
+- `impi`/`mpich`/`mvapich2`/`ompi` - MPI-parallelized `pmat.<target>` ("parallel mat") binary that distributes matching/statistics work across ranks, for extremely large traces where a single system's RAM isn't sufficient.
 
 Available on Linux (GNU Makefile) and Windows (MSVC solution).
 
@@ -21,7 +21,7 @@ Available on Linux (GNU Makefile) and Windows (MSVC solution).
 - `gpu.cpp`/`.h` - GPU activity record handling.
 - `comm.cpp`/`.h`, `requests.cpp`/`.h`, `tevent.cpp`/`.h` - communicator, request and timed-event bookkeeping.
 - `main.cpp` - CLI entry point, argument parsing and output file generation.
-- `Build.sh`/`BuildAll.sh`/`Makefile` - build scripts; `Makefile TARGET=` selects `serial` (`mat`) or `impi`/`mvapich2`/`ompi` (`pmat.<target>`).
+- `Build.sh`/`BuildAll.sh`/`Makefile` - build scripts; `Makefile TARGET=` selects `serial` (`mat`) or `impi`/`mpich`/`mvapich2`/`ompi` (`pmat.<target>`).
 
 
 ## Waits for late partners
