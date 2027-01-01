@@ -16,9 +16,8 @@
 # along with PEAT.  If not, see <https://www.gnu.org/licenses/>.
 #
 # CMake build for mat (mirrors src/Makefile). MAT_TARGET selects the build
-# variant, same as the Makefile's TARGET: serial|openmp|impi|mvapich2|ompi
-# (plus mpich, for a plain/non-vendor MPICH install the Makefile has no
-# dedicated case for). If MAT_TARGET isn't given explicitly, it's
+# variant, same as the Makefile's TARGET: serial|openmp|impi|mpich|mvapich2|ompi
+# (mpich: a plain/non-vendor MPICH). If MAT_TARGET isn't given explicitly, it's
 # auto-detected the same way as tractor's CMakeLists.txt: probe PATH/env for
 # an MPI compiler wrapper (impi > cray > mvapich2 > ompi > plain mpich) and
 # fall back to a serial build if none is found at all. Unless

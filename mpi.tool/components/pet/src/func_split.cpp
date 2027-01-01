@@ -226,7 +226,7 @@ const PET_Function_Splitter::Ranks *PET_Function_Splitter::find_function(PET_Tra
         return &it->second;
     if (func_id_pair.id == MPIC_WAITALL_ID) // MPIR_Waitall does the work of both
         return find_function(t, PET_Func_ID_Pair(MPI_WAITALL_ID, MPI_WAITALL_ID));
-    if (t == PET_TRANSPORT_HBM || t == PET_TRANSPORT_QPI)
+    if (t == PET_TRANSPORT_HBM || t == PET_TRANSPORT_QPI || t == PET_TRANSPORT_SELF)
         return find_function(PET_TRANSPORT_DDR, func_id_pair);
     return NULL;
 }

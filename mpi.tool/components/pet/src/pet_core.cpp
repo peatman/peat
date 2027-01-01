@@ -121,9 +121,15 @@ PET_Core::PET_Core(const PET_Parameters &glob, const Model_ID &model_id_storage)
         const PET_Ext_Transport_Environment &nic = transport->te_orig[PET_TRANSPORT_NIC];
         fabric_timeline = new Fabric_Timeline(*fabric, nic, nic.pair_num);
     }
+    std::map<PEAT_Node, PEAT_Rank> traced_on_node;
+    for (PEAT_Rank r = 0; r < ptp->get_rank_num(); r++)
+        traced_on_node[ptp->get_src_node(r)]++;
     // all ranks exist before any parallel phase: the node maps are only read from then on, without a lock
     for (std::map<PEAT_Rank, std::string>::const_iterator it = globals.pe_MPI_files_in_rank.begin(); it != globals.pe_MPI_files_in_rank.end(); ++it) {
-        nodes[ptp->get_tgt_node(it->first)].ranks[it->first];
+        PET_Rank &pet_rank = nodes[ptp->get_tgt_node(it->first)].ranks[it->first];
+        const PEAT_Rank on_node = traced_on_node[ptp->get_src_node(it->first)];
+        pet_rank.shm_unseen = on_node > 1;
+        pet_rank.net_unseen = on_node < ptp->get_rank_num();
         ranks_read[it->first] = false;
     }
     if (0 == globals.comm_rank) {
@@ -1055,6 +1061,8 @@ PEAT_Bool PET_Core::assign_transport(TE_Event &evt, PEAT_MPI_Func_ID func_id, PE
     if (n_src != n_dst) {
         // internode
         t_num = PET_TRANSPORT_NIC;
+    } else if (src == dst && (transport->has_self || globals.gather_transport_stat)) { // -g keeps them apart from those of other ranks
+        t_num = PET_TRANSPORT_SELF;
     } else {
         if (p_src != p_dst) {
             t_num = PET_TRANSPORT_QPI;
@@ -1297,7 +1305,7 @@ PEAT_Ratio PET_Core::print_report(const Event_Set_Stat::t_stat_type type)
 
 void PET_Core::print_channel_use(PEAT_Ratio run_time)
 {
-    const char *const names[PET_TRANSPORT_MAX] = {"DDR", "HBM", "QPI", "NIC", "COLL"};
+    const char *const names[PET_TRANSPORT_MAX] = {"DDR", "HBM", "QPI", "NIC", "COLL", "SELF"};
     const PEAT_Ratio freq = (PEAT_Ratio)get_trace_freq();
     const size_t width = 110;
     PEAT_Bool is_empty = true;

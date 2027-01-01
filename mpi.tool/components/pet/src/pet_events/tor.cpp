@@ -241,6 +241,8 @@ PEAT_Bool PET_ToR_Event::costs_handling() const
 PEAT_Clock PET_ToR_Event::handling_cost(PET_Transports t, PEAT_Message_Size bytes) const
 {
     PET_Time_Parts parts;
+    if (t == PET_TRANSPORT_SELF) // both copies are in its transfer
+        bytes = 0;
     if (get_core()->get_func_split()->get_func_split(t, PET_Func_ID_Pair(MPI_RECV_ID, MPI_RECV_ID), 2, bytes, parts))
         return (PEAT_Clock)(parts.epilog * get_core()->get_mpi_cpu_ratio(rank));
     return 0;
@@ -264,7 +266,7 @@ PEAT_Clock PET_ToR_Event::get_pass_before_end() const
     if (nested_events.empty() || is_non_block() || !check_real_rx() || get_rank()->schedule_over_in != ids[0] || get_core()->get_pe_type() != 0)
         return 0;
     const PEAT_Clock gap = t_time.func.out - nested_events.back()->t_time.func.out - event_parts.epilog;
-    return __max__(__min__(handling_cost(rx_message.tr_env.t_id, get_rx_bytes()), gap), (PEAT_Clock)0);
+    return __max__(__min__(handling_cost(rx_message.tr_env.t_id, 0), gap), (PEAT_Clock)0);
 }
 /* The turn of an arrived short message on the processor of this rank (PET_Rank::copy_free), clk: not before. One that has waited for its
    turn is copied only then; the transfer of one that is waited for has the copy in it. The message counts as received when it is copied:
@@ -277,8 +279,17 @@ void PET_ToR_Event::handle_arrived(PEAT_Clock clk)
         return;
     is_handled = true;
     PEAT_Clock &copy_free = get_rank()->copy_free;
-    rx_message.finish = __max__(__max__(copy_free, clk) + copy_time(rx_message), rx_message.finish);
-    copy_free = rx_message.finish + handling_cost(t, get_rx_bytes());
+    const PEAT_Clock handling = handling_cost(t, get_rx_bytes());
+    if (handling <= 0) { // no profile: the copy takes as long as the one of the sender
+        rx_message.finish = __max__(__max__(copy_free, clk) + copy_time(rx_message), rx_message.finish);
+        copy_free = rx_message.finish;
+        return;
+    }
+    rx_message.finish = __max__(__max__(copy_free, clk), rx_message.finish);
+    copy_free = rx_message.finish + handling;
+    // the epilog of a blocking receive has the copy in it, so has the work before a release; the epilog of a wait does not
+    if (driver_event && driver_event->get_event_type() == PET_EVENT_TYPE_COMPLETION && !static_cast<PET_Completion_Event *>(driver_event)->is_request_release())
+        rx_message.finish += __max__(handling - handling_cost(t, 0), (PEAT_Clock)0);
 }
 PEAT_Clock PET_ToR_Event::copy_time(const TE_Event &message)
 {
@@ -871,13 +882,19 @@ PEAT_Bool PET_ToR_Event::get_bounds()
 {
     if (is_persistent_init())
         return PET_Local_Event::get_bounds();
-    if (transport_events.empty()) { // the profile or the option splits the call
-        if (get_core()->has_transport_records(rank) && is_send() && !is_non_block())
+    if (transport_events.empty()) {
+        if (get_core()->is_transport_traced(*this)) {
+            if (!is_non_block() && !moves_nothing())
+                pet_warning(pet_core, this, "No transport records during a blocking transfer: all of it is taken as cpu time.\n");
+        } else if (get_core()->has_transport_records(rank) && is_send() && !is_non_block())
             pet_warning(pet_core, this, "No transport records during a blocking send: split by the profile or the option.\n");
         return PET_Local_Event::get_bounds();
     }
     PEAT_Bool up_status = check_up_status();
     PEAT_Ratio r = (PEAT_Ratio)e_time.mpi.duration() / (PEAT_Ratio)ut_time.mpi.duration();
+    PEAT_Bool copied_by_kernel = false; // rendezvous: the cell has only the RTS in it
+    for (const PET_Transport_Event &transport_event : transport_events)
+        copied_by_kernel = copied_by_kernel || transport_event.func_id == PROCESS_VM_READV_ID;
     for (std::list<PET_Transport_Event>::const_iterator transport_event_it = transport_events.cbegin(); transport_event_it != transport_events.cend(); ++transport_event_it) {
         PEAT_Bool is_any_tx = transport_event_it->is_any_tx();
         PEAT_Bool is_any_rx = transport_event_it->is_any_rx();
@@ -890,6 +907,9 @@ PEAT_Bool PET_ToR_Event::get_bounds()
             PEAT_Clock d2 = ut_time.mpi.out - (transport_event_it->ut_time.func.out - (transport_event_it->ut_time.func.out - transport_event_it->ut_time.mpi.out) / transport_event_it->l_num_calls);
             if (d2 < 0)
                 d2 = 0;
+            // the message has come when its cell is found: the record of the cell is the copy out of it, work of this processor
+            if (transport_event_it->func_id == MPI_INTERNAL_SHM_RECV_CELL_ID && check_rx() && !copied_by_kernel)
+                d2 = __min__(d2 + transport_event_it->ut_time.mpi.duration() / transport_event_it->l_num_calls, ut_time.mpi.duration());
             if (ut_time.pe.in <= 0) {
                 PEAT_Clock d = transport_event_it->ut_time.func.in + (transport_event_it->ut_time.mpi.in - transport_event_it->ut_time.func.in) / transport_event_it->l_num_calls - ut_time.mpi.in;
                 if (d < 0)

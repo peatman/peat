@@ -109,6 +109,9 @@ struct PET_Transport_Event : public PET_Time_Event {
         }
         return PET_TT_UNDEFINED;
     }
+    // the layer of MPI's own shared memory is traced: process_vm_readv/writev alone do not tell it
+    PEAT_Bool shows_shm() const { return get_t_type() == PET_TT_INTRA && func_id != PROCESS_VM_READV_ID && func_id != PROCESS_VM_WRITEV_ID; }
+    PEAT_Bool shows_net() const { return get_t_type() == PET_TT_INTER || get_t_type() == PET_TT_BOTH; }
     PEAT_Bool is_send() const
     {
         if (func_id == PSM2_MQ_SEND_ID || func_id == PSM2_MQ_SEND2_ID || func_id == PROCESS_VM_WRITEV_ID || func_id == SMPI_COMPLETE_SEND_ID || func_id == SMPI_CHECK_AVAIL_ID || func_id == PSM3_MQ_SEND2_ID || func_id == MPI_INTERNAL_SHM_SEND_CELL_ID)

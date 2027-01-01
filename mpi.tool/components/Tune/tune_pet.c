@@ -1019,6 +1019,34 @@ int main(int argc, char **argv)
             if (rank == 0)
                 printf("Rank=%d, Skipped.\n", rank);
         }
+
+        // messages of a rank to itself: its processor copies them twice, pet -g writes a transport of their own (5). MPI_Send would not do:
+        // it returns when the data is in the queue, the copy out of it is in the call that completes the receive
+        if (rank == 0)
+            printf("Rank %d. Testing MPI_Sendrecv to itself...\n", rank);
+        if (tune_mask & 262144) {
+            first_buffers(&buf, &buf2);
+            for (k = 0; k < sizeof(steps) / sizeof(steps[0]); k++) {
+                if (size_mask & (1 << k)) {
+                    if (rank == 0)
+                        printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
+                    for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
+                        for (i = 0; i < iterations[k]; i++) {
+                            touch_buffers(buf2, NULL, j);
+                            next_buffers(&buf, &buf2, (long)j * size);
+                            touch_buffers(NULL, buf, j);
+                            MPI_Sendrecv(buf, j, MPI_CHAR, rank, rank, buf2, j, MPI_CHAR, rank, rank, MPI_COMM_WORLD, &status);
+                        }
+                    }
+                } else if (rank == 0)
+                    printf("Rank=%d, Skipped sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
+            }
+            if (rank == 0)
+                printf("Rank=%d, Done.\n", rank);
+        } else {
+            if (rank == 0)
+                printf("Rank=%d, Skipped.\n", rank);
+        }
     }
 
     first_buffers(&buf, &buf2);

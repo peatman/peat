@@ -7,8 +7,8 @@ Part of peat.
 Consumes `tractor` traces together with network/hardware profiles to model and estimate MPI application performance (per-rank/thread timelines, communicator, GPU, OpenMP and fabric events), 
 helping estimate behaviour under different transport/network configurations.
 
-Available on Linux (GNU Makefile) and Windows (MSVC solution).
-Used for estimation purposes. Usualy you don't need this utility for performance analysis.
+Available on Linux (GNU Makefile) and Windows (MSVC solution) and CMake where applicable.
+Used for estimation purposes. Usually you don't need this utility for performance analysis.
 
 ## Layout
 
@@ -24,8 +24,9 @@ Used for estimation purposes. Usualy you don't need this utility for performance
 - `Build.sh`/`Makefile` - build scripts producing the `pet` binary.
 
 Note:
-It's not activelly being developed at the moment (however it has adopted new 'nested' trace format), some bugs recently found in other components may not be fixed here: it's only maintained in compilable state. 
-At the moment It's definitelly NOT supportiung any type of nonbliocking collectives.  Maybe it will be fixed in the future in case there will be interest in this part from community since it requires significant investments. 
+It is being developed without access to a cluster. The estimates have been compared with measurements only in shared memory
+and between two nodes over tcp (2.5 Gbit/s). The models of switches (--fabric-file), of many nodes sending to one and of RDMA networks
+are theoretical and may differ from real hardware.
 
 
 PET usage guideline:
@@ -68,15 +69,18 @@ Options list:
   The messages of several nodes to one share the network channel of the receiving node too.
   chains is the number of messages that share the channel at once, 0 - any number, 1 - one message after another.
   The latency is the time from the end of a short eager MPI_Send to the end of the MPI_Recv waiting for it, taken from
-  round trips (the clocks of the ranks differ): the trace needs a ping-pong, mask 20000 (hex) of Tune/tune_pet.c (it goes over the sizes
+  round trips (the clocks of the ranks differ). With the transport records of shared memory the receive has its message when it finds the cell:
+  the copy out of the cell is in the epilog of the receive, not in the latency. The trace needs a ping-pong, mask 20000 (hex) of Tune/tune_pet.c (it goes over the sizes
   PET_TUNE_PASSES times, default 5, so that a slow moment of the machine does not spoil a size). Without one it is 100 ns, with a warning.
+  The messages of a rank to itself have a transport of their own, 5 (mask 40000 (hex) of Tune/tune_pet.c): its processor copies them into the
+  queue and out of it, a message of another rank is copied once. A profile without its line 80 takes the memory of the node for them.
   PET_TUNE_SPREAD=<KB> makes Tune/tune_pet.c send from and receive into other places every time, going round regions of this size: for
   programs with more data than their caches hold, whose copies are slower (by default every message is in the same buffer).
   Tune/tune_pet.c touches its buffers between the calls as a program does (PET_TUNE_TOUCH=0 switches it off) and keeps its messages on 4 KB pages (PET_TUNE_PAGES=small, the default). Copies of large messages between processes are up to
   twice faster on huge pages: make a second profile with PET_TUNE_PAGES=huge for programs whose data are there (large malloc'ed arrays, as a rule).
   The bandwidth and the CPU time of a send come from a line through the shortest times of all its eager sizes (20 at least; with fewer
   the size with the best bandwidth stands for all, a rendezvous one less the two latencies its send waits). The CPU time of a rendezvous send is taken from that line too, the rest of its
-  time is the transfer, less the two latencies the model adds itself.
+  median time is the transfer, less the two latencies the model adds itself: the shortest one is that of data that happened to be in the cache.
   Delays are CPU work and are written in clocks of the CPU, with its frequency in the freq field of lines 80 and 81; the bandwidth is in
   bytes per ns and the latency in ns. The tables in the remarks are in ticks of the timer.
   The eager threshold is the size where the shortest time of MPI_Send jumps by more than the latency; --eager-thresholds overrides it.
@@ -92,9 +96,9 @@ Options list:
   The last field of line 80 (set by hand, -g writes 0) is the number of messages of one rank to another that share the channel at once, the later
   ones wait for them: 0 - any number, 1 - one after another, as in the one connection tcp has for a pair of ranks. With 1 a rank that sends
   another one several large messages at a time takes one share of the channel with them, not one for each. For parallel 0 only.
-  With 1 or 2 in the field before it the processor also handles the short messages one after another: it copies each one that has waited
-  (its size by the bandwidth of the transport) and spends the time of the epilog of MPI_Recv in the function split file on it (-f;
-  without it there is only the copy). The receiver spends that epilog on the RTS of a
+  With 1 or 2 in the field before it the processor also handles the short messages one after another: each one takes the time of the epilog of MPI_Recv
+  for its size in the function split file (-f), the copy is in it; without the file only a copy is counted, for those that have waited (the size by the bandwidth of the transport).
+  Profiles written by an earlier pet -g do not have the copy in that epilog: make them again, both files from one run. The receiver spends that epilog on the RTS of a
   rendezvous message too when that finds it busy (an idle one does it within the latency), and the sender on the news that the
   copy is over. A copy of the receiver begins only when a call of its rank polls (MPI_Wait*, MPI_Test*, blocking calls), not in
   MPI_Start(all) or a nonblocking call; with --progress-engine 1 in any call, with 2 at once. The messages of nonblocking and persistent collectives follow the same rules, and so do
@@ -108,7 +112,9 @@ Options list:
 --transport-selection= (-s) [min,avg,max] select values from (transport) profile
 --config-file (-c)  - specifies config file (where options may be specified instead of writing them into command line)
 --function-split-file= (-f) - name of function split file: prolog and epilog of the MPI calls, for traces without
-  transport records; a call measured in the trace itself keeps its own split, a function the file does not have falls
+  transport records; a call measured in the trace itself keeps its own split. If the trace has the records of the transport the
+  messages go through, a point-to-point call, a wait or a test without any has transferred nothing and is cpu time as a whole,
+  neither the file nor --no-pe-split applies to it. A function the file does not have falls
   back to --no-pe-split. --transport-selection selects min, avg, median or max of it. -g writes it as 0.function_split_stat.trc.txt in the current
   directory, from a trace with transport records, in clocks of the CPU. The shm layer records only the cells found, so what a wait or
   test spends before its first cell beyond the shortest such time of the rank is waiting, not prolog. It is valid only for the CPU, memory, NIC, transport and MPI it was
@@ -159,12 +165,13 @@ Options list:
   A message longer than a unit (field 5 of the lines 80 of the transport profile) goes through all links of its way at once, as fast as
   the busiest of them lets it. A shorter one, RTS, CTS and ACK too, goes from link to link and waits before each for the short ones that
   came there earlier. buffer is the number of bytes that stand before a full link (of the link, at both ends; else of the switch, before each of
-  its links): a message that comes there, long or short, begins when they have gone through. Without it a short one waits for a unit
-  of every long message that stands there, a long one shares the link from its start on. A buffer is taken as full as soon as the link is;
+  its links): a message that comes there, long or short, waits for them. A unit of every long message that stands there is the least,
+  without buffer or with a smaller one it is all: a short message waits for these units, a long one does not, they are in its share of the link.
+  A buffer is taken as full as soon as the link is;
   that a jam holds up messages of other links is not estimated.
   The queue may be in the adapter or its driver as well, it is the buffer of the link of the node then: link node1 node2 buffer=360000 for two
   nodes without a switch. Its size is the growth of the time of ping beside a stream, times the bandwidth. So measured, over tcp
-  (2.5 Gbit/s), the round trips of MPI messages (64 bytes, 32 KB, 256 KB) beside a stream of two or more messages in flight are within 6 %;
+  (2.5 Gbit/s), the round trips of MPI messages (64 bytes, 32 KB, 256 KB) beside a stream of two or more messages in flight are within 8 %;
   without buffer those of 64 bytes were 9 times too short. Beside one message at a time they are up to 15 % too long. Networks with switches have not been compared with real ones yet
 --garbage-limit=<N> destroy the written events once N per rank have been written since the last time (default 1000): a
   pass of the estimation walks the written events still kept, so on large traces a high limit slows it down, a low one

@@ -748,12 +748,11 @@ PEAT_Clock PET_Completion_Event::nested_meat(PEAT_Clock span) const
 /* The progress tells that a request is over some time after its message has come: it handles it, runs the schedule of the
    collective, polls on. A call that waits for the message itself has this time in its epilog, so it is taken from a receive of the
    function split file, no more than the trace has between this record and the one before it (gap). No file: 0 */
-PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, PEAT_Clock gap) const
+PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, PEAT_Message_Size size, PEAT_Clock gap) const
 {
     if (gap <= 0 || request == NULL)
         return 0;
     const PET_Transports t = request->get_pre_transport()->t_id;
-    const PEAT_Message_Size size = __max__(request->t_bytes, (PEAT_LNum)0);
     for (PEAT_MPI_Func_ID func : {MPIC_RECV_ID, MPI_RECV_ID}) {
         PET_Time_Parts parts;
         if (get_core()->get_func_split()->get_func_split(t, PET_Func_ID_Pair(func, func), 2, size, parts))
@@ -767,7 +766,7 @@ PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, 
      messages. A pass costs as much as an empty message: most of both is the yield of the processor */
 PEAT_Clock PET_Completion_Event::get_pass_before_message(PET_ToR_Event *request, PEAT_Clock gap) const
 {
-    return get_rank()->schedule_over_in == ids[0] ? get_work_after_arrival(request, gap) : 0;
+    return get_rank()->schedule_over_in == ids[0] ? get_work_after_arrival(request, 0, gap) : 0;
 }
 /* - the copy of a rendezvous message with the answer to its sender. Known only when the message is over */
 PEAT_Clock PET_Completion_Event::get_copy_before_message(const PET_ToR_Event *request) const
@@ -835,7 +834,10 @@ PEAT_Bool PET_Completion_Event::initiate()
             if (!started.empty()) {
                 PET_ToR_Event *request = static_cast<PET_ToR_Event *>(started.front().event);
                 const PEAT_Clock gap = e_time.func.in - floor;
-                work_after_arrival = get_work_after_arrival(request, gap);
+                // a sent message and a rendezvous one have no copy out of a cell here
+                const PEAT_Bool is_copied = request->check_real_rx() && !request->is_rdv(PET_DIRECTION_RX) &&
+                                             request->get_pre_transport()->t_id != PET_TRANSPORT_SELF; // both copies are in its transfer
+                work_after_arrival = get_work_after_arrival(request, is_copied ? __max__(request->t_bytes, (PEAT_LNum)0) : 0, gap);
                 if (work_after_arrival > 0 && get_core()->get_pe_type() == 0) {
                     floor += get_pass_before_message(request, gap - work_after_arrival);
                     copy_from = floor;

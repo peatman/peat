@@ -35,6 +35,7 @@ class PET_Transport
 
   public:
     PET_Ext_Transport_Environment te_orig[PET_TRANSPORT_MAX];
+    PEAT_Bool has_self = false; // the profile has the lines of PET_TRANSPORT_SELF
     PET_Parameters globals;
     std::map<PEAT_Num, std::map<PEAT_MPI_Func_ID, Function_Environment>> func_env; // either statistical or real
     PET_Transport(const PET_Parameters &glob, const PEAT_FREQ timeline_freq, const PEAT_FREQ trace_cpu_freq, const PEAT_FREQ target_cpu_freq);

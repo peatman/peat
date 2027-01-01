@@ -24,7 +24,7 @@
 # SMOKE_PMAT_RANKS (default "1 2 4"), each the same way in its own <test>.<names|ids>/pmat<N> (log pmat<N>/mat.log). It
 # must exit 0, finish processing, report ("Rank:<r> is handling rank <t>.", printed only by a PEAT_MPI build) every trace
 # rank exactly once from the right one of its N ranks (t % N) - a serial mat run under the launcher would not - and
-# write the same output as serial mat: .mpi/.trace.info identical after unpacking, .bind the same records after
+# write the same output as serial mat: .mpi/.trace.info identical after unpacking (but for record 86, the number of mat's ranks), .bind the same records after
 # concatenating and sorting all bind files. Differences are printed and kept in pmat<N>/compare/.
 # pmat is experimental: its failures are reported ("PMAT FAIL", a ::warning:: annotation on GitHub Actions) but do not
 # change the exit status, unless SMOKE_PMAT_STRICT=1.
@@ -174,7 +174,8 @@ compare_out() {
         same=1; echo "      $tag: different output files (< serial, > $tag):"; sed 's/^/        /' "$cmp/files.diff"; }
     for f in $(cd "$ref" && ls | grep -v '\.bind\.') ; do
         [ -f "$new/$f" ] || continue
-        if ! diff <(unpack "$ref/$f") <(unpack "$new/$f") > "$cmp/$f.diff" ; then
+        # record 86 of .trace.info is the number of mat's ranks: it has to be that of this run, not of the serial one
+        if ! diff <(unpack "$ref/$f" | { [[ $f == *.trace.info* ]] && sed "s/^86|1|/86|${tag#pmat}|/" || cat ; }) <(unpack "$new/$f") > "$cmp/$f.diff" ; then
             same=1
             nd=$(grep -c '^[<>]' "$cmp/$f.diff")
             echo "      $tag: $f differs ($nd lines; line numbers serial,$tag; < serial, > $tag):"

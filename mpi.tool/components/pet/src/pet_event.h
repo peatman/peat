@@ -391,6 +391,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool nested_is_own_work() const;                  // false: its nested records are progress of other calls
     const char *parts_source() const;                      // where prolog and epilog come from, for the trace written
     void measure_cpu_parts();                              // cpu_prolog, cpu_epilog
+    PEAT_Bool split_without_transfers();                   // the transport is traced and has nothing in this call; false: it cannot tell
     PEAT_Bool split_by_profile();                          // false: the function split file does not have this call
     PEAT_Bool get_split_key(PET_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size); // its entry there; false: none, not a call that transfers
     void split_by_polls();                                 // a completion with nested records: waiting begins with the first poll
@@ -924,7 +925,7 @@ struct PET_ToR_Event : public PET_Local_Event {
         PET_Transport_Environment *env = get_pre_transport();
         if (type == PET_TT_INTER && env->t_id == PET_TRANSPORT_NIC)
             return true;
-        if (type == PET_TT_INTRA && (env->t_id == PET_TRANSPORT_DDR || env->t_id == PET_TRANSPORT_QPI || env->t_id == PET_TRANSPORT_HBM))
+        if (type == PET_TT_INTRA && (env->t_id == PET_TRANSPORT_DDR || env->t_id == PET_TRANSPORT_QPI || env->t_id == PET_TRANSPORT_HBM || env->t_id == PET_TRANSPORT_SELF))
             return true;
         return false;
     }
@@ -1363,7 +1364,7 @@ struct PET_Completion_Event : public PET_Start_Event {
     virtual PEAT_Bool estimate(Estimation_Event *event);
     virtual PEAT_Bool duration_from_records() const { return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; } // those two are local calls
     PEAT_Clock work_after_arrival = 0; // of a release inside of another call: what the progress does between the message and it
-    PEAT_Clock get_work_after_arrival(PET_ToR_Event *request, PEAT_Clock gap) const;
+    PEAT_Clock get_work_after_arrival(PET_ToR_Event *request, PEAT_Message_Size size, PEAT_Clock gap) const;
     PEAT_Clock get_pass_before_message(PET_ToR_Event *request, PEAT_Clock gap) const;
     PEAT_Clock get_copy_before_message(const PET_ToR_Event *request) const;
     PEAT_Bool ends_schedule(PET_ToR_Event *request) const;

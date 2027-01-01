@@ -43,7 +43,8 @@ struct PET_Switch {
    Names may have a range: leaf[1-4], node[1-8,12]. A name that is no switch is a node. link connects every one of the left names with
    every one of the right ones, count links each; bw and count are those of each direction. A link without bw is as fast as the
    transport profile says for the message that goes through it.
-   buffer: the bytes that stand before a busy port, a message that comes there waits for them. That of a link (both ends) goes before that of the switch.
+   buffer: the bytes that stand before a busy port, a message that comes there waits for them, for a unit of every flow that
+   stands there at least. That of a link (both ends) goes before that of the switch.
    route: static - a pair of nodes has one of the shortest paths, chosen by the receiver; spread - its messages use all of them evenly.
    profile latency: that of the switches the latency of the transport profile has in it already. */
 class PET_Fabric
@@ -107,7 +108,8 @@ class PET_Fabric
    A long transfer is a flow: it goes through all links of its path at once. All flows get the same speed until some link or switch on their
    way is full, those going through it keep that speed, the others share what is left (max-min fairness). The speeds change only when a
    transfer begins or ends. The channels of the sender and the receiver are links too, so the receiving part of a flow only comes its
-   latency later. A flow that comes to a full link with a buffer begins when the bytes standing there have gone through.
+   latency later. A flow that comes to a full link with a buffer begins when the bytes standing there have gone through, but for a unit of
+   every flow there: it takes turns with them, that is in its speed.
 
    A short one (a unit at most; RTS, CTS and ACK too) is a packet: it goes from link to link. Its beginning is passed on before its end has come
    (cut-through). Before every link it waits for the packets that came there earlier and for the bytes of the flows that stand there. The packets
@@ -193,6 +195,7 @@ class Fabric_Timeline : public TE_Timeline
     TE_Event tw_event, tr_event;         // the last predictions
     std::vector<PEAT_Float> capacity_left, load; // by the resource, for share(); the first one also tells what is full
     std::vector<PEAT_Num> flows_num;             // by the resource
+    std::vector<char> filled;                    // by the resource: the flows alone make it full, for share()
 
     PEAT_Float get_speed(size_t resource, PEAT_Float bw) const; // of all its lines; bw: of a transfer alone
     PEAT_Bool is_full(size_t resource) const;
@@ -202,6 +205,7 @@ class Fabric_Timeline : public TE_Timeline
     void move_packets(State &s, PEAT_Bool write);
     PEAT_Float enter_queue(State &s, size_t resource, const Packet &packet, PEAT_Float time, PEAT_Float flows_wait, PEAT_Bool write);
     PEAT_Float get_standing_bytes(const State &s, size_t resource, PEAT_Num &transfers) const;
+    PEAT_Float get_queue(const State &s, size_t resource, PEAT_Float &units) const;
     PEAT_Float get_flows_wait(State &s, size_t resource, PEAT_Float bw);
     void count_use(const State &s, PEAT_Float time);
     End run(State &s, PEAT_Clock clk, PEAT_Bool write);

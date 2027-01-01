@@ -231,10 +231,11 @@ PET_Event *PET_Core::get_event(const PEAT_Rank rank, String_Split &trace_line_MP
         return NULL;
     }
     if (trace_line_TRC.size() < 2) {
+        close_open_sync_regions(rank);
         if (!input_MPI->is_file_good(rank)) {
             set_rank_read(rank);
+            set_rank_finished(rank); // nothing follows its last events: they may be deleted too
         }
-        close_open_sync_regions(rank);
         return NULL;
     }
 
@@ -555,6 +556,11 @@ void PET_Core::move_following_events(PEAT_Clock sub_t, PET_Event *event)
     }
     return;
 }
+PEAT_Bool PET_Core::is_transport_traced(const PET_Event &event) const
+{
+    const PET_Rank &pet_rank = nodes.at(event.node).ranks.at(event.rank);
+    return has_transport_records(event.rank) && !pet_rank.shm_unseen && !pet_rank.net_unseen;
+}
 #if 1
 PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
 {
@@ -593,6 +599,10 @@ PEAT_Bool PET_Core::read_transport_events(PET_Event *event)
         extract(evt.l_num_calls, trace_line_f.at(8), 10);
         update_time_predictor(transport_tsc_corrector[rank], &evt, NULL);
         PET_Rank &pet_rank = nodes.at(node).ranks.at(rank);
+        if (evt.shows_shm())
+            pet_rank.shm_unseen = false;
+        if (evt.shows_net())
+            pet_rank.net_unseen = false;
         const PEAT_Clock in = evt.ut_time.func.in, out = evt.ut_time.func.out;
         PEAT_Clock inner = 0, outer = 0;
         get_record_cost(evt.func_id, evt.func_id, inner, outer);

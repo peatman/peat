@@ -59,7 +59,13 @@ void PET_Transport::read_transport_profile(const std::string &dir, const std::st
             }
         }
     } 
-    
+    has_self = te_orig[PET_TRANSPORT_SELF].initialized;
+    if (!has_self) { // not measured: the memory of the node
+        const PET_Transports memory = globals.HBM_enabled ? PET_TRANSPORT_HBM : PET_TRANSPORT_DDR;
+        te_orig[PET_TRANSPORT_SELF] = te_orig[memory];
+        te_orig[PET_TRANSPORT_SELF].t_id = PET_TRANSPORT_SELF;
+        te_corr_orig[PET_TRANSPORT_SELF] = te_corr_orig[memory];
+    }
     for (int i = 0; i < PET_TRANSPORT_MAX; i++) {
         if (!te_orig[i].initialized) {
             // create dummy transenv
@@ -142,7 +148,7 @@ void PET_Transport::convert_profiles()
                         PEAT_Ratio freq_s_ratio = (PEAT_Float)timer_freq / (PEAT_Float)size_it->frequency;
                         tmp.message_size = size_it->message_size;
                         tmp.general_bw = (PEAT_BW)cte_orig.general_bw * (size_it->general_bw) / freq_s_ratio;
-                        tmp.general_lat = (PET_LAT)(cte_orig.general_lat * (size_it->mult_lat) * freq_s_ratio);
+                        tmp.general_lat = __max__((PET_LAT)(cte_orig.general_lat * (size_it->mult_lat) * freq_s_ratio), (PET_LAT)1); // 1 ns may be less than a tick after the conversions
                         tmp.cross_packet_delay = (PEAT_Float)(cte_orig.cross_packet_delay * freq_ratio * cpu_ratio);
                         tmp.min_pre_delay = (PET_LAT)(size_it->min_pre_delay * freq_s_ratio * cpu_ratio);
                         tmp.min_post_delay = (PET_LAT)(size_it->min_post_delay * freq_s_ratio * cpu_ratio);

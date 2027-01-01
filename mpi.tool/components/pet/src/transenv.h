@@ -27,6 +27,7 @@ enum PET_Transports {
     PET_TRANSPORT_QPI,
     PET_TRANSPORT_NIC,
     PET_TRANSPORT_COLLECTIVE,
+    PET_TRANSPORT_SELF, // messages of a rank to itself: its processor copies them into the cells of the queue and out of them
     PET_TRANSPORT_MAX
 };
 inline PET_Transports t_inc(PET_Transports s)

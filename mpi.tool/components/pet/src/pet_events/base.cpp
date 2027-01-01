@@ -312,8 +312,12 @@ PEAT_Bool PET_Event::split_from_records()
     if (get_event_type() == PET_EVENT_TYPE_COMPLETION)
         split_by_polls();
     measure_cpu_parts();
-    if (!parts_measured && split_by_profile())
-        parts_from_profile = true;
+    if (!parts_measured) {
+        if (split_without_transfers())
+            parts_measured = true; // after measure_cpu_parts(): it is no sample for the profile
+        else if (split_by_profile())
+            parts_from_profile = true;
+    }
     o_event_parts = event_parts;
     o_time.pe.in = o_time.mpi.in + o_event_parts.prolog;
     o_time.pe.out = o_time.mpi.out - o_event_parts.epilog;
@@ -411,6 +415,34 @@ PEAT_Bool PET_Event::get_split_key(PET_Transports &t, PEAT_Rank &num_ranks, PEAT
     default:
         return false;
     }
+}
+/* The transport of the rank is traced and no record of it is in this call: it transferred nothing and waited for nothing, all of it is cpu
+   time. One-sided operations and collectives may move the data through the shared memory without a record, an operation started
+   by MPI_Start(all) has no window of its own: nothing is known about those */
+PEAT_Bool PET_Event::split_without_transfers()
+{
+    if (get_core()->no_estimation() || !get_core()->is_transport_traced(*this) || !transport_events.empty() || !init_ids.empty())
+        return false;
+    switch (get_event_type()) {
+    case PET_EVENT_TYPE_TOR:
+        if (static_cast<PET_ToR_Event *>(this)->moves_nothing())
+            return false;
+        break;
+    case PET_EVENT_TYPE_COMPLETION:
+        if (!duration_from_records() || static_cast<PET_Completion_Event *>(this)->is_request_release())
+            return false;
+        if (has_nested()) // its parts are around its records already
+            return true;
+        break;
+    case PET_EVENT_TYPE_START:
+        break;
+    default:
+        return false;
+    }
+    event_parts.prolog = e_time.mpi.duration();
+    event_parts.meat = event_parts.epilog = 0;
+    nested_in_prolog = __min__(nested_time(e_time.mpi.out), event_parts.prolog);
+    return true;
 }
 PEAT_Bool PET_Event::split_by_profile()
 {
@@ -1181,6 +1213,8 @@ PEAT_Bool PET_Event::split_event()
         event_parts.meat = e_time.mpi.duration() - event_parts.prolog - event_parts.epilog;
         parts_measured = true;
         measure_cpu_parts();
+    } else if (split_without_transfers()) {
+        parts_measured = true; // no sample for the profile: without measure_cpu_parts()
     } else if (split_by_profile()) {
         parts_from_profile = true;
     } else {

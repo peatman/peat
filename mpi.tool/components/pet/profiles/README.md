@@ -22,7 +22,7 @@ the memory, one on each of two nodes measure the network. Nothing else should ru
 ```
 export PEAT_TRACTOR_WRITE_TRACE=1 PEAT_TRACTOR_STORE_MAP=1 PEAT_TRACTOR_PRINT_FUNC_NAMES=1
 export MPICH_POSIX_NUM_COLLS_THRESHOLD=1000000000        # MPICH, see below
-mpiexec -n 2 -bind-to core -genv LD_PRELOAD <dir>/libtractor.<mpi>.so ./tune_pet 16 20401 1f
+mpiexec -n 2 -bind-to core -genv LD_PRELOAD <dir>/libtractor.<mpi>.so ./tune_pet 16 60401 1f
 ```
 
 - **Two nodes**: add `PEAT_TRACTOR_USE_PTPD=1`, their clocks differ and the PTP daemon records by how much. Gather the trace files of
@@ -43,9 +43,12 @@ The arguments of tune_pet are the radix of the two masks, the mask of the tests 
 | 40 | MPI_Start of a send | | 8000 | MPI_Allgather: MPIC_Sendrecv |
 | 80 | MPI_Start of a synchronous send | | 10000 | MPI_Iallgather: MPIC_Isend, MPIC_Irecv |
 | 200 | MPI_Startall | | **20000** | **ping-pong: the latency, always include it** |
+| 40000 | MPI_Sendrecv of a rank to itself, on one node | | | |
 
 The estimation reads the lines of the blocking sends: MPI_Isend takes the one of MPI_Send, MPIC_Isend and MPIC_Sendrecv the one of MPIC_Send.
-So `20401` is enough for most programs, `3ffff` is everything.
+So `20401` is enough for most programs, `7ffff` is everything. Add `40000` (`60401`) to the run on one node for programs with
+MPI_Alltoall or other messages of a rank to itself. Take that trace with transport records (see above): without them the whole cost of
+MPI_Sendrecv counts as the CPU time of the message.
 
 Sizes, bit by bit: 1 - up to 16 bytes, 2 - 64, 4 - 512, 8 - 4 KB, 10 - 128 KB, 20 - 1 MB, 40 - 64 MB, 80 - 256 MB, 100 - 1 GB. `1f` is up to
 128 KB, `3f` up to 1 MB.
@@ -57,6 +60,10 @@ Environment of tune_pet:
   profile of each kind if the programs differ in it
 - `PET_TUNE_SPREAD=<KB>` - other buffers every time, for programs with more data than their caches hold
 - `PET_TUNE_TOUCH=0` - do not touch the buffers between the calls (a program does)
+- `PET_SEND_DELAY=<us>` - sleep before every send, 0 by default; set it for a calibration, 1 is enough on one node. Without it the sender of
+  a stream overtakes the receiver, waits for a free cell of the shared memory and leaves the call through the progress engine: such an
+  MPI_Send has an epilog of 660 ns instead of 30 (a laptop), which pet then takes for the work of every send
+- `PET_RECV_DELAY=<us>`, `PET_WAIT_DELAY=<us>` - the same before the receives and before the waits
 
 ### 2. mat, then pet -g
 
@@ -118,7 +125,7 @@ tables of all measured sizes, in ticks of the timer. pet does not read them.
 | Field | Meaning | Written by `pet -g` |
 |---|---|---|
 | 1 | 80 | |
-| 2 | transport: 0 DDR, 1 HBM, 2 link between sockets, 3 network | |
+| 2 | transport: 0 DDR, 1 HBM, 2 link between sockets, 3 network, 5 messages of a rank to itself (without this line: the memory, 0 or 1). 4 is not used here | |
 | 3 | parallel: 1 - messages do not hinder each other, 0 - they share the channel, for a network that of the receiving node too | 1 for memory, 0 for others |
 | 4 | packet, bytes: a message takes whole packets | default |
 | 5 | unit, bytes: the messages in a shared channel take turns by units | default, 4096 for a network |
@@ -126,7 +133,7 @@ tables of all measured sizes, in ticks of the timer. pet does not read them.
 | 7 | frequency of the CPU times of this line, Hz | measured |
 | 8 | frequency of the bandwidth and the latency, Hz: 1000000000 makes them bytes per ns and ns | 1000000000 |
 | 9 | bandwidth | measured |
-| 10 | latency | measured, needs the ping-pong |
+| 10 | latency | measured, needs the ping-pong; 1 for transport 5, a rank waits for nobody there |
 | 11-14 | left number, left ratio, right number, right ratio: factor of the bandwidth by the ranks on a NUMA node, a line between the two | 0:1.00:1:1.00, no correction |
 | 15 | delay added to every unit when several messages share the channel | 0.0 |
 | 16-23 | CPU time before and after the transfer: min, avg, median, max, a pair each | measured |
@@ -160,7 +167,8 @@ awk -F: -v OFS=: '$1 == 80 && $2 == 3 { $27 = 1; $28 = 1 } { print }' measured.i
 - **`84:key:value`**: where it was measured: cpu_freq, cpu, memory, nic, transport, mpi. Fill in what is `unknown`. cpu_freq is used in the
   estimation, keep it right.
 - **`83:transport:frequency:function:parent:ranks`**, then for each size `:size:calls` and prolog and epilog of min, avg, median and max: the CPU
-  clocks of the call before and after the transfer.
+  clocks of the call before and after the transfer. The epilog of a receive has the copy of a short message out of the queue of shared memory in it, so it
+  grows with the size up to the eager threshold. The latency of the `*.in` file does not have this copy: use the two files of one run together.
 - **`85:cpu_freq:function:parent:inner:outer`**: the cost of a trace record that its own stamps miss, in clocks. It is measured apart, by comparing
   traced and untraced runs, and is not written by `pet -g` (with `-f` it copies the lines it was given). `*` is any function.
 

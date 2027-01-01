@@ -149,6 +149,8 @@ class PET_Rank
         PEAT_Clock before; // the sum of those before it
     };
     PEAT_Clock transport_read_till = -1; // as traced
+    // the messages of the rank go through it, but the transport trace has had no record of it yet: its layer may be not traced
+    PEAT_Bool shm_unseen = false, net_unseen = false;
     std::map<PEAT_Thread, std::deque<Transport_Record_Cost>> transport_costs; // in the order of their begin
     void add_transport_cost(PEAT_Thread thread, PEAT_Clock in, PEAT_Clock cost);
     PEAT_Clock without_transport_cost(PEAT_Thread thread, PEAT_Clock clk) const; // the time as traced -> without the tracer's time

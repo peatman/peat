@@ -131,6 +131,7 @@ PEAT_Message_Size get_effective_size(PET_Transports t, PEAT_Message_Size message
     case PET_TRANSPORT_DDR:
     case PET_TRANSPORT_HBM:
     case PET_TRANSPORT_QPI:
+    case PET_TRANSPORT_SELF:
         if (message_size <= 64)
             return 64;
         return message_size - message_size % 64 + 64 * ((message_size % 64) > 0);
@@ -822,8 +823,8 @@ static PEAT_BW separate_cpu_time(std::map<PEAT_Message_Size, PET_Transport_Stat>
     for (auto &item : stats) {
         PET_Transport_Stat &stat = item.second;
         PEAT_Ratio transfer = stat.message_size * clocks_per_byte; // an eager size: by the common bandwidth
-        if (stat.is_rdv && (fitted || rdv_wait > 0))
-            transfer = __max__(stat.min_val - cpu_time * cpu_divider[1][stat.is_acked], 1.0);
+        if (stat.is_rdv && (fitted || rdv_wait > 0)) // the usual copy: the shortest one is that of data that happened to be in the cache
+            transfer = __max__(stat.median_val - cpu_time * cpu_divider[1][stat.is_acked], 1.0);
         else if (!fitted && item.first > best_size)
             transfer = stat.min_val * best_bw * clocks_per_byte;
         PEAT_Ratio not_cpu = transfer; // what is taken off the times below
@@ -845,7 +846,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
 {
     PEAT_Bool is_empty = true;
     PEAT_Clock latency[PET_TRANSPORT_MAX];
-    PEAT_Message_Size eager_threshold[PET_TRANSPORT_MAX]; // 0: unknown
+    PEAT_Message_Size eager_threshold[PET_TRANSPORT_MAX] = {}; // 0: unknown
     std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat[PET_TRANSPORT_MAX];
     std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>> transport_stat_corrected[PET_TRANSPORT_MAX];
     std::map<PET_Func_ID_Pair, PEAT_BW> most_bw_corrected[PET_TRANSPORT_MAX];
@@ -878,12 +879,21 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
         case PET_TRANSPORT_NIC:
             is_smp = false;
             break;
+        case PET_TRANSPORT_SELF:
+            is_smp = true;
+            break;
         default:
             assert(0);
         }
-        latency[t] = stat.get_latency(t);
+        latency[t] = t == PET_TRANSPORT_SELF ? 0 : stat.get_latency(t); // the rank waits for nobody there
         const PEAT_Bool eager_given = is_smp ? globals.smp_eager_given : globals.nic_eager_given;
         eager_threshold[t] = eager_given ? get_eager_threshold(is_smp, false) : find_eager_threshold(stat_local, latency[t] > 0 ? latency[t] : 1);
+        if (t == PET_TRANSPORT_SELF && !eager_given) { // one threshold for the node; without a wait for the receiver there is no jump to see it by
+            eager_threshold[t] = 0;
+            for (PET_Transports other : {PET_TRANSPORT_DDR, PET_TRANSPORT_HBM, PET_TRANSPORT_QPI})
+                if (eager_threshold[t] == 0)
+                    eager_threshold[t] = eager_threshold[other];
+        }
         // what the events were estimated with does not matter here: the sizes are sorted by the threshold found
         const PEAT_Message_Size rdv_from = eager_threshold[t] > 0 ? eager_threshold[t] : get_eager_threshold(is_smp, false);
         for (std::map<PET_Func_ID_Pair, std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>>::const_iterator func_stat_it = stat_local.cbegin(); func_stat_it != stat_local.cend(); ++func_stat_it) {
@@ -891,6 +901,8 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             PEAT_MPI_Func_ID func_id = fid_pair.id;
             PEAT_MPI_Func_ID parent_func_id = fid_pair.parent_id;
             if (!(global_func_id.check_tx(func_id) && global_func_id.check_tx(parent_func_id)))
+                continue;
+            if (t == PET_TRANSPORT_SELF && !global_func_id.check_rx(func_id)) // the copy out of the queue is in another call, this one tells no bandwidth
                 continue;
             for (std::map<PEAT_Rank, std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>>::const_iterator ranks_stat_it = func_stat_it->second.cbegin(); ranks_stat_it != func_stat_it->second.cend(); ++ranks_stat_it) {
                 for (std::map<PEAT_Message_Size, std::map<PEAT_Message_Size, std::list<MPI_Event_Stat>>>::const_iterator send_stat_it = ranks_stat_it->second.cbegin(); send_stat_it != ranks_stat_it->second.cend(); ++send_stat_it) {
@@ -1024,12 +1036,15 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
     const PEAT_FREQ cpu_freq = ptp->get_trace_cpu_freq(0) > 0 ? ptp->get_trace_cpu_freq(0) : timer_freq;
     const PEAT_Ratio clocks_per_tick = (PEAT_Ratio)cpu_freq / (PEAT_Ratio)timer_freq;
     // is_rdv is_acked
-    PEAT_Ratio cpu_clock_divider[2][2] = {
+    const PEAT_Ratio other_rank_divider[2][2] = {
         {1, 1.5},
         {1.5, 2},
     };
+    // a rank handles the RTS and the CTS of a message to itself inside of the measured call: its CPU time is there once, for the whole message
+    const PEAT_Ratio self_divider[2][2] = {{1, 1}, {1, 1}};
     for (PET_Transports t = PET_TRANSPORT_DDR; t < PET_TRANSPORT_MAX; t = t_inc(t)) {
         transport_stat_corrected[t] = transport_stat[t];
+        const PEAT_Ratio (&cpu_clock_divider)[2][2] = t == PET_TRANSPORT_SELF ? self_divider : other_rank_divider;
         if (t == PET_TRANSPORT_COLLECTIVE)
             continue;
         for (std::map<PET_Func_ID_Pair, std::map<PEAT_Message_Size, PET_Transport_Stat>>::iterator funcid_it = transport_stat[t].begin(); funcid_it != transport_stat[t].end(); ++funcid_it) {
@@ -1160,10 +1175,14 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
             PEAT_Ratio ratio_bw = most_bw_corrected[t].at(bw_pair) / most_bw_all, ratio_lat = 1.0;
             PEAT_Clock rts_size = PET_CONTROL_SIZE;
             corrections += peat_format(":{}:{:.6g}:{:.6g}", rts_size, ratio_bw, ratio_lat);
-            corrections += peat_format(":{}:{}", (PET_LAT)global_min_pre_delay, (PET_LAT)global_min_post_delay);
-            corrections += peat_format(":{}:{}", (PET_LAT)global_avg_pre_delay, (PET_LAT)global_avg_post_delay);
-            corrections += peat_format(":{}:{}", (PET_LAT)global_median_pre_delay, (PET_LAT)global_median_post_delay);
-            corrections += peat_format(":{}:{}", (PET_LAT)global_max_pre_delay, (PET_LAT)global_max_post_delay);
+            if (t == PET_TRANSPORT_SELF)
+                corrections += ":0:0:0:0:0:0:0:0";
+            else {
+                corrections += peat_format(":{}:{}", (PET_LAT)global_min_pre_delay, (PET_LAT)global_min_post_delay);
+                corrections += peat_format(":{}:{}", (PET_LAT)global_avg_pre_delay, (PET_LAT)global_avg_post_delay);
+                corrections += peat_format(":{}:{}", (PET_LAT)global_median_pre_delay, (PET_LAT)global_median_post_delay);
+                corrections += peat_format(":{}:{}", (PET_LAT)global_max_pre_delay, (PET_LAT)global_max_post_delay);
+            }
             std::string &delays = general_delays[fid_pair];
             delays += peat_format(":{}:{}", (PET_LAT)global_min_pre_delay, (PET_LAT)global_min_post_delay);
             delays += peat_format(":{}:{}", (PET_LAT)global_avg_pre_delay, (PET_LAT)global_avg_post_delay);
@@ -1178,7 +1197,7 @@ void PET_Core::write_transport_profile(const std::string &name, const Event_Set_
         // or units (see SEQ_Timeline::get_unit_length): the packet is the one the bandwidth was measured in. In memory
         // messages do not hinder each other, elsewhere they share the channel unit by unit
         const PEAT_Message_Size packet = get_effective_size(t, 64);
-        const PEAT_Bool in_memory = t == PET_TRANSPORT_DDR || t == PET_TRANSPORT_HBM;
+        const PEAT_Bool in_memory = t == PET_TRANSPORT_DDR || t == PET_TRANSPORT_HBM || t == PET_TRANSPORT_SELF;
         const PEAT_Message_Size unit = in_memory ? packet : 4096;
         // a network may be shared memory in fact (libfabric shm): to be set by hand
         const PET_Copied_By copied_by = t == PET_TRANSPORT_NIC ? PET_COPIED_BY_ADAPTER : PET_COPIED_BY_RECEIVER;

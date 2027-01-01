@@ -409,6 +409,8 @@ class PET_Core
     PEAT_Time_Event get_traced_time(const PET_Event &event) const;
     // the rank has a transport file: the transport layer was traced
     PEAT_Bool has_transport_records(PEAT_Rank rank) const { return globals.pe_transport_files_in_rank.count(rank) != 0; }
+    // all layers the messages of the rank go through are in it: a call without records has transferred nothing
+    PEAT_Bool is_transport_traced(const PET_Event &event) const;
     PEAT_Bool update_time_predictor(PEAT_Clock &, PET_Time_Event *, PET_Event *);
     PEAT_Signed_Num get_pe_type() { return globals.progress_engine; }
     int get_partitioned_mode() const { return globals.partitioned_mode; }
