@@ -60,10 +60,11 @@ Environment of tune_pet:
   profile of each kind if the programs differ in it
 - `PET_TUNE_SPREAD=<KB>` - other buffers every time, for programs with more data than their caches hold
 - `PET_TUNE_TOUCH=0` - do not touch the buffers between the calls (a program does)
-- `PET_SEND_DELAY=<us>` - sleep before every send, 0 by default; set it for a calibration, 1 is enough on one node. Without it the sender of
+- `PET_SEND_DELAY=<us>` - busy wait before every send (then the buffer is written, then the message is sent), 0 by default; set it for
+  a calibration, 5 on one node (on a laptop 2 was enough, 1 was not). Without it the sender of
   a stream overtakes the receiver, waits for a free cell of the shared memory and leaves the call through the progress engine: such an
   MPI_Send has an epilog of 660 ns instead of 30 (a laptop), which pet then takes for the work of every send
-- `PET_RECV_DELAY=<us>`, `PET_WAIT_DELAY=<us>` - the same before the receives and before the waits
+- `PET_RECV_DELAY=<us>`, `PET_WAIT_DELAY=<us>` - the same before the receives (before the received data is read) and before the waits
 
 ### 2. mat, then pet -g
 

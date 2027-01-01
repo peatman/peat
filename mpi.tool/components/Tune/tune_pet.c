@@ -55,6 +55,21 @@ static char *alloc_buffer(size_t size, enum tune_pages pages)
     return buffer;
 }
 
+/* The delays of PET_SEND_DELAY, PET_RECV_DELAY and PET_WAIT_DELAY. Not usleep(): it takes more than 50 us instead of 1, and the call
+   after such a sleep is longer */
+static void busy_wait(int us)
+{
+    struct timespec t;
+    long long end;
+    if (us <= 0)
+        return;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    end = t.tv_sec * 1000000000LL + t.tv_nsec + us * 1000LL;
+    do
+        clock_gettime(CLOCK_MONOTONIC, &t);
+    while (t.tv_sec * 1000000000LL + t.tv_nsec < end);
+}
+
 /* Between the calls a program reads what it has received and writes what it will send: the caches are then as in the program, not
    as after the copies of the call before. A byte of every cache line, as IMB-P2P does. PET_TUNE_TOUCH=0: the buffers are left alone */
 static int is_touched = 1;
@@ -241,17 +256,14 @@ int main(int argc, char **argv)
                         printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                     for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, rank & 1 ? NULL : buf, j);
                             if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
                                 MPI_Recv(buf, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
                                 buf[0] = 0;
                             } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
                                 MPI_Send(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD);
                             }
                         }
@@ -276,16 +288,13 @@ int main(int argc, char **argv)
                         printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                     for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, rank & 1 ? NULL : buf, j);
                             if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
                                 MPI_Recv(buf, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
                             } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
                                 MPI_Ssend(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD);
                             }
                         }
@@ -338,19 +347,15 @@ int main(int argc, char **argv)
                         printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                     for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, rank & 1 ? NULL : buf, j);
                             if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
                                 MPI_Recv(buf, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
                             } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
                                 MPI_Isend(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD, &req);
-                                if (wait_delay > 0)
-                                    usleep(wait_delay);
+                                busy_wait(wait_delay);
                                 MPI_Wait(&req, &status);
                             }
                         }
@@ -375,19 +380,15 @@ int main(int argc, char **argv)
                         printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                     for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, rank & 1 ? NULL : buf, j);
                             if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
                                 MPI_Recv(buf, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
                             } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
                                 MPI_Issend(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD, &req);
-                                if (wait_delay > 0)
-                                    usleep(wait_delay);
+                                busy_wait(wait_delay);
                                 MPI_Wait(&req, &status);
                             }
                         }
@@ -443,17 +444,13 @@ int main(int argc, char **argv)
                             MPI_Send_init(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD, &req);
                         }
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, rank & 1 ? NULL : buf, j);
                             if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
                                 MPI_Recv(buf, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
                             } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
                                 MPI_Start(&req);
-                                if (wait_delay > 0)
-                                    usleep(wait_delay);
+                                busy_wait(wait_delay);
                                 MPI_Wait(&req, &status);
                             }
                         }
@@ -483,17 +480,13 @@ int main(int argc, char **argv)
                             MPI_Ssend_init(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD, &req);
                         }
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, rank & 1 ? NULL : buf, j);
                             if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
                                 MPI_Recv(buf, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
                             } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
                                 MPI_Start(&req);
-                                if (wait_delay > 0)
-                                    usleep(wait_delay);
+                                busy_wait(wait_delay);
                                 MPI_Wait(&req, &status);
                             }
                         }
@@ -590,17 +583,10 @@ int main(int argc, char **argv)
                             // MPI_Recv_init( buf2, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &reqs[1] );
                         }
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, rank & 1 ? NULL : buf, j);
-                            if (!(rank & 1)) {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
-                            } else {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
-                            }
                             MPI_Startall(1, reqs);
-                            if (wait_delay > 0)
-                                usleep(wait_delay);
+                            busy_wait(wait_delay);
                             MPI_Waitall(1, reqs, statuses);
                         }
                         MPI_Request_free(&reqs[0]);
@@ -652,16 +638,10 @@ int main(int argc, char **argv)
                         printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                     for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank & 1 ? buf : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, rank & 1 ? NULL : buf, j);
-                            if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
-                            } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
-                            }
                             MPI_Bcast(buf, j, MPI_CHAR, 0, MPI_COMM_WORLD);
                         }
                     }
@@ -691,16 +671,10 @@ int main(int argc, char **argv)
                             break;
                         }
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank ? buf2 : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, rank ? NULL : buf, j);
-                            if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
-                            } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
-                            }
                             MPI_Scatter(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, 0, MPI_COMM_WORLD);
                         }
                     }
@@ -730,24 +704,21 @@ int main(int argc, char **argv)
                         printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                     for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : 10); // the receives are posted first
                             touch_buffers(rank & 1 ? buf : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, rank & 1 ? NULL : buf, j);
                             int cur_req;
                             if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
                                 for (cur_req = 0; cur_req < num_reqs; cur_req++) {
                                     MPI_Irecv(buf, j, MPI_CHAR, MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &requests[cur_req]);
                                 }
                             } else {
-                                usleep(10);
                                 for (cur_req = 0; cur_req < num_reqs; cur_req++) {
                                     MPI_Isend(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD, &requests[cur_req]);
                                 }
                             }
-                            if (wait_delay > 0)
-                                usleep(wait_delay);
+                            busy_wait(wait_delay);
                             MPI_Waitall(num_reqs, requests, statuses);
                         }
                     }
@@ -791,8 +762,7 @@ int main(int argc, char **argv)
                                     MPI_Isend(buf, j, MPI_CHAR, rank + 1, rank, MPI_COMM_WORLD, &requests[2 * cur_req + 1]);
                                 }
                             }
-                            if (wait_delay > 0)
-                                usleep(wait_delay);
+                            busy_wait(wait_delay);
                             MPI_Waitall(num_reqs * 2, requests, statuses);
                         }
                     }
@@ -867,24 +837,17 @@ int main(int argc, char **argv)
                             printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
                         for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
                             for (i = 0; i < iterations[k]; i++) {
+                                busy_wait(rank & 1 ? recv_delay : send_delay);
                                 touch_buffers(rank & 1 ? buf : NULL, NULL, j);
                                 next_buffers(&buf, &buf2, (long)j * size);
                                 touch_buffers(NULL, rank & 1 ? NULL : buf, j);
                                 int cur_req;
-                                if (rank & 1) {
-                                    if (recv_delay > 0)
-                                        usleep(recv_delay);
-                                } else {
-                                    if (send_delay > 0)
-                                        usleep(send_delay);
-                                }
                                 for (cur_req = 0; cur_req < num_reqs; cur_req++) {
                                     MPI_Ibcast(buf, j, MPI_CHAR, 0, smps[cur_req], &requests[cur_req * 3 + 0]);
                                     MPI_Ibcast(buf, j, MPI_CHAR, 0, masters[cur_req], &requests[cur_req * 3 + 1]);
                                     MPI_Ibcast(buf, j, MPI_CHAR, 0, worlds[cur_req], &requests[cur_req * 3 + 2]);
                                 }
-                                if (wait_delay > 0)
-                                    usleep(wait_delay);
+                                busy_wait(wait_delay);
                                 MPI_Waitall(num_reqs * 3, requests, statuses);
                             }
                         }
@@ -922,16 +885,10 @@ int main(int argc, char **argv)
                             break;
                         }
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(buf2, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, buf, j);
-                            if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
-                            } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
-                            }
                             MPI_Allgather(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, MPI_COMM_WORLD);
                         }
                     }
@@ -961,19 +918,12 @@ int main(int argc, char **argv)
                             break;
                         }
                         for (i = 0; i < iterations[k]; i++) {
+                            busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(buf2, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, buf, j);
-                            if (rank & 1) {
-                                if (recv_delay > 0)
-                                    usleep(recv_delay);
-                            } else {
-                                if (send_delay > 0)
-                                    usleep(send_delay);
-                            }
                             MPI_Iallgather(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, MPI_COMM_WORLD, &req);
-                            if (wait_delay > 0)
-                                usleep(wait_delay);
+                            busy_wait(wait_delay);
                             MPI_Wait(&req, &status);
                         }
                     }
