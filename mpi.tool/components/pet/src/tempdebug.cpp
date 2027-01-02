@@ -704,6 +704,8 @@ static PEAT_MPI_Func_ID blocking_send_of(PEAT_MPI_Func_ID func_id)
         return MPI_SSEND_ID;
     case MPIC_ISEND_ID:
         return MPIC_SEND_ID;
+    case OMPI_COLL_P2P_ISEND_ID:
+        return OMPI_COLL_P2P_SEND_ID;
     default:
         return TMPI_FUNC_ID_NONE;
     }

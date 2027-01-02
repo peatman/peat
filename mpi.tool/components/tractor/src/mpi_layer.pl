@@ -160,21 +160,18 @@ if ($properties=~/INPUT_REQUEST_SINGLE/) {
    #else
        MPI_Comm local_comm;
    #endif" if $properties =~/MPI_INTERNAL/;
-   $save_input_request="t_req=*request;";
-   $save_input_request="
+   my $request_value=($properties =~/PEAT_PROP_REQUEST_DIRECT/) ? "request" : "*request"; # MPI_Request by value or by address
+   if ($properties =~/MPI_INTERNAL/) {
+       $save_input_request="
    #ifndef _OPENMPI_
-       t_req=__msl_get_drequest((const MPID_Request *) request);
+       t_req=__msl_get_drequest((const MPID_Request *) request); // the internals of MPICH always pass a pointer to the request object
    #else
-       t_req=mpi_internal_get_request(*request); // maps OpenMPI's shared inline-completion sentinel to MPI_REQUEST_NULL
+       t_req=mpi_internal_get_request($request_value); // maps OpenMPI's shared inline-completion sentinel to MPI_REQUEST_NULL
    #endif
-   " if $properties =~/MPI_INTERNAL/;
-   $save_input_request="
-   #ifndef _OPENMPI_
-       t_req=request;
-   #else
-       t_req=mpi_internal_get_request(request); // maps OpenMPI's shared inline-completion sentinel to MPI_REQUEST_NULL
-   #endif
-   " if $properties =~/PEAT_PROP_REQUEST_DIRECT/;
+   ";
+   } else {
+       $save_input_request="t_req=$request_value;";
+   }
 
    $save_local_comms="
    #ifndef _OPENMPI_ 

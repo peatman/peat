@@ -815,6 +815,8 @@ PEAT_MPI_Func_ID PET_ToR_Event::translate_func_id(PEAT_MPI_Func_ID func_id)
         return MPI_RSEND_ID;
     case MPIC_ISEND_ID:
         return MPIC_SEND_ID;
+    case OMPI_COLL_P2P_ISEND_ID:
+        return OMPI_COLL_P2P_SEND_ID;
     case MPIC_SSEND_ID:
     case MPIC_SENDRECV_ID:
     case MPIC_SENDRECV_REPLACE_ID:
@@ -836,6 +838,8 @@ PEAT_MPI_Func_ID PET_ToR_Event::translate_parent_func_id() const
         return MPI_RSEND_ID;
     case MPIC_ISEND_ID:
         return MPIC_SEND_ID;
+    case OMPI_COLL_P2P_ISEND_ID:
+        return OMPI_COLL_P2P_SEND_ID;
     case MPIC_SSEND_ID:
     case MPIC_SENDRECV_ID:
     case MPIC_SENDRECV_REPLACE_ID:
