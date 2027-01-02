@@ -130,6 +130,10 @@ struct tractor : t_base_event {
     char mpi_filename[1024];
     char com_filename[1024];
     char app_filename[1024];
+#ifdef _TRANSPORT_PROFILE_
+    char transport_filename[1024];
+#endif
+    char tmp_template[1024]; // the temporary files of the realtime dump: one name for the whole run
 
     int abort_sleep;
     int max_ret_level;
@@ -240,7 +244,12 @@ struct tractor : t_base_event {
     void parse_pc_levels(const char *levels);
     void ptpd_init(void);
     void ptpd_finalize(void);
+    void pre_mpi_init(void);
     void post_mpi_init(void);
+    void name_files(void);
+#ifdef _TRANSPORT_PROFILE_
+    void start_transport(void);
+#endif
     void single_process_init(void);       // no MPI rank: a one-rank, one-node "world" (see nodes_info)
     void single_process_nodes_info(void); // fills gt_ninfo for it at the end of the run
     void post_ptpd_init(void);

@@ -105,6 +105,7 @@ struct t_shim_state {
     void (*virt2phys)(msl_event *event);
 
     /* the core's part of MPI_Init, MPI_Finalize, MPI_Abort and MPI_Pcontrol */
+    void (*pre_mpi_init)(void);
     void (*post_mpi_init)(void);
     void (*ptpd_init)(void);
     void (*post_ptpd_init)(void);

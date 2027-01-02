@@ -110,7 +110,7 @@ char *__msl_getenv(char *envvar)
 }
 
 /* the rank in MPI_COMM_WORLD the launcher gives an MPI process (the MPI layer's variables, t_mpi_layer.rank_env); NULL
-   without an MPI layer or launcher: a single process */
+   without an MPI layer or a (known) launcher, see pre_mpi_init() */
 static char *t_rank_from_env(void)
 {
     if (&t_mpi_layer == NULL || t_mpi_layer.rank_env == NULL)
@@ -267,7 +267,7 @@ tractor::tractor(void)
     }
     parse_env_vars();
     /* before PMPI_Init runs: MPICH can create internal sub-comms of MPI_COMM_WORLD via our mpi_internal_comm_create hook
-       while still inside PMPI_Init (t_mpi_rank >= 0 only with an MPI layer, t_rank_from_env) */
+       while still inside PMPI_Init (t_mpi_rank >= 0 only with an MPI layer, t_rank_from_env; without a rank pre_mpi_init() does it) */
     if (t_mpi_rank >= 0)
         t_mpi_layer.setup();
 #ifdef _HWCOUNTERS_ENABLED_
@@ -910,22 +910,69 @@ void tractor::map_file_parse(void)
     }
 }
 #endif
+
+/* The names of the trace files, and the copy of the memory map. A process without a rank (no MPI, or a single MPI process
+   started without a launcher) is laid out as rank 0 of a one-rank run, so the analysis tools read it as is, under a
+   per-process template <template>_<pid> (several such processes can share a directory). Not '.': the tools take the rank
+   from the first dot-separated part of the file name that starts with a digit (get_file_names() in common/utils.cpp) */
+void tractor::name_files(void)
+{
+    __DEBUG_PROLOG_TRACTOR_LAYER__
+    char tfilename[1024];
+    char rank[16];
+    sprintf(tfilename, "%s/%s", stat_dir, stat_template);
+    if (t_mpi_rank >= 0) {
+        sprintf(rank, ".%u", t_mpi_rank);
+    } else {
+        sprintf(tfilename + strlen(tfilename), "_%u", t_pid);
+        strcpy(rank, ".0");
+    }
+    sprintf(mpi_filename, "%s.mpi%s%s", tfilename, rank, gz_ext);
+    sprintf(com_filename, "%s.com%s%s", tfilename, rank, gz_ext);
+#if defined(_TRANSPORT_PROFILE_)
+    sprintf(transport_filename, "%s.transport%s%s", tfilename, rank, gz_ext);
+#endif
+    if (t_mpi_rank <= 0)
+        sprintf(app_filename, "%s.app%s", tfilename, gz_ext);
+    if (store_map) {
+        char tbuf[MAX_PATH];
+        sprintf(tbuf, "/proc/%u/maps", t_pid);
+        FILE *tfp = fopen(tbuf, "rt");
+        sprintf(tbuf, "%s.map%s", tfilename, rank);
+        FILE *tfp1 = fopen(tbuf, "wb");
+        if (tfp && tfp1) {
+            do {
+                tbuf[0] = 0;
+                fgets(tbuf, MAX_PATH, tfp);
+                if (tbuf[0] == 0)
+                    break;
+                fputs(tbuf, tfp1);
+            } while (!feof(tfp));
+            fclose(tfp1);
+            fclose(tfp);
+        }
+    }
+    __DEBUG_EPILOG_TRACTOR_LAYER__
+}
+
+#if defined(_TRANSPORT_PROFILE_)
+void tractor::start_transport(void)
+{
+    if (!t_collect_transport)
+        return;
+    t_transport_prof.calls_limit = calls_limit;
+    t_transport_prof.init(t_max_threads, tmp_template, use_realtime_dump);
+    T_CORE_TRANSPORT_PERMIT = 1;
+}
+#endif
+
 void tractor::init(void)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
     int i, j, retval;
     PEAT_Clock tsc = rdtsca();
-    char tfilename[1024];
-    // char filename[1024];
-    char pid[16];
     msl_event *event;
     debug_printf("Rank %d: Tractor pre_initialization started...\n", t_mpi_rank);
-#if defined(_TRANSPORT_PROFILE_)
-    if (t_collect_transport && t_mpi_rank >= 0) {
-        // t_transport_prof.init_hooks();
-        t_transport_prof.calls_limit = calls_limit;
-    }
-#endif
 
 #ifdef _MEM_HOOKS_
     mprof.enable_memory_profiling();
@@ -934,8 +981,6 @@ void tractor::init(void)
     debug_printf("Rank %d: Tractor Constructor started...\n", t_mpi_rank);
     // unsetenv("LD_PRELOAD");
     // num_addrs=max_ret_level+1;
-    sprintf(tfilename, "%s/%s", stat_dir, stat_template);
-    // strcpy(tfilename, stat_template);
     strcpy(gz_mode, "w9"); // simple text output for all files
     if (compression || Z_DEFAULT_COMPRESSION != compression_level) {
         if (Z_DEFAULT_COMPRESSION != compression_level) {
@@ -951,6 +996,10 @@ void tractor::init(void)
     extras = 1;
     t_base_event::init(t_max_threads,t_max_nesting_levels);
 
+    if (t_mpi_rank >= 0)
+        sprintf(tmp_template, "%s/%s.%d", tmp_dir, stat_template, t_mpi_rank);
+    else
+        sprintf(tmp_template, "%s/%s_%u", tmp_dir, stat_template, t_pid);
     if (use_realtime_dump) {
         const int slots = t_max_threads * t_max_nesting_levels;
         fps_events = (FILE **)t_malloc(slots * sizeof(FILE *), 128);
@@ -960,48 +1009,12 @@ void tractor::init(void)
     }
 
 #if defined(_TRANSPORT_PROFILE_)
-    if (t_collect_transport && t_mpi_rank >= 0) {
-        t_transport_prof.init(t_max_threads, stat_dir, tmp_dir, stat_template, use_realtime_dump);
-        T_CORE_TRANSPORT_PERMIT = 1;
-    }
+    if (t_mpi_rank >= 0)
+        start_transport();
 #endif
     char tbuf[MAX_PATH];
-    FILE *tfp, *tfp1;
-    pid[0] = 0;
-    if (t_mpi_rank >= 0) {
-        sprintf(pid, ".%u", t_mpi_rank);
-    } else {
-        /* no MPI rank (not started by an MPI launcher, e.g. a llama.cpp process): the trace is laid out as rank 0
-           of a one-rank run, so the analysis tools read it as is, under a per-process template <template>_<pid>
-           (several such processes can share a directory). Not '.': the tools take the rank from the first
-           dot-separated part of the file name that starts with a digit (get_file_names() in common/utils.cpp) */
-        sprintf(tfilename + strlen(tfilename), "_%u", t_pid);
-        strcpy(pid, ".0");
-    }
-    sprintf(mpi_filename, "%s.mpi%s%s", tfilename, pid, gz_ext);
-    sprintf(com_filename, "%s.com%s%s", tfilename, pid, gz_ext);
-
-    if (t_mpi_rank <= 0) {
-        sprintf(app_filename, "%s.app%s", tfilename, gz_ext);
-    }
-    if (store_map) {
-        sprintf(tbuf, "/proc/%u/maps", t_pid);
-        tfp = fopen(tbuf, "rt");
-        sprintf(tbuf, "%s.map%s", tfilename, pid);
-        tfp1 = fopen(tbuf, "wb");
-        if (tfp && tfp1) {
-            do {
-                tbuf[0] = 0;
-                fgets(tbuf, MAX_PATH, tfp);
-                if (tbuf[0] == 0)
-                    break;
-                fputs(tbuf, tfp1);
-            } while (!feof(tfp));
-            fclose(tfp1);
-            fclose(tfp);
-        }
-    }
-
+    FILE *tfp;
+    name_files();
 #ifdef _TRACTOR_VIRT2PHYS_
     {
         char tbuf[MAX_PATH];
@@ -1116,7 +1129,8 @@ void tractor::init(void)
     t_shim_init_classes(); /* CUDA: CUPTI, before the application initializes CUDA */
     if (t_mpi_rank < 0) {
         single_process_init();
-        post_mpi_init();
+        if (t_use_signals)
+            install_signals(t_mpi_rank);
     }
 
     __DEBUG_EPILOG_TRACTOR_LAYER__
@@ -1134,6 +1148,22 @@ void tractor::post_ptpd_init(void)
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
+/* MPI_Init, before PMPI_Init. Without a rank in the environment the constructor cannot tell a program that does not use
+   MPI from an MPI program started without a launcher (or by an unknown one): the call of MPI_Init tells. Here because an
+   MPI with the engineering patch creates communicators inside PMPI_Init; the rank is known only after it */
+void tractor::pre_mpi_init(void)
+{
+    __DEBUG_PROLOG_TRACTOR_LAYER__
+    if (tractor_initialized < 1 || t_mpi_rank >= 0)
+        return;
+    t_mpi_layer.setup();
+#if defined(_TRANSPORT_PROFILE_)
+    start_transport();
+#endif
+    __DEBUG_EPILOG_TRACTOR_LAYER__
+}
+
+/* MPI_Init, after PMPI_Init */
 void tractor::post_mpi_init(void)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
@@ -1141,22 +1171,31 @@ void tractor::post_mpi_init(void)
     if (tractor_initialized < 1)
         return;
     /* the MPI layer does not record its own MPI calls, those of the t_mpi_layer functions */
-    if (t_mpi_rank >= 0) {
-        if (!t_mpi_layer.post_init()) { /* started by MPI_Comm_spawn: no records, no files */
-            memset(counting_permission, 0, sizeof(counting_permission));
-            tractor_initialized = 0;
-            t_shared.tractor_initialized = 0;
-            return;
-        }
-        /* the private world; communicator tracking (unless an internal comm created during PMPI_Init did it) */
-        gt_ninfo = new t_nodes_info;
-        nodes_info(NULL);
+    if (!t_mpi_layer.post_init()) { /* started by MPI_Comm_spawn: no records, no files */
+        memset(counting_permission, 0, sizeof(counting_permission));
+        tractor_initialized = 0;
+        t_shared.tractor_initialized = 0;
+        return;
     }
-    //  protect writing trace (PEAT_TRACTOR_USE_SIGNALS=1)
-    if (t_use_signals)
+    /* the private world exists now; so does the communicator tracking (an internal comm created during PMPI_Init may have
+       started it) */
+    if (t_mpi_rank < 0) { /* the rank was not in the environment, see pre_mpi_init() */
+        t_mpi_rank = t_mpi_layer.group_rank(T_MPI_WORLD);
+        if (t_mpi_layer.group_size(T_MPI_WORLD) > 1)
+            name_files(); /* a launcher whose variables are not known: the ranks share the template */
+        /* what single_process_init() made */
+        t_free(start_sync, size_cw * sizeof(PEAT_Clock));
+        t_free(stop_sync, size_cw * sizeof(PEAT_Clock));
+        start_sync = stop_sync = NULL;
+        delete gt_ninfo;
+    } else if (t_use_signals) { /* protect writing trace (PEAT_TRACTOR_USE_SIGNALS=1); without a rank init() has done it */
         install_signals(t_mpi_rank);
+    }
+    gt_ninfo = new t_nodes_info;
+    nodes_info(NULL);
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
+
 void tractor::pre_finalize(int abort)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
@@ -1496,12 +1535,12 @@ void tractor::end(void)
             const int tid = idx / t_max_nesting_levels, level = idx % t_max_nesting_levels;
             if (fps_events && fps_events[idx]) {
                 fclose(fps_events[idx]);
-                sprintf(temp_filename, "%s/%s.%d.%d.%d.mevts.tmp", tmp_dir, stat_template, t_mpi_rank, tid, level);
+                sprintf(temp_filename, "%s.%d.%d.mevts.tmp", tmp_template, tid, level);
                 unlink(temp_filename);
             }
             if (fps_extras && fps_extras[idx]) {
                 fclose(fps_extras[idx]);
-                sprintf(temp_filename, "%s/%s.%d.%d.%d.mexts.tmp", tmp_dir, stat_template, t_mpi_rank, tid, level);
+                sprintf(temp_filename, "%s.%d.%d.mexts.tmp", tmp_template, tid, level);
                 unlink(temp_filename);
             }
         }
@@ -2872,7 +2911,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
 
 #if defined(_TRANSPORT_PROFILE_)
     if (t_write_main_files && t_collect_transport && t_mpi_rank >= 0)
-        ret.max_transport_uniq_idx = t_transport_prof.write_transport_file(print_names);
+        ret.max_transport_uniq_idx = t_transport_prof.write_transport_file(transport_filename, print_names);
 #endif
     __DEBUG_EPILOG_TRACTOR_LAYER__
     return (ret);
@@ -3278,7 +3317,7 @@ void tractor::dump_extras(pid_t tid, int level, msl_base_chain **chain)
     FILE **fps_ext = &fps_extras[fp_index(tid, level)];
     if (*fps_ext == NULL) {
         char temp_filename[MAX_PATH];
-        sprintf(temp_filename, "%s/%s.%d.%d.%d.mexts.tmp", tmp_dir, stat_template, t_mpi_rank, tid, level);
+        sprintf(temp_filename, "%s.%d.%d.mexts.tmp", tmp_template, tid, level);
         *fps_ext = fopen(temp_filename, "w+b");
         if (*fps_ext)
             debug_printf("File %s opened..\n", temp_filename);
@@ -3297,7 +3336,7 @@ void tractor::dump_events(pid_t tid, int level, msl_adv_chain **chain)
     FILE **fp = &fps_events[fp_index(tid, level)];
     if (*fp == NULL) {
         char temp_filename[MAX_PATH];
-        sprintf(temp_filename, "%s/%s.%d.%d.%d.mevts.tmp", tmp_dir, stat_template, t_mpi_rank, tid, level);
+        sprintf(temp_filename, "%s.%d.%d.mevts.tmp", tmp_template, tid, level);
         *fp = fopen(temp_filename, "w+b");
         if (*fp)
             debug_printf("File %s opened..\n", temp_filename);
@@ -3515,6 +3554,7 @@ static void t_shim_counters_copy(msl_extras_counters *dst, const msl_extras_coun
 }
 
 /* the core's part of MPI_Init, MPI_Finalize, MPI_Abort, MPI_Pcontrol */
+static void t_shim_pre_mpi_init(void) { gt_info(pre_mpi_init()); }
 static void t_shim_post_mpi_init(void) { gt_info(post_mpi_init()); }
 static void t_shim_post_ptpd_init(void) { gt_info(post_ptpd_init()); }
 static void t_shim_pre_finalize(int abort) { gt_info(pre_finalize(abort)); }
@@ -3752,6 +3792,7 @@ struct t_shim_state t_shared = {
     NULL,
 #endif
     /* MPI life cycle */
+    t_shim_pre_mpi_init,
     t_shim_post_mpi_init,
     t_shim_ptpd_init,
     t_shim_post_ptpd_init,

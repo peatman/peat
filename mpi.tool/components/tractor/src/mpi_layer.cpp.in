@@ -116,6 +116,7 @@ int MPI_Init(int *argc, char ***argv)
 {
     __DEBUG_PROLOG_MPI_LAYER__
     void *return_addr[gt_info(num_addrs)];
+    gt_info(pre_mpi_init());
     mpi_skip_parse = 0;
     // gt_info(init());
     stack_unwind0(gt_info(max_ret_level), return_addr, gt_info(ret_levels));
@@ -192,6 +193,7 @@ T_COUNTERS_EXIT_TO(counters);
 int MPI_Init_thread(int *argc, char ***argv, int requested, int *provided)
 {
     __DEBUG_PROLOG_MPI_LAYER__
+    gt_info(pre_mpi_init());
     mpi_skip_parse = 0;
     void *return_addr[gt_info(num_addrs)];
     // gt_info(init());

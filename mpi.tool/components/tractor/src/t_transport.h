@@ -49,15 +49,13 @@ typedef enum {
 struct t_transport_profiler : t_base_event {
     t_transport_profiler();
     ~t_transport_profiler();
-    long long write_transport_file(bool);
+    long long write_transport_file(const char *filename, bool print_names);
     // void init_hooks();
-    void init(int max_threads, char *_stat_dir, char *_tmp_dir, char *_stat_template, int _use_realtime_dump);
+    void init(int max_threads, const char *_tmp_template, int _use_realtime_dump);
     char *gz_ext;
     FILE **fps_events;
     FILE **fps_extras;
-    char *stat_template;
-    char *stat_dir;
-    char *tmp_dir;
+    const char *tmp_template; /* tractor::tmp_template */
 
     bool compression;
     int compression_level;

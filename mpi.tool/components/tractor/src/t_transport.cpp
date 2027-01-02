@@ -65,7 +65,7 @@ t_transport_profiler::~t_transport_profiler()
                 continue;
             fclose(fps_events[tid]);
             char temp_filename[MAX_PATH];
-            sprintf(temp_filename, "%s/%s.%d.%d.fevts.tmp", tmp_dir, stat_template, t_mpi_rank, tid);
+            sprintf(temp_filename, "%s.%d.fevts.tmp", tmp_template, tid);
             debug_printf("Deleting Temporary File %s.\n", temp_filename);
             unlink(temp_filename);
         }
@@ -77,7 +77,7 @@ t_transport_profiler::~t_transport_profiler()
                 continue;
             fclose(fps_extras[tid]);
             char temp_filename[MAX_PATH];
-            sprintf(temp_filename, "%s/%s.%d.%d.fexts.tmp", tmp_dir, stat_template, t_mpi_rank, tid);
+            sprintf(temp_filename, "%s.%d.fexts.tmp", tmp_template, tid);
             debug_printf("Deleting Temporary File %s.\n", temp_filename);
             unlink(temp_filename);
         }
@@ -86,15 +86,13 @@ t_transport_profiler::~t_transport_profiler()
 
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
-void t_transport_profiler::init(int max_threads, char *_stat_dir, char *_tmp_dir, char *_stat_template, int _use_realtime_dump)
+void t_transport_profiler::init(int max_threads, const char *_tmp_template, int _use_realtime_dump)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
     t_base_event::init(max_threads, 1); // transport-API calls never nest
     use_realtime_dump = _use_realtime_dump;
-    debug_printf("Transport Profiler:max_threads=%d. %s %s \n", t_max_threads, _stat_dir, _stat_template);
-    stat_template = _stat_template;
-    stat_dir = _stat_dir;
-    tmp_dir = _tmp_dir;
+    debug_printf("Transport Profiler:max_threads=%d. %s \n", t_max_threads, _tmp_template);
+    tmp_template = _tmp_template;
     if (use_realtime_dump) {
         fps_events = (FILE **)t_malloc(t_max_threads * sizeof(FILE *), 128);
         memset(fps_events, 0, t_max_threads * sizeof(FILE *));
@@ -112,7 +110,7 @@ void t_transport_profiler::dump_events(pid_t tid, int level, msl_adv_chain **cha
     __DEBUG_PROLOG_TRACTOR_LAYER__
     if (fps_events[tid] == NULL) {
         char temp_filename[MAX_PATH];
-        sprintf(temp_filename, "%s/%s.%d.%d.fevts.tmp", tmp_dir, stat_template, t_mpi_rank, tid);
+        sprintf(temp_filename, "%s.%d.fevts.tmp", tmp_template, tid);
         fps_events[tid] = fopen(temp_filename, "w+b");
         if (fps_events[tid])
             debug_printf("File %s opened..\n", temp_filename);
@@ -126,21 +124,15 @@ void t_transport_profiler::dump_events(pid_t tid, int level, msl_adv_chain **cha
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
-long long t_transport_profiler::write_transport_file(bool print_names)
+long long t_transport_profiler::write_transport_file(const char *filename, bool print_names)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
     if (calls_limit == 0) {
     __DEBUG_EPILOG_TRACTOR_LAYER__
         return 0;
     }
-    char tfilename[1024];
-    char filename[1024];
-    char pid[16];
     char gz_mode[16];
-    pid_t upid = getpid();
-    sprintf(tfilename, "%s/%s", stat_dir, stat_template);
     long long uniq_index = 0;
-    // strcpy(tfilename, stat_template);
     strcpy(gz_mode, "w"); // simple text output for all files
     if (compression || Z_DEFAULT_COMPRESSION != compression_level) {
         if (Z_DEFAULT_COMPRESSION != compression_level) {
@@ -152,9 +144,6 @@ long long t_transport_profiler::write_transport_file(bool print_names)
         gz_ext = "";
         strcpy(gz_mode, "wT");
     }
-    if (t_mpi_rank >= 0)
-        sprintf(pid, ".%u", t_mpi_rank); // else sprintf(pid, ".%u.%d", upid, i);
-    sprintf(filename, "%s.transport%s%s", tfilename, pid, gz_ext);
     gzFile fps = gzopen(filename, gz_mode);
     debug_printf("TRANSPORT Events:max_threads=%d. %ld %d \n", t_max_threads, onetimealloc, num_addrs);
 
