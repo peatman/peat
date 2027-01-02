@@ -215,7 +215,9 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Clock get_nested_finish() const;               // latest func.out over nested records, -1 until all of them are estimated
     PEAT_Bool initiate_nested();                        // start the chain of nested records (called on own EET_FUNC_START)
     PEAT_Bool handle_nested_completed(Estimation_Event *event); // true if event->submiter is one of nested records
+#ifdef _PET_MPICH_EXTRA_PASS_
     virtual PEAT_Clock get_pass_before_end() const { return 0; } // between the last nested record and the end, see PET_ToR_Event
+#endif
     PEAT_Clock clamp_sub_t_to_nested(PEAT_Clock sub_t, PEAT_Clock f_out) const; // a container cannot end before its nested records
     void fit_meat_to_nested(); // the same before concatenate_event(): meat grows so that the call ends no earlier than its records
     void grow_to(PEAT_Clock finish); // after concatenate_event(): the call ends at finish, its length and the events after it follow
@@ -395,6 +397,7 @@ struct PET_Event : public PET_Time_Event {
     PEAT_Bool split_by_profile();                          // false: the function split file does not have this call
     PEAT_Bool get_split_key(PET_Transports &t, PEAT_Rank &num_ranks, PEAT_Message_Size &size); // its entry there; false: none, not a call that transfers
     void split_by_polls();                                 // a completion with nested records: waiting begins with the first poll
+    virtual void take_epilog_from_records() {}            // see PET_Completion_Event
     virtual void concatenate_event();
     virtual PEAT_Clock nested_meat(PEAT_Clock span) const { return span; } // meat of a call timed by its records (duration_from_records()); span: first in to last out of them
     virtual PEAT_Clock scale_cpu_part(PEAT_Ratio ratio);
@@ -911,7 +914,9 @@ struct PET_ToR_Event : public PET_Local_Event {
     PEAT_Bool costs_handling() const;
     PEAT_Clock handling_cost(PET_Transports t, PEAT_Message_Size bytes) const;
     PEAT_Clock send_cost();
+#ifdef _PET_MPICH_EXTRA_PASS_
     virtual PEAT_Clock get_pass_before_end() const;
+#endif
     PEAT_MPI_Func_ID translate_parent_func_id() const;
 
     virtual PET_Transports get_msg_transport_id() const;
@@ -1207,6 +1212,7 @@ struct PET_Collective_Event : public PET_Local_Event { // a collective operation
 
 struct PET_Comm_Event : public PET_Collective_Event { // a communicator constructor: collective over comm
     PEAT_MPI_Comm newcomm, remotecomm;
+    PEAT_Bool has_parent = true; // false: comm is newcomm, the trace has no communicator the call was made on
 
   public:
     PET_Comm_Event(PET_Core *p) : PET_Collective_Event(p), newcomm(0), remotecomm(0) {}
@@ -1364,10 +1370,15 @@ struct PET_Completion_Event : public PET_Start_Event {
     virtual PEAT_Bool estimate(Estimation_Event *event);
     virtual PEAT_Bool duration_from_records() const { return func_id != MPI_REQUEST_FREE_ID && func_id != MPI_CANCEL_ID; } // those two are local calls
     PEAT_Clock work_after_arrival = 0; // of a release inside of another call: what the progress does between the message and it
+    virtual void take_epilog_from_records();
     PEAT_Clock get_work_after_arrival(PET_ToR_Event *request, PEAT_Message_Size size, PEAT_Clock gap) const;
+#ifdef _PET_MPICH_EXTRA_PASS_
     PEAT_Clock get_pass_before_message(PET_ToR_Event *request, PEAT_Clock gap) const;
+#endif
     PEAT_Clock get_copy_before_message(const PET_ToR_Event *request) const;
+#ifdef _PET_MPICH_EXTRA_PASS_
     PEAT_Bool ends_schedule(PET_ToR_Event *request) const;
+#endif
     PEAT_Clock copy_from = PEAT_INVALID_CLOCK; // of a release: the copy of its rendezvous message starts no earlier
     PEAT_Clock copy_limit = 0;                 // and takes no more
     PEAT_Bool is_request_release() const { return func_id == MPID_REQUEST_RELEASE_ID || func_id == OMPI_COLL_P2P_FREE_ID; } // internal: frees a request already over

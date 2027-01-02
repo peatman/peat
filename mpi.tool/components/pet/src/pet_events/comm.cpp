@@ -41,6 +41,10 @@ PEAT_Bool PET_Comm_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_s
     extract(newcomm, mpi_string.at(hdr.payload + 2), 16);
     extract(remotecomm, mpi_string.at(hdr.payload + 3), 16);
     extract(request, mpi_string.at(hdr.payload + 4), 16);
+    if (comm == 0) { // made from groups (MPI_Comm_create_from_group): collective over the members of the new one
+        comm = newcomm;
+        has_parent = false;
+    }
     ranks = get_core()->get_comm()->get_ranks_map_from_comm(comm, rank); // the members of the collective
     bind_file_rank = get_core()->get_bind_store().collective_file_rank(rank, comm, func_id, ranks.begin()->first);
     return true;
@@ -49,7 +53,7 @@ PEAT_Bool PET_Comm_Event::read_event(PEAT_Rank r_rank, const String_Split &mpi_s
 PET_Event *PET_Comm_Event::write_event(File_Storage_GZ *gz_MPI, File_Storage_GZ *gz_bind)
 {
     write_function_head(gz_MPI);
-    gz_MPI->printf(rank, ":%llx:%llx:%llx:%llx", comm, newcomm, remotecomm, request);
+    gz_MPI->printf(rank, ":%llx:%llx:%llx:%llx", has_parent ? comm : 0, newcomm, remotecomm, request);
     gz_MPI->printf(rank, "\n");
     write_trace_line(gz_MPI);
     std::list<Coll_Storage>::iterator collective;

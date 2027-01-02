@@ -265,8 +265,10 @@ class PET_Rank
        with the copies, the short messages (PET_ToR_Event::handle_arrived()), the RTS that finds it busy (an idle one handles it within the
        latency) and the news to the sender that its copy is over */
     PEAT_Clock copy_free = 0;
+#ifdef _PET_MPICH_EXTRA_PASS_
     std::map<std::pair<PEAT_MPI_Comm, PEAT_MPI_Tag>, PEAT_Signed_Num> schedule_transfers; // MPIC_Isend, MPIC_Irecv of a collective: started and not released yet
     PEAT_UID schedule_over_in = PEAT_INVALID_INDEX;                                      // the call whose last handled message has ended a nonblocking collective
+#endif
     std::vector<PET_ToR_Event *> held_arrivals; // messages that have come and wait for a call that polls: rendezvous copies, short messages of nonblocking collectives, data to be answered (is_answered())
     std::map<std::pair<PEAT_MPI_Func_ID, PEAT_Num>, PEAT_Clock> shortest_wait; // by the function and its requests: the shortest time to the first cell
     friend PET_Core;

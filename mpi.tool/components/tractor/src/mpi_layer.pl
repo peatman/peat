@@ -44,6 +44,7 @@ my $use_pragma_weak=0;
 my $parse_mpi_internal=0;
 my $mpifuncs;
 my $mpilayer;
+my $mpi_h_file="";
 my $mpilevel=1;
 my $funccount=0;
 # the event-class wrappers below are set by the *_shim_file subs only: they go to the shim sources, never to the core
@@ -1087,16 +1088,34 @@ return ($class>$mpilevel);
 # only compiled when the mpi.h being built against actually declares the function
 sub mpi_version_guard {
 my $properties=shift;
+my $name=shift;
 return "#if MPI_VERSION >= 5\n" if $properties =~/PEAT_PROP_MPI5\b/;
 return "#if (MPI_VERSION > 4) || (MPI_VERSION == 4 && MPI_SUBVERSION >= 1)\n" if $properties =~/PEAT_PROP_MPI4_1\b/;
-return "#if MPI_VERSION >= 4\n" if $properties =~/PEAT_PROP_MPI4\b/;
+return "#if MPI_VERSION >= 4 || defined(_HAS_${name}_)\n" if $properties =~/PEAT_PROP_MPI4\b/; # see print_declared_mpi4()
 return "";
+}
+
+# A library may have a part of MPI 4.0 and still call itself MPI 3.1 (Open MPI 5.0). mpi_h_file (-H): its mpi.h, preprocessed.
+# Every MPI 4.0 function declared there gets _HAS_<name>_, which the version guards accept
+sub print_declared_mpi4 {
+my %declared;
+open(IN,$mpi_h_file) or die "Can't open input file: $mpi_h_file !";
+while (<IN>) { $declared{$1}=1 while /\b(MPI_\w+)\s*\(/g; }
+close(IN);
+open(IN,$mpifuncs) or die "Can't open input file: $mpifuncs !";
+while (<IN>) {
+  next unless /^\{/ && /PEAT_PROP_MPI4\b/;
+  my $name=(split(' COMMA '))[2];
+  $name=~s/[ "]//g;
+  print "#define _HAS_${name}_\n" if delete $declared{$name};
+}
+close(IN);
 }
 
 sub make_c_func {
 my $lineref=shift;
 my $transport_layer=shift;
-my $guard=mpi_version_guard($$lineref[6]);
+my $guard=mpi_version_guard($$lineref[6],$$lineref[2]);
 print $guard if $guard ne "";
 make_c_func_body($lineref,$transport_layer);
 print "#endif /* MPI version guard */\n" if $guard ne "";
@@ -1517,6 +1536,7 @@ sub parse_command_line {
       switch ($arg) {
          case "-i" {$mpifuncs=$ARGV[$i+1]; $i++}
          case "-o" {$mpilayer=$ARGV[$i+1]; $i++}
+         case "-H" {$mpi_h_file=$ARGV[$i+1]; $i++} # preprocessed mpi.h of the library, see print_declared_mpi4()
          case "-m" {$mpilevel=$ARGV[$i+1]; $i++}
          case "-t" {$parse_mpi_internal=1 if $ARGV[$i+1] eq "on"; $i++}
          case "-U" {$cuda_shim_out=$ARGV[$i+1]; $i++} # the cuBLAS wrappers into this file (CUDA shim), not into the core
@@ -1546,9 +1566,12 @@ if ($skip_core) {
    `touch $mpilayer`;
    open(OUT,">>$mpilayer") or die ("Cannot open $mpilayer for writing");
 } else {
-   `cp $mpilayer.in $mpilayer`;
-   open(OUT,">>$mpilayer") or die ("Cannot open $mpilayer for writing");
+   open(OUT,">$mpilayer") or die ("Cannot open $mpilayer for writing");
    select(OUT);
+   print_declared_mpi4() if $mpi_h_file ne "";
+   open(IN,"$mpilayer.in") or die "Can't open input file: $mpilayer.in !";
+   print while <IN>;
+   close(IN);
    $linecount=parse_file($mpifuncs);
 }
 select(OUT);

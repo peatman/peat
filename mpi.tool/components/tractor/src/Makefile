@@ -321,7 +321,8 @@ ifneq "$(COMPILER)" "nvidia"
 CONTROLS+=-fms-extensions -Wno-int-to-pointer-cast
 endif
 cpp_input=-D_OPENMPI_=5
-MAXMPI=3
+# mpi.h says MPI 3.1, yet has a part of MPI 4.0: the wrappers are only for what it declares (mpi_layer.pl -H)
+MAXMPI=4
 endif
 
 # engineering build (patched MPI): has to come after the TARGET blocks, which assign cpp_input with '=' (mvapich4,
@@ -680,8 +681,10 @@ mpi_func.inc: ../../common/mpi_func.inc ../../common/mpi_func_ids.h
 $(FUNCID): mpi_func.inc ../../common/mpi_func_ids.h
 	../../common/mpi_func_ids.pl -i ../../common/mpi_func_ids.h mpi_func.inc -o mpi_func_ids_through.h mpi_func_names.h mpi_func_ids_trans.h  
 
+# mpi_h.i: mpi.h of the library, tells the MPI 4.0 functions it has
 mpi_layer.cpp: mpi_layer.cpp.in mpi_layer.cpp.in.end $(FUNCID)
-	./mpi_layer.pl -p $(USE_PRAGMA_WEAK) -e $(PRINT_EXTENDED_STUFF) -m $(MAXMPI) -t $(PCT) -s $(mpi_layer_skip_core) -i mpi_func.inc -o mpi_layer.cpp $(transport_func_layers)
+	$(if $(filter off,$(mpi_layer_skip_core)),echo '$(HASH)include <mpi.h>' | $(MPICXX) -x c++ -E - > mpi_h.i)
+	./mpi_layer.pl -p $(USE_PRAGMA_WEAK) -e $(PRINT_EXTENDED_STUFF) -m $(MAXMPI) -t $(PCT) -s $(mpi_layer_skip_core) $(if $(filter off,$(mpi_layer_skip_core)),-H mpi_h.i) -i mpi_func.inc -o mpi_layer.cpp $(transport_func_layers)
 
 # transport_func_layers with "=outfile" makes mpi_layer.cpp's recipe also emit these
 # as a side effect; own recipe (not merged suffix-rule) avoids a -j race where
@@ -709,7 +712,7 @@ $(PTPD): $(MPILAYER_LIB)
 # mpi_func.inc and mpi_layer.cpp too: they depend on TARGET/PARSE_MPI_INTERNAL/TRANSPORT, which make cannot see
 clean:
 	rm -rf mpi_func_ids_through.h mpi_func_names.h mpi_func_ids_trans.h $(CORE_OBJECTS) $(MPI_OBJECTS) $(CORE_LIB) $(MPILAYER_LIB) core_stub $(PTPD) $(PTPDL) mpi_layer.c  \
-        mpi_func.inc mpi_layer.cpp \
+        mpi_func.inc mpi_h.i mpi_layer.cpp \
         t_transport_layer.h t_transport_layer_const.h t_transport_layer_h.h \
         $(TRANSPORT_LAYER_SRCS) $(TRANSPORT_LAYER_OBJS) $(TRANSPORT_SHIM_LIBS) t_ompt_shim.o t_acc_shim.o t_cupti_shim.o mpi_layer_cuda.o mpi_layer_cuda.cpp mpi_layer_cuda.unused mpi_layer_llama.o mpi_layer_llama.cpp mpi_layer_llama.unused mpi_layer_ggml.o mpi_layer_ggml.cpp mpi_layer_ggml.unused \
         mpi_layer_cl.o mpi_layer_cl.cpp mpi_layer_ze.o mpi_layer_ze.cpp mpi_layer_gpu.unused $(CLASS_SHIM_LIBS)

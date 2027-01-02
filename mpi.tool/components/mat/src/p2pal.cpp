@@ -379,6 +379,22 @@ PEAT_Bool P2PAL::update_request(const PEAT_Rank rank, const Request_Store_Record
     return false;
 }
 
+/* Why receives are held back. Rank 0 receives two messages of rank 1:
+ *     rank 0                                      rank 1
+ *     MPI_Irecv(a, MPI_ANY_SOURCE, tag 7, &q0);   MPI_Send(m1, to 0, tag 7);
+ *     MPI_Irecv(b, source 1,       tag 7, &q1);   MPI_Send(m2, to 0, tag 7);
+ *     MPI_Wait(&q1);
+ *     MPI_Wait(&q0);
+ * MPI matches in posting order: a gets m1, b gets m2. But mat learns that a came from rank 1 only at the last line. If b
+ * entered the matching queue when it was posted, it would be the first receive from rank 1 there and take m1, and a would be
+ * left with the wrong message or with none. So b waits behind a, although its own source and tag are known and it completes
+ * earlier. MPI_Wait(&q0) resolves a, and release_receives() lets both in, in posting order: a - m1, b - m2.
+ * If a turns out to come from rank 2, b still has to wait: until then nobody knows whether m1 is for it.
+ * With a, b, c, d posted and a, c wildcard ones, resolving a releases a and b; c and d go on waiting for c.
+ * Only receives of the same rank on the same communicator wait, blocking ones too: another communicator is another queue.
+ * A wildcard receive freed before it completed never resolves: drop_wildcard_barrier() takes it out of the way.
+ * Tried by wildcard_order() of tests/parallel/traffic_test.c.
+ * false: nothing to wait for, the caller puts the receive into the matching queue itself. */
 PEAT_Bool P2PAL::hold_receive(const PEAT_Rank rank, MAT_P2P_Record *record)
 {
     std::map<PEAT_MPI_Comm, std::list<MAT_P2P_Record *>> &rank_held = held_receives[rank];

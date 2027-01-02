@@ -76,11 +76,12 @@ static bool compare_ranks(const std::vector<int>& comm1_ranks, const std::vector
 };
 
 struct t_comm {
-    t_comm() : idx(-1), gid(-1), kind(T_MPI_INVALID_COMM), comm(MPI_COMM_NULL), begin_time(-1), end_time(-1), is_internal(0)
+    t_comm() : idx(-1), gid(-1), user_gid(-1), kind(T_MPI_INVALID_COMM), comm(MPI_COMM_NULL), begin_time(-1), end_time(-1), is_internal(0)
     {
     }
     int idx;
     int gid;
+    int user_gid; // mpi-internal entry only: gid of the user's communicator with the same handle at that time, -1 if there is none
     int kind;
     MPI_Comm comm;
     PEAT_Clock begin_time;
@@ -97,6 +98,8 @@ struct t_comm {
         if (comm1.kind != comm2.kind)
             return false;
         if (comm1.is_internal != comm2.is_internal)
+            return false;
+        if (comm1.user_gid != comm2.user_gid)
             return false;
         bool result = false;
         if (comm1.kind == T_MPI_INTER_COMM) {
@@ -176,6 +179,7 @@ struct t_local_comms {
     bool has_local_comm_id(const MPI_Comm comm, const PEAT_Clock cur_time);
     bool find_by_idx(const int idx, int is_internal, std::list<t_comm>::const_iterator &result);
     void close_stale_internal_entries();
+    void set_user_gids(); // once the user's communicators are bound
 
     void print_comms_report(gzFile file, const PEAT_Record_Type line_prefix) const;
     size_t pack_size(int is_internal);

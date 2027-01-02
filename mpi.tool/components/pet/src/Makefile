@@ -23,6 +23,8 @@ ZLIBLIB=-lz
 CXX=g++
 
 CONTROLS=-DREMOVE_T_OVERHEAD
+# Habits of one MPI implementation in the model, off by default; which ones to use with which MPI: ../README.md, "Switches for one MPI"
+#CONTROLS+=-D_PET_MPICH_EXTRA_PASS_
 #CXXFLAGS=-O2 -std=c++20 -g  -I. -I../../common $(ZLIBINCLUDE) -qopenmp $(CONTROLS) #-static-intel #-DNDEBUG=1 -W -Wall -Wnon-virtual-dtor -Wctor-dtor-privacy -Wshadow
 CXXFLAGS=-O2 -std=c++20 -g  -I. -I../../common $(ZLIBINCLUDE) -fopenmp $(CONTROLS) #-static-intel #-DNDEBUG=1 -W -Wall -Wnon-virtual-dtor -Wctor-dtor-privacy -Wshadow
 #-Wold-style-cast 

@@ -43,6 +43,11 @@ target_include_directories(pet PRIVATE . ${PET_COMMON_DIR})
 target_compile_features(pet PRIVATE cxx_std_20)
 target_compile_options(pet PRIVATE -O2 -g)
 target_compile_definitions(pet PRIVATE REMOVE_T_OVERHEAD)
+# Habits of one MPI implementation in the model, off by default; which ones to use with which MPI: ../README.md, "Switches for one MPI"
+option(PET_MPICH_EXTRA_PASS "MPICH 5.0, engineering build: the progress pass that ends a nonblocking collective does not look at the message queue" OFF)
+if(PET_MPICH_EXTRA_PASS)
+  target_compile_definitions(pet PRIVATE _PET_MPICH_EXTRA_PASS_)
+endif()
 target_link_libraries(pet PRIVATE ZLIB::ZLIB OpenMP::OpenMP_CXX)
 
 install(TARGETS pet RUNTIME DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/../../../bin)

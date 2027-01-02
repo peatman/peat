@@ -681,6 +681,8 @@ elseif(TRACTOR_TARGET STREQUAL "openmpi")
   # the Open MPI flavour of the MPI-internal hooks) by _OPENMPI_
   list(APPEND _cpp_input -D_OPENMPI_=5)
   list(APPEND TRACTOR_CONTROLS _OPENMPI_=5)
+  # mpi.h says MPI 3.1, yet has a part of MPI 4.0: the wrappers are only for what it declares (mpi_layer.pl -H)
+  set(_maxmpi 4)
 endif()
 # MPI 4.x prototype probes: some MPI 4.x implementations declare a few functions without the standard's
 # const (MPICH 4.0: MPI_Psend_init, MPI_Pready_list; MPICH 4.2/MVAPICH 4.1/Intel MPI 2021: MPI_Status_get_*,
@@ -1076,10 +1078,23 @@ add_custom_command(
   COMMENT "tractor: generating mpi_func_ids_through.h / mpi_func_names.h / mpi_func_ids_trans.h"
   VERBATIM)
 
+# mpi_h.i: mpi.h of the library, tells the MPI 4.0 functions it has
+set(_mpi_h_args)
+if(_mpi_layer_skip_core STREQUAL "off")
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/mpi_h.cpp "#include <mpi.h>\n")
+  execute_process(COMMAND ${CMAKE_CXX_COMPILER} -E mpi_h.cpp
+                  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+                  OUTPUT_FILE ${CMAKE_CURRENT_BINARY_DIR}/mpi_h.i RESULT_VARIABLE _mpi_h_rc)
+  if(NOT _mpi_h_rc EQUAL 0)
+    message(FATAL_ERROR "tractor: ${CMAKE_CXX_COMPILER} cannot preprocess mpi.h")
+  endif()
+  set(_mpi_h_args -H mpi_h.i)
+endif()
+
 add_custom_command(
   OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mpi_layer.cpp ${_transport_shim_outputs} ${_class_shim_outputs}
   COMMAND ${PERL_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/mpi_layer.pl -p on -e ${_print_extended_stuff} -m ${_maxmpi} -t ${_pct}
-          -s ${_mpi_layer_skip_core} -i mpi_func.inc -o mpi_layer.cpp ${_transport_func_layers} ${_class_shim_args}
+          -s ${_mpi_layer_skip_core} ${_mpi_h_args} -i mpi_func.inc -o mpi_layer.cpp ${_transport_func_layers} ${_class_shim_args}
   DEPENDS mpi_layer.cpp.in mpi_layer.cpp.in.end mpi_layer.pl
           ${CMAKE_CURRENT_BINARY_DIR}/mpi_func_ids_through.h
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}

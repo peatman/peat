@@ -259,6 +259,7 @@ PEAT_Clock PET_ToR_Event::send_cost()
     }
     return 0;
 }
+#ifdef _PET_MPICH_EXTRA_PASS_
 /* The last nested record of a blocking receive has ended a nonblocking collective: one more pass before the message of the call itself is
    handled (see PET_Completion_Event::get_pass_before_message()), no more than the trace has there */
 PEAT_Clock PET_ToR_Event::get_pass_before_end() const
@@ -268,6 +269,7 @@ PEAT_Clock PET_ToR_Event::get_pass_before_end() const
     const PEAT_Clock gap = t_time.func.out - nested_events.back()->t_time.func.out - event_parts.epilog;
     return __max__(__min__(handling_cost(rx_message.tr_env.t_id, 0), gap), (PEAT_Clock)0);
 }
+#endif
 /* The turn of an arrived short message on the processor of this rank (PET_Rank::copy_free), clk: not before. One that has waited for its
    turn is copied only then; the transfer of one that is waited for has the copy in it. The message counts as received when it is copied:
    the time to handle the last one is in the epilog of the waiting call */
@@ -988,8 +990,10 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
             pet_throw_error(pet_core, this, event, "Estimation not started.\n");
         }
         set_estimated();
+#ifdef _PET_MPICH_EXTRA_PASS_
         if (get_pass_before_end() > 0) // the pass is in this call
             get_rank()->schedule_over_in = PEAT_INVALID_INDEX;
+#endif
         if (!is_persistent_init())
             put_transport_event_stat();
         if (container_event && is_non_block()) { // issued by the progress inside of another call: the processor does not copy meanwhile

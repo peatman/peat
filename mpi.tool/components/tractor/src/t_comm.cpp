@@ -34,7 +34,7 @@
 
 size_t t_comm::pack_size() const
 {
-    return sizeof(idx) + sizeof(gid) + sizeof(kind) + sizeof(comm) +
+    return sizeof(idx) + sizeof(gid) + sizeof(user_gid) + sizeof(kind) + sizeof(comm) +
            sizeof(begin_time) + sizeof(end_time) + sizeof(is_internal) +
            sizeof(int) * l_comm2world_ranks.size() + sizeof(size_t) + // (size of size)
            sizeof(int) * r_comm2world_ranks.size() + sizeof(size_t);
@@ -49,6 +49,9 @@ size_t t_comm::pack(char *ptr) const
     ptr_it += ssize;
     ssize = sizeof(gid);
     memcpy(ptr + ptr_it, &gid, ssize);
+    ptr_it += ssize;
+    ssize = sizeof(user_gid);
+    memcpy(ptr + ptr_it, &user_gid, ssize);
     ptr_it += ssize;
     ssize = sizeof(kind);
     memcpy(ptr + ptr_it, &kind, ssize);
@@ -102,6 +105,9 @@ size_t t_comm::unpack(char *ptr)
     ptr_it += ssize;
     ssize = sizeof(gid);
     memcpy(&gid, ptr + ptr_it, ssize);
+    ptr_it += ssize;
+    ssize = sizeof(user_gid);
+    memcpy(&user_gid, ptr + ptr_it, ssize);
     ptr_it += ssize;
     ssize = sizeof(kind);
     memcpy(&kind, ptr + ptr_it, ssize);
@@ -546,6 +552,29 @@ void t_local_comms::close_stale_internal_entries()
     __DEBUG_EPILOG_COMM_LAYER__
 }
 
+/* One communicator has to get one gid on all ranks. An internal entry is matched by its members and, among equal ones, by the
+ * order of appearance, which is not enough here:
+ *     MPI_Comm_idup(c, &A, &q[0]);
+ *     MPI_Comm_idup(c, &B, &q[1]);
+ *     MPI_Waitall(2, q, ...);
+ * A and B have the same members, and the library may finish A first on one rank and B first on another: A of one rank would
+ * share a gid with B of the other, and the sends inside a collective on A would be bound to receives on B.
+ * The user's entries follow the order of the calls, the same on all ranks, and have their gids by now. So an internal entry
+ * remembers the gid of the user's communicator with the same handle alive at that time, and compare_comms() requires it to be
+ * equal. -1: the library made the communicator for itself. */
+void t_local_comms::set_user_gids()
+{
+    __DEBUG_PROLOG_COMM_LAYER__
+    for (std::map<MPI_Comm, std::list<t_comm>>::iterator store_it = mpi_internal_comm_store.begin(); store_it != mpi_internal_comm_store.end(); ++store_it) {
+        for (std::list<t_comm>::iterator entry = store_it->second.begin(); entry != store_it->second.end(); ++entry) {
+            std::list<t_comm>::iterator user_entry;
+            if (find_comm_in_map(comm_store, store_it->first, entry->begin_time, user_entry))
+                entry->user_gid = user_entry->gid;
+        }
+    }
+    __DEBUG_EPILOG_COMM_LAYER__
+}
+
 int t_global_comms::bind_local_comm(int is_internal, int start_index)
 {
     __DEBUG_PROLOG_COMM_LAYER__
@@ -763,6 +792,7 @@ bool t_global_comms::bind_local_comms()
     // user comms and mpi-internal comms are bound separately, in two independent rounds,
     // with internal ids continuing right after the highest id assigned to a user comm
     int max_user_id = bind_local_comm(/*is_internal=*/0, 3); // 0,1,2 taken by COMM_NULL/SELF/WORLD
+    t_local_comms_p->set_user_gids();
     bind_local_comm(1, max_user_id + 1);
     __DEBUG_EPILOG_COMM_LAYER__
     return true;

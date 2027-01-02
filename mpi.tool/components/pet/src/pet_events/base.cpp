@@ -243,8 +243,10 @@ PEAT_Bool PET_Event::handle_nested_completed(Estimation_Event *event)
 PEAT_Clock PET_Event::clamp_sub_t_to_nested(PEAT_Clock sub_t, PEAT_Clock f_out) const
 {
     PEAT_Clock finish = get_nested_finish();
+#ifdef _PET_MPICH_EXTRA_PASS_
     if (finish > 0)
         finish += get_pass_before_end();
+#endif
     if (finish > 0 && f_out - sub_t < finish) {
         sub_t = f_out - finish; // the thread was busy with nested records till then
     }
@@ -266,8 +268,10 @@ void PET_Event::grow_to(PEAT_Clock finish)
 void PET_Event::fit_meat_to_nested()
 {
     PEAT_Clock finish = get_nested_finish();
+#ifdef _PET_MPICH_EXTRA_PASS_
     if (finish > 0)
         finish += get_pass_before_end();
+#endif
     if (finish > e_time.mpi.in + event_parts.prolog + event_parts.meat)
         event_parts.meat = finish - e_time.mpi.in - event_parts.prolog;
 }
@@ -313,10 +317,15 @@ PEAT_Bool PET_Event::split_from_records()
         split_by_polls();
     measure_cpu_parts();
     if (!parts_measured) {
-        if (split_without_transfers())
+        if (split_without_transfers()) {
             parts_measured = true; // after measure_cpu_parts(): it is no sample for the profile
-        else if (split_by_profile())
+        } else if (split_by_profile()) {
             parts_from_profile = true;
+            take_epilog_from_records();
+        } else if (get_event_type() == PET_EVENT_TYPE_COMPLETION) { // no profile has it, a wait inside of another one: it polls till its first record
+            event_parts.meat += event_parts.prolog;
+            event_parts.prolog = 0;
+        }
     }
     o_event_parts = event_parts;
     o_time.pe.in = o_time.mpi.in + o_event_parts.prolog;
@@ -745,10 +754,12 @@ PEAT_Bool PET_Event::initiate()
     if (is_initiated || is_estimated()) {
         return true;
     }
+#ifdef _PET_MPICH_EXTRA_PASS_
     if (func_id == MPIC_IRECV_ID)
         get_rank()->schedule_transfers[{get_comm(), get_recv_tag()}]++;
     if (func_id == MPIC_ISEND_ID && static_cast<PET_ToR_Event *>(this)->request != 0) // one without a request is over at once
         get_rank()->schedule_transfers[{get_comm(), get_send_tag()}]++;
+#endif
     // place func start into estmation queue
     submit(e_time.mpi.in, EET_FUNC_START, this, this, NULL);
     is_initiated = true;

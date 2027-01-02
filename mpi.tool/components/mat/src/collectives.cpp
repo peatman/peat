@@ -495,6 +495,9 @@ void Collectives::process_collective(const PEAT_Rank rank, MAT_Collectives_Recor
    rank. */
 PEAT_MPI_Comm Collectives::event_comm(const PEAT_Rank rank, const Tractor_Event &event) const
 {
+    if (event.func_class == PEAT_PROP_CLASS_COMM && event.Comms.comm == 0) { // made from groups (MPI_Comm_create_from_group): collective over the members of the new one
+        return event.Comms.newcomm;
+    }
     if (!global_func_id.check_property(event.func_id, PEAT_PROP_COMM)) { // fio opretations without comm (usually read/wrie)
         if (global_func_id.check_property(event.func_id, PEAT_PROP_FILE_HANDLE)) {
             return fh_comms.at(rank).at(event.MPIFIO.fh);

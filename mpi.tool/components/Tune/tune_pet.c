@@ -33,6 +33,7 @@ const long steps[] = {1, 1, 4, 16, 128, 4096, 65536, 1048576, 268435456};
 const long total_iterations[] = {100, 100, 100, 100, 50, 20, 10, 10, 10};
 #define DYNAMIC_ALLOC
 #define MAX_BUFFER (1073741824L + 1000)
+#define BURST 8 // messages at once, see MPI_Ineighbor_alltoall
 
 /* The pages under the buffers: a copy between processes (CMA) of a large message is up to twice faster on huge ones, so the
    profile fits only programs whose data are on the same pages. PET_TUNE_PAGES: small (default, 4 KB), huge (2 MB), system (as
@@ -991,6 +992,44 @@ int main(int argc, char **argv)
                 } else if (rank == 0)
                     printf("Rank=%d, Skipped sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
             }
+            if (rank == 0)
+                printf("Rank=%d, Done.\n", rank);
+        } else {
+            if (rank == 0)
+                printf("Rank=%d, Skipped.\n", rank);
+        }
+
+        // several short messages that are there already when the call begins to wait, all of one nonblocking collective: the progress takes
+        // them one by one, from a release of a request to the next one is the whole work on a message, the pass of the progress included
+        if (rank == 0)
+            printf("Rank %d. Testing MPI_Ineighbor_alltoall, %d messages at once...\n", rank, BURST);
+        if (tune_mask & 524288) {
+            int sources[BURST], targets[BURST];
+            MPI_Comm burst;
+            for (i = 0; i < BURST; i++) { // all other ranks in turn: messages of different senders take longer than those of one
+                sources[i] = (rank + 1 + i % (size - 1)) % size;
+                targets[i] = (rank + size - 1 - i % (size - 1)) % size;
+            }
+            MPI_Dist_graph_create_adjacent(MPI_COMM_WORLD, BURST, sources, MPI_UNWEIGHTED, BURST, targets, MPI_UNWEIGHTED, MPI_INFO_NULL, 0, &burst);
+            first_buffers(&buf, &buf2);
+            for (k = 0; k < 4; k++) {
+                if (size_mask & (1 << k)) {
+                    if (rank == 0)
+                        printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
+                    for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
+                        for (i = 0; i < (iterations[k] + 9) / 10; i++) { // a call has many messages and many records
+                            touch_buffers(buf2, NULL, (long)j * BURST);
+                            next_buffers(&buf, &buf2, (long)j * BURST);
+                            touch_buffers(NULL, buf, (long)j * BURST);
+                            MPI_Ineighbor_alltoall(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, burst, &req);
+                            busy_wait(10); // the messages come meanwhile
+                            MPI_Wait(&req, &status);
+                        }
+                    }
+                } else if (rank == 0)
+                    printf("Rank=%d, Skipped sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
+            }
+            MPI_Comm_free(&burst);
             if (rank == 0)
                 printf("Rank=%d, Done.\n", rank);
         } else {

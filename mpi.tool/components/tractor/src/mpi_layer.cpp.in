@@ -884,7 +884,7 @@ static int MPI_Comm_join_internal(int fd, MPI_Comm *newcomm, void **p_entrys)
     return rv;
 }
 
-#if MPI_VERSION >= 4
+#if MPI_VERSION >= 4 || defined(_HAS_MPI_Comm_idup_with_info_)
 static int MPI_Comm_idup_with_info_internal(MPI_Comm comm, MPI_Info info, MPI_Comm *newcomm, MPI_Request *request, void **p_entrys)
 {
     __DEBUG_PROLOG_MPI_LAYER__
@@ -907,7 +907,7 @@ static int MPI_Comm_idup_with_info_internal(MPI_Comm comm, MPI_Info info, MPI_Co
 }
 #endif
 
-#if MPI_VERSION >= 4
+#if MPI_VERSION >= 4 || defined(_HAS_MPI_Comm_create_from_group_)
 static int MPI_Comm_create_from_group_internal(MPI_Group group, const char *stringtag, MPI_Info info, MPI_Errhandler errhandler, MPI_Comm *newcomm, void **p_entrys)
 {
     __DEBUG_PROLOG_MPI_LAYER__
@@ -927,7 +927,7 @@ static int MPI_Comm_create_from_group_internal(MPI_Group group, const char *stri
 }
 #endif
 
-#if MPI_VERSION >= 4
+#if MPI_VERSION >= 4 || defined(_HAS_MPI_Intercomm_create_from_groups_)
 static int MPI_Intercomm_create_from_groups_internal(MPI_Group local_group, int local_leader, MPI_Group remote_group, int remote_leader, const char *stringtag, MPI_Info info, MPI_Errhandler errhandler, MPI_Comm *newintercomm, void **p_entrys)
 {
     __DEBUG_PROLOG_MPI_LAYER__

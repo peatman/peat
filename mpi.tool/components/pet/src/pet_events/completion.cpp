@@ -83,6 +83,7 @@ PEAT_Bool PET_Completion_Event::override_children()
                 switch (event->get_event_type()) {
                 case PET_EVENT_TYPE_TOR:
                 case PET_EVENT_TYPE_TAR: // MPI_Isendrecv*
+                case PET_EVENT_TYPE_COMM: // MPI_Comm_idup*
                 case PET_EVENT_TYPE_COLLECTIVE: {
                     adopt_started(*req_it);
                     event->set_block(true);
@@ -745,6 +746,24 @@ PEAT_Clock PET_Completion_Event::nested_meat(PEAT_Clock span) const
         return __max__(span, requests_finish - e_time.mpi.in - event_parts.prolog);
     return span;
 }
+/* A call that waits only for nonblocking collectives has nothing to wait for after the last release of a request in it: the rest is the end
+   of the schedule and of the pass, all cpu time. The profile has one line for all waits */
+void PET_Completion_Event::take_epilog_from_records()
+{
+    if (started.empty() || nested_events.empty())
+        return;
+    for (const PET_Request &req : started)
+        if (req.event == NULL || req.event->get_event_type() != PET_EVENT_TYPE_COLLECTIVE)
+            return;
+    const PET_Event *last = nested_events.back();
+    if (last->get_event_type() != PET_EVENT_TYPE_COMPLETION || !static_cast<const PET_Completion_Event *>(last)->is_request_release())
+        return;
+    const PEAT_Clock rest = e_time.mpi.out - last->e_time.func.out;
+    if (rest <= 0)
+        return;
+    event_parts.epilog = rest;
+    event_parts.meat = __max__(e_time.mpi.duration() - event_parts.prolog - event_parts.epilog, (PEAT_Clock)0);
+}
 /* The progress tells that a request is over some time after its message has come: it handles it, runs the schedule of the
    collective, polls on. A call that waits for the message itself has this time in its epilog, so it is taken from a receive of the
    function split file, no more than the trace has between this record and the one before it (gap). No file: 0 */
@@ -761,13 +780,15 @@ PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, 
     return 0;
 }
 /* The progress engine does one thing after another. What it does between the record before this release and the handling of its message,
-   no more than the trace has there (gap, without the handling itself):
-   - one more pass if the message before it has ended a nonblocking collective: MPICH leaves that pass without a look at the queue of
+   no more than the trace has there (gap, without the handling itself): */
+#ifdef _PET_MPICH_EXTRA_PASS_
+/* - one more pass if the message before it has ended a nonblocking collective: MPICH leaves that pass without a look at the queue of
      messages. A pass costs as much as an empty message: most of both is the yield of the processor */
 PEAT_Clock PET_Completion_Event::get_pass_before_message(PET_ToR_Event *request, PEAT_Clock gap) const
 {
     return get_rank()->schedule_over_in == ids[0] ? get_work_after_arrival(request, 0, gap) : 0;
 }
+#endif
 /* - the copy of a rendezvous message with the answer to its sender. Known only when the message is over */
 PEAT_Clock PET_Completion_Event::get_copy_before_message(const PET_ToR_Event *request) const
 {
@@ -776,6 +797,7 @@ PEAT_Clock PET_Completion_Event::get_copy_before_message(const PET_ToR_Event *re
         return 0;
     return PET_ToR_Event::copy_time(request->rx_message) + (request->cts.finish > 0 ? request->cts.tr_env.get_cpu_times() : 0);
 }
+#ifdef _PET_MPICH_EXTRA_PASS_
 /* The transfer released here was the last one of its nonblocking collective: no other one with its tag is under way, and the collective
    starts no new ones (it would do so at once, before the next message is handled) */
 PEAT_Bool PET_Completion_Event::ends_schedule(PET_ToR_Event *request) const
@@ -792,12 +814,15 @@ PEAT_Bool PET_Completion_Event::ends_schedule(PET_ToR_Event *request) const
         const PET_Event *next = records[i];
         if (next->get_event_type() == PET_EVENT_TYPE_COMPLETION && !static_cast<const PET_Completion_Event *>(next)->started.empty())
             break;
+        if (next->func_id == MPIC_ISEND_ID && static_cast<const PET_ToR_Event *>(next)->request == 0) // over at once, see PET_Event::initiate()
+            continue;
         if (next->get_event_type() == PET_EVENT_TYPE_TOR && next->get_comm() == key.first &&
             (next->check_tx() ? next->get_send_tag() : next->get_recv_tag()) == key.second)
             return false;
     }
     return true;
 }
+#endif
 PEAT_Bool PET_Completion_Event::initiate()
 {
     if (is_initiated || is_estimated()) {
@@ -839,11 +864,15 @@ PEAT_Bool PET_Completion_Event::initiate()
                                              request->get_pre_transport()->t_id != PET_TRANSPORT_SELF; // both copies are in its transfer
                 work_after_arrival = get_work_after_arrival(request, is_copied ? __max__(request->t_bytes, (PEAT_LNum)0) : 0, gap);
                 if (work_after_arrival > 0 && get_core()->get_pe_type() == 0) {
+#ifdef _PET_MPICH_EXTRA_PASS_
                     floor += get_pass_before_message(request, gap - work_after_arrival);
+#endif
                     copy_from = floor;
                     copy_limit = __max__(e_time.func.in - work_after_arrival - floor, (PEAT_Clock)0);
                 }
+#ifdef _PET_MPICH_EXTRA_PASS_
                 get_rank()->schedule_over_in = ends_schedule(request) ? ids[0] : PEAT_INVALID_INDEX;
+#endif
             }
             // work_after_arrival is not here yet: estimate() adds it when the request is over
             PEAT_Clock sub_t = e_time.func.in - __max__(max_finish, floor);

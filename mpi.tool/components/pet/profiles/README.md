@@ -43,10 +43,12 @@ The arguments of tune_pet are the radix of the two masks, the mask of the tests 
 | 40 | MPI_Start of a send | | 8000 | MPI_Allgather: MPIC_Sendrecv |
 | 80 | MPI_Start of a synchronous send | | 10000 | MPI_Iallgather: MPIC_Isend, MPIC_Irecv |
 | 200 | MPI_Startall | | **20000** | **ping-pong: the latency, always include it** |
-| 40000 | MPI_Sendrecv of a rank to itself, on one node | | | |
+| 40000 | MPI_Sendrecv of a rank to itself, on one node | | 80000 | MPI_Ineighbor_alltoall: 8 short messages at once |
 
 The estimation reads the lines of the blocking sends: MPI_Isend takes the one of MPI_Send, MPIC_Isend and MPIC_Sendrecv the one of MPIC_Send.
-So `20401` is enough for most programs, `7ffff` is everything. Add `40000` (`60401`) to the run on one node for programs with
+So `20401` is enough for most programs, `7ffff` is everything pet -g uses. `80000` is for looking at the trace: the time between the releases
+of two requests in MPI_Wait is the work on one message. Run it alone, on as many ranks as the programs have: on 4 ranks of an i9-11900K it
+is 290 ns, on 2 ranks 250 (one sender, a higher frequency). Add `40000` (`60401`) to the run on one node for programs with
 MPI_Alltoall or other messages of a rank to itself. Take that trace with transport records (see above): without them the whole cost of
 MPI_Sendrecv counts as the CPU time of the message.
 

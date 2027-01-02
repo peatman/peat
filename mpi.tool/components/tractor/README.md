@@ -17,6 +17,12 @@ core and the shims.
 
 See [doc/README.md](doc/README.md) for older build/usage/trace-format documentation (note: marked outdated there, kept for reference).
 
+### MPI versions
+
+The MPI layer has the functions of the MPI version of the library (`MPI_VERSION` of its `mpi.h`) and those of MPI 4.0 a library with an older version
+declares: Open MPI 5.0 calls itself MPI 3.1, yet has persistent collectives, partitioned communication, `MPI_Isendrecv`, sessions, 46 functions in all. Both builds,
+`src/Makefile` and `src/CMakeLists.txt`, give the preprocessed `mpi.h` to `src/mpi_layer.pl` (`-H mpi_h.i`), which looks the functions up there.
+
 ## Layout
 
 - `src/tractor.cpp`/`.h` - the core: set-up, end, the trace writer.

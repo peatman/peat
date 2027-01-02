@@ -29,6 +29,25 @@ and between two nodes over tcp (2.5 Gbit/s). The models of switches (--fabric-fi
 are theoretical and may differ from real hardware.
 
 
+## Switches for one MPI
+
+The model keeps to what holds for any MPI. What only one implementation does is under a define, off by default: uncomment it in
+`src/Makefile` (or add it to `CONTROLS`), `make clean`, `make`. CMake has an option for each: `-DPET_MPICH_EXTRA_PASS=ON`. With MSVC add it to
+the preprocessor definitions of the project `pet`.
+
+| MPI of the trace | Recommended defines |
+| --- | --- |
+| MPICH 5.0, engineering build (the trace has `MPIC_Isend`, `MPIC_Irecv`, `MPID_Request_Release`) | `-D_PET_MPICH_EXTRA_PASS_` |
+| MPICH without these records, MPICH before 5.0, Intel MPI, MVAPICH | none (not checked) |
+| Open MPI | none (checked with 5.0.11: the define changes nothing) |
+
+`_PET_MPICH_EXTRA_PASS_` - the pass of the MPICH progress engine that ends a nonblocking collective leaves without a look at the queue of
+messages, so the next message is handled one pass later. Costs of a pass: an empty message of the function split file (`-f`).
+- Needs the internal records named above and a function split file; without them it changes nothing. Works with `--progress-engine=0` only.
+- Checked with MPICH 5.0.2 in shared memory, 4 ranks, nonblocking collectives in flight during other calls. With it the
+  estimate of all MPI calls of that test is 1.5-2.2 % longer and closer to the trace; programs without nonblocking collectives do not notice it.
+- Not checked over a network and with other versions of MPICH: compare `MPIDI_progress_test()` of the version first.
+
 PET usage guideline:
 usage: pet <options> 
 Options:
