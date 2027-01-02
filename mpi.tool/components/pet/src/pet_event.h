@@ -1372,6 +1372,14 @@ struct PET_Completion_Event : public PET_Start_Event {
     PEAT_Clock work_after_arrival = 0; // of a release inside of another call: what the progress does between the message and it
     virtual void take_epilog_from_records();
     PEAT_Clock get_work_after_arrival(PET_ToR_Event *request, PEAT_Message_Size size, PEAT_Clock gap) const;
+    PEAT_Rank get_message_ranks(const PET_ToR_Event *request) const;
+    // of a release of a short message received: get_message_ranks(), 0: another release
+    PEAT_Rank message_ranks = 0;
+    // and the work on it in the trace (pet -g), for the function split file
+    PEAT_Clock measured_work = PEAT_INVALID_CLOCK;
+    PEAT_Message_Size measured_size = 0;
+    PET_Transports measured_transport = PET_TRANSPORT_DDR;
+    void measure_work_on_message(const PET_Event *previous, PET_ToR_Event *request, PEAT_Message_Size size);
 #ifdef _PET_MPICH_EXTRA_PASS_
     PEAT_Clock get_pass_before_message(PET_ToR_Event *request, PEAT_Clock gap) const;
 #endif

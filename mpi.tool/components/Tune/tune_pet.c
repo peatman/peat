@@ -34,6 +34,7 @@ const long total_iterations[] = {100, 100, 100, 100, 50, 20, 10, 10, 10};
 #define DYNAMIC_ALLOC
 #define MAX_BUFFER (1073741824L + 1000)
 #define BURST 8 // messages at once, see MPI_Ineighbor_alltoall
+#define BURST_SIZE 16384 // the longest of them: a rendezvous message has no work after its arrival to measure
 
 /* The pages under the buffers: a copy between processes (CMA) of a large message is up to twice faster on huge ones, so the
    profile fits only programs whose data are on the same pages. PET_TUNE_PAGES: small (default, 4 KB), huge (2 MB), system (as
@@ -675,7 +676,7 @@ int main(int argc, char **argv)
                             busy_wait(rank & 1 ? recv_delay : send_delay);
                             touch_buffers(rank ? buf2 : NULL, NULL, j);
                             next_buffers(&buf, &buf2, (long)j * size);
-                            touch_buffers(NULL, rank ? NULL : buf, j);
+                            touch_buffers(NULL, rank ? NULL : buf, (long)j * size); // a part for every rank
                             MPI_Scatter(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, 0, MPI_COMM_WORLD);
                         }
                     }
@@ -887,7 +888,7 @@ int main(int argc, char **argv)
                         }
                         for (i = 0; i < iterations[k]; i++) {
                             busy_wait(rank & 1 ? recv_delay : send_delay);
-                            touch_buffers(buf2, NULL, j);
+                            touch_buffers(buf2, NULL, (long)j * size);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, buf, j);
                             MPI_Allgather(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, MPI_COMM_WORLD);
@@ -920,7 +921,7 @@ int main(int argc, char **argv)
                         }
                         for (i = 0; i < iterations[k]; i++) {
                             busy_wait(rank & 1 ? recv_delay : send_delay);
-                            touch_buffers(buf2, NULL, j);
+                            touch_buffers(buf2, NULL, (long)j * size);
                             next_buffers(&buf, &buf2, (long)j * size);
                             touch_buffers(NULL, buf, j);
                             MPI_Iallgather(buf, j, MPI_CHAR, buf2, j, MPI_CHAR, MPI_COMM_WORLD, &req);
@@ -1012,11 +1013,11 @@ int main(int argc, char **argv)
             }
             MPI_Dist_graph_create_adjacent(MPI_COMM_WORLD, BURST, sources, MPI_UNWEIGHTED, BURST, targets, MPI_UNWEIGHTED, MPI_INFO_NULL, 0, &burst);
             first_buffers(&buf, &buf2);
-            for (k = 0; k < 4; k++) {
+            for (k = 0; k < 5; k++) {
                 if (size_mask & (1 << k)) {
                     if (rank == 0)
                         printf("Rank %d. Testing sizes %ld-%ld.\n", rank, sizes[k], sizes[k + 1]);
-                    for (j = sizes[k]; j < sizes[k + 1]; j += steps[k]) {
+                    for (j = sizes[k]; j < sizes[k + 1] && j <= BURST_SIZE; j += steps[k]) {
                         for (i = 0; i < (iterations[k] + 9) / 10; i++) { // a call has many messages and many records
                             touch_buffers(buf2, NULL, (long)j * BURST);
                             next_buffers(&buf, &buf2, (long)j * BURST);

@@ -33,6 +33,17 @@ rank was waited for and by whom.
 - pmat: every process prints the calls it has matched. A call completing several requests is not counted for those matched by
   another process.
 
+## MPI_Pcontrol regions
+
+`--full` prints the tables apart for every `MPI_Pcontrol` region found in the trace, nothing has to be listed.
+
+- `MPI_Pcontrol(x)` opens the region `x`, `MPI_Pcontrol(-x)` closes it; `x` is from 1 to 31. Other values are ignored with a
+  warning.
+- Regions may overlap. A call is counted in every region open at that time, so the sum over the regions may exceed the whole;
+  the calls made while no region is open have tables of their own.
+- Opening a region that is open already changes nothing: the first `MPI_Pcontrol(-x)` closes it.
+- Every rank has its own regions: a collective is counted for each rank in the regions open on that rank.
+
 ## Modes
 
 - Default (binding only): writes the `.bind` files and `.trace.info` next to the trace (or into `-o <dir>`), without reading the

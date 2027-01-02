@@ -21,6 +21,7 @@
 Mat_Recursive_Spin_Lock mat_store_lock;
 #endif
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <string>
 #ifdef PEAT_MPI
@@ -117,16 +118,8 @@ PEAT_Bool Mat::parse_single_event(const int rank)
     while (w.timeline.count(tsc_t) > 0)
         tsc_t++;
     w.timeline[tsc_t] = rank;
-    if (mpifunc == MPI_PCONTROL_ID) {
-        int ctl = t_event.PControl.ctl;
-        int abs_ctl = ctl > 0 ? ctl : -ctl;
-        if (pc_levels.count(abs_ctl) > 0) {
-            p_control_in_use[rank] = ctl;
-        } else {
-            p_control_in_use[rank] = 0;
-        }
-    }
-    t_event.PControl.ctl = p_control_in_use[rank];
+    const int pcontrol = mpifunc == MPI_PCONTROL_ID ? t_event.PControl.ctl : 0;
+    t_event.PControl.ctl = open_regions[rank];
 
     if (t_event.func_class == PEAT_PROP_CLASS_COLLECTIVE) { // collective
 #ifdef PEAT_MPI
@@ -151,7 +144,6 @@ PEAT_Bool Mat::parse_single_event(const int rank)
                 p2p_func_store->parse_P2PRx(rank, w.recv_line, false);
                 w.second_line = false;
             } else {
-                w.send_line.PControl.ctl = p_control_in_use[rank];
                 w.send_line = t_event;
                 // p2p_func_store->parse_P2PTx(rank, w.send_line, true); // ???
                 w.second_line = true;
@@ -219,47 +211,26 @@ PEAT_Bool Mat::parse_single_event(const int rank)
     if (t_event.func_class == PEAT_PROP_CLASS_LOCAL || t_event.func_class == PEAT_PROP_CLASS_OMPT) {
         p2p_func_store->parse_Local(rank, t_event);
     }
-    if (p_control_in_use[rank] > 0 && occ_inc) {
-        Mat_Time t = w.timings[p_control_in_use[rank]][t_event.func_class];
-        t.durations += mpi_time;
-        t.occurences += (mpi_time != 0);
-        w.timings[p_control_in_use[rank]][t_event.func_class] = t;
-
-        t = w.timings[p_control_in_use[rank]][PEAT_PROP_CODE_ALL];
-        t.durations += mpi_time;
-        t.occurences += (mpi_time != 0);
-        w.timings[p_control_in_use[rank]][PEAT_PROP_CODE_ALL] = t;
-
-        t = w.timings[p_control_in_use[rank]][PEAT_PROP_CODE_USER];
-        t.durations += uc_time;
-        t.occurences += (uc_time != 0);
-        w.timings[p_control_in_use[rank]][PEAT_PROP_CODE_USER] = t;
-
-        t = w.timings[p_control_in_use[rank]][PEAT_PROP_CODE_TRACTOR_OVERHEAD];
-        t.durations += t_time;
-        t.occurences += (t_time != 0);
-        w.timings[p_control_in_use[rank]][PEAT_PROP_CODE_TRACTOR_OVERHEAD] = t;
-
-    } else if (occ_inc) {
-        Mat_Time t = w.timings[0][t_event.func_class];
-        t.durations += mpi_time;
-        t.occurences += (mpi_time != 0);
-        w.timings[0][t_event.func_class] = t;
-
-        t = w.timings[0][PEAT_PROP_CODE_ALL];
-        t.durations += mpi_time;
-        t.occurences += (mpi_time != 0);
-        w.timings[0][PEAT_PROP_CODE_ALL] = t;
-
-        t = w.timings[0][PEAT_PROP_CODE_USER];
-        t.durations += uc_time;
-        t.occurences += (uc_time != 0);
-        w.timings[0][PEAT_PROP_CODE_USER] = t;
-
-        t = w.timings[0][PEAT_PROP_CODE_TRACTOR_OVERHEAD];
-        t.durations += t_time;
-        t.occurences += (t_time != 0);
-        w.timings[0][PEAT_PROP_CODE_TRACTOR_OVERHEAD] = t;
+    if (occ_inc) {
+        std::map<PEAT_Property, Mat_Time> &times = w.timings[open_regions[rank]];
+        times[t_event.func_class].add(mpi_time);
+        times[PEAT_PROP_CODE_ALL].add(mpi_time);
+        times[PEAT_PROP_CODE_USER].add(uc_time);
+        times[PEAT_PROP_CODE_TRACTOR_OVERHEAD].add(t_time);
+    }
+    // MPI_Pcontrol(x) opens the region x, MPI_Pcontrol(-x) closes it. After the record itself is counted: the user code
+    // before the call belongs to the regions open until then
+    if (mpifunc == MPI_PCONTROL_ID) {
+        if (pcontrol == 0 || pcontrol > PEAT_MAX_PC_LEVEL || pcontrol < -PEAT_MAX_PC_LEVEL) {
+            static std::atomic<bool> reported(false);
+            if (!globals.matching_only && !reported.exchange(true))
+                fprintf(stderr, "Warning: rank %d: MPI_Pcontrol(%d) is ignored, and so are all the levels out of 1..%d: the statistics have no regions for them\n",
+                    rank, pcontrol, PEAT_MAX_PC_LEVEL);
+        } else if (pcontrol > 0) {
+            open_regions[rank] |= region_bit(pcontrol);
+        } else {
+            open_regions[rank] &= ~region_bit(-pcontrol);
+        }
     }
     if (!receive_part && (t_event.ids.size()<2 || t_event.ids[1] < 0)) { //count only 'user' events
         rank_events_processed[rank]++;
@@ -411,16 +382,6 @@ Mat::Mat(Global_Parameters &glob, Model_ID &model_id_storage) : ptp(NULL), input
 {
     // output_model = 0;
     // output_model_message = 0;
-    const char *start = glob.pc_levels.c_str();
-    char *endptr;
-    int level = strtol(start, &endptr, 10);
-    if (level > 0)
-        pc_levels[level] = 1;
-    while (strlen(endptr++) > 0) {
-        level = strtol(endptr, &endptr, 10);
-        if (level > 0)
-            pc_levels[level] = 1;
-    };
     // Open *com* files
     std::map<PEAT_Rank, std::string> file_input_com_names = get_file_names(globals.input_path, globals.trace_files, globals.com_ext, true);
     std::string file_name = glob.input_path + DIR_DELIMITER + glob.trace_files + glob.app_ext;
@@ -535,6 +496,45 @@ static void print_progress([[maybe_unused]] PEAT_Rank process, PEAT_Num percent,
     printf("Process %d. ", process);
 #endif
     printf("%3d%%. Speed is %.2f (%.2f) events per second. Step time %.2f s, total %.2f s\n", static_cast<int>(percent), instant_bw, average_bw, step, total);
+}
+/* The statistics of one region (its MPI_Pcontrol level; 0: the calls out of any region): the sum over the sets of open regions
+   it is in */
+static bool is_in_set(int region, int set)
+{
+    return region == 0 ? set == 0 : (set & region_bit(region)) != 0;
+}
+static MAT_Collective_Clock_Stat &operator+=(MAT_Collective_Clock_Stat &sum, const MAT_Collective_Clock_Stat &part)
+{
+    for (const auto &[rank, clock] : part.clocks)
+        sum.clocks[rank] += clock;
+    return sum;
+}
+template <typename Key, typename Stat>
+static std::map<Key, Stat> in_region(const std::map<int, std::map<Key, Stat>> &by_set, int region)
+{
+    std::map<Key, Stat> sum;
+    for (const auto &[set, records] : by_set) {
+        if (!is_in_set(region, set))
+            continue;
+        for (const auto &[key, stat] : records)
+            sum[key] += stat;
+    }
+    return sum;
+}
+static PEAT_Late_Partners::Rank_Costs costs_in_region(const std::map<int, PEAT_Late_Partners::Rank_Costs> &by_set, int region)
+{
+    PEAT_Late_Partners::Rank_Costs sum;
+    for (const auto &[set, costs] : by_set) {
+        if (!is_in_set(region, set))
+            continue;
+        for (const auto &[late_rank, by_rank] : costs) {
+            for (const auto &[rank, cost] : by_rank) {
+                sum[late_rank][rank].calls += cost.calls;
+                sum[late_rank][rank].clocks += cost.clocks;
+            }
+        }
+    }
+    return sum;
 }
 static void print_rule(size_t width)
 {
@@ -717,7 +717,7 @@ void Mat::process_omp_ranks()
     // maps indexed by rank get all their keys now: during the walk a rank's entry is touched only by its own thread,
     // and none may be added (a std::map insert races with every other access to the map)
     for (std::map<PEAT_Rank, std::string>::const_iterator rank = globals.pe_MPI_files_in_rank.begin(); rank != globals.pe_MPI_files_in_rank.end(); ++rank) {
-        p_control_in_use[rank->first];
+        open_regions[rank->first];
         ptp->add_rank_MPI(rank->first, 0);
     }
     const PEAT_Ratio start_estimation = Wtime();
@@ -770,11 +770,8 @@ void Mat::process_omp_ranks()
             out->set_deferred(false);
     for (const std::unique_ptr<Mat_Worker> &w : workers) // the statistics block's timings: sums, any order
         for (const auto &level : w->timings)
-            for (const auto &cls : level.second) {
-                Mat_Time &t = timings[level.first][cls.first];
-                t.durations += cls.second.durations;
-                t.occurences += cls.second.occurences;
-            }
+            for (const auto &cls : level.second)
+                timings[level.first][cls.first] += cls.second;
     workers.clear(); // worker() is the serial one again for whatever runs after the walk
 }
 #endif
@@ -867,23 +864,24 @@ void Mat::process()
 #else
     printf("\nStatistics. Times are in clocks\n");
 #endif
-    std::vector<int> regions; // the MPI_Pcontrol ones, then what is out of them
-    for (std::map<int, int>::const_iterator it = pc_levels.begin(); it != pc_levels.end(); ++it)
-        if (it->first != 0)
-            regions.push_back(it->first);
-    regions.push_back(0);
+    if (!timings.empty() && timings.rbegin()->first != 0) // a set with a region in it
+        printf("A call is counted in every MPI_Pcontrol region open at that time\n");
+    std::vector<int> regions; // all that can be: nothing is printed for those the trace does not have
+    for (int region = 1; region <= PEAT_MAX_PC_LEVEL; region++)
+        regions.push_back(region);
+    regions.push_back(0); // what is out of them
     for (const int region : regions)
-        print_p2p_statistics(region, p2p_func_store->printed_p2p[region]);
+        print_p2p_statistics(region, in_region(p2p_func_store->printed_p2p, region));
     for (const int region : regions)
-        print_collective_statistics(region, coll_func_store->printed_collective[region]);
+        print_collective_statistics(region, in_region(coll_func_store->printed_collective, region));
     for (const int region : regions)
-        print_late_partners(region, late_partners.costs[region]);
+        print_late_partners(region, costs_in_region(late_partners.costs, region));
     for (const int region : regions)
-        print_class_statistics(region, timings[region]);
+        print_class_statistics(region, in_region(timings, region));
     for (const int region : regions)
-        print_gpu_transfers(region, gpu_func_store->printed_gpu_transfers[region]);
+        print_gpu_transfers(region, in_region(gpu_func_store->printed_gpu_transfers, region));
     for (const int region : regions)
-        print_gpu_executions(region, gpu_func_store->printed_gpu_executions[region]);
+        print_gpu_executions(region, in_region(gpu_func_store->printed_gpu_executions, region));
 #ifdef PEAT_MPI
     if (globals.comm_rank < globals.comm_size - 1)
         MPI_Ssend(&perm, 1, MPI_INT, globals.comm_rank + 1, PROFILE_WRITE_PERMISSION, globals.comm_compute);

@@ -28,7 +28,7 @@
 MAT_FIO_Record::MAT_FIO_Record(const Tractor_Event& s) : MAT_Record()
 {
     rank = s.rank;
-    pc_level = s.level;
+    pc_level = s.PControl.ctl;
     comm = s.MPIFIO.comm;
     request = s.MPIFIO.request;
     fh = s.MPIFIO.fh;
@@ -43,7 +43,7 @@ MAT_Collectives_Record::MAT_Collectives_Record(const MAT_Collectives_Record& s) 
 MAT_Collectives_Record::MAT_Collectives_Record(const Tractor_Event& s) : MAT_Record()
 {
     rank = s.rank;
-    pc_level = s.level; 
+    pc_level = s.PControl.ctl;
     coll_event = new Collective_Event(s);
 }
 MAT_Collectives_Record::~MAT_Collectives_Record()
@@ -196,7 +196,7 @@ void Collectives::print_collective_bind_str(PEAT_Rank rank, const char *str)
     output_bind->puts(rank, str);
     collectives_bound++;
 }
-void Collectives::count_waits(const MAT_Collective &record, MAT_Collective_Clock_Stat &stat)
+void Collectives::count_waits(const MAT_Collective &record)
 {
     const std::map<PEAT_Rank, Collective_Event *> &events = record.coll_events_list;
     const Collective_Event &first = *events.begin()->second;
@@ -212,10 +212,10 @@ void Collectives::count_waits(const MAT_Collective &record, MAT_Collective_Clock
         std::shared_ptr<PEAT_Late_Call> call;
         call.swap(event.wait);
         if (event.permanent_request == 0)
-            call = std::make_shared<PEAT_Late_Call>(rank, record.pc_level, peat_ids_nested(event.ph.ids), event.ph.tsc_time.mpi);
+            call = std::make_shared<PEAT_Late_Call>(rank, event.pc_level, peat_ids_nested(event.ph.ids), event.ph.tsc_time.mpi);
         const PEAT_Collective_Partners::Member *partner = call ? partners.find(i, call->out) : NULL; // NULL: when it was completed is not known
         if (partner)
-            late_partners->add(*call, event.func_id, partner->first, partner->second, stat.clocks[rank].imb_c, stat.clocks[rank].wait_c);
+            late_partners->add(*call, event.func_id, partner->first, partner->second, event.stat->imb_c, event.stat->wait_c);
     }
 }
 #define PRINT_STAT
@@ -284,20 +284,25 @@ void Collectives::print_collective_bind(const MAT_Collective &record)
         }
         r_col.size = record.size;
         r_col.comm = record.comm;
-        int pc_level = record.pc_level;
-        MAT_Collective_Clock_Stat &r_col_clk = printed_collective[pc_level][r_col];
+        MAT_Collective_Clock_Stat *r_col_clk = NULL;
+        int pc_level = 0;
         for (std::map<PEAT_Rank, Collective_Event*>::const_iterator it = record.coll_events_list.begin(); it != record.coll_events_list.end(); ++it) {
-            // PEAT_Rank rank = it->first;
             Collective_Event *evt = it->second;
-            PEAT_Clock duraton = evt->ph.tsc_time.mpi.out - evt->ph.tsc_time.mpi.in;
-            r_col_clk.clocks[it->first].total_c += duraton;
-            r_col_clk.clocks[it->first].occ++;
-            if (r_col_clk.clocks[it->first].min_c == 0 || r_col_clk.clocks[it->first].min_c > duraton)
-                r_col_clk.clocks[it->first].min_c = duraton;
-            if (r_col_clk.clocks[it->first].max_c < duraton)
-                r_col_clk.clocks[it->first].max_c = duraton;
+            if (r_col_clk == NULL || evt->pc_level != pc_level) { // the ranks may have different regions open
+                pc_level = evt->pc_level;
+                r_col_clk = &printed_collective[pc_level][r_col];
+            }
+            MAT_Clock_Stat &clock = r_col_clk->clocks[it->first];
+            const PEAT_Clock duration = evt->ph.tsc_time.mpi.out - evt->ph.tsc_time.mpi.in;
+            clock.total_c += duration;
+            clock.occ++;
+            if (clock.min_c == 0 || clock.min_c > duration)
+                clock.min_c = duration;
+            if (clock.max_c < duration)
+                clock.max_c = duration;
+            evt->stat = &clock;
         }
-        count_waits(record, r_col_clk);
+        count_waits(record);
     }
 #endif
 }
@@ -394,6 +399,7 @@ void Collectives::process_collective(const PEAT_Rank rank, MAT_Collectives_Recor
     collective_key key(event->coll_event->comm, event->coll_event->ph.func_id);
     collective_list::iterator matched_record;
     PEAT_Bool matched_collective_exists = false;
+    event->coll_event->pc_level = pc_level;
     if(event->coll_event->request > 0) {
         MAT_Request_Store_Record tmp;
         tmp.request_type = REQUEST_TYPE_USER_COLLECTIVE;
@@ -462,7 +468,6 @@ void Collectives::process_collective(const PEAT_Rank rank, MAT_Collectives_Recor
         collective_entry.comm = event->coll_event->comm;
         collective_entry.size = ranks;
         collective_entry.func_id = event->coll_event->ph.func_id;
-        collective_entry.pc_level = pc_level;
 
 #ifdef MAT_INDEXED_COLLECTIVES
         if(!expected_ranks.empty() || !check_completion(collective_entry)) {

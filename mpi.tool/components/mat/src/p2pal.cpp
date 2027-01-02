@@ -27,7 +27,7 @@
 MAT_P2P_Record::MAT_P2P_Record(const Tractor_Event& s): MAT_Record()
 {
     rank = s.rank;
-    pc_level = s.level;
+    pc_level = s.PControl.ctl;
     comm = s.P2P.comm;
     size = s.P2P.transfered_bytes;
     tag = s.P2P.tag;

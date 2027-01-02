@@ -80,7 +80,9 @@ void help(int rank)
         printf("By default mat only writes the .bind files (next to the trace, where pet reads them with the raw trace) and does not\n"
                "read the timestamps of the trace.\n");
         printf("--full (-f) also rewrite the .mpi files (into <input directory>/out by default), read the timestamps, correct negative times and\n"
-               "print the statistics of the calls and the waits for late partners (which rank was waited for, by whom and how long)\n");
+               "print the statistics of the calls and the waits for late partners (which rank was waited for, by whom and how long),\n"
+               "apart for every MPI_Pcontrol region of the trace: MPI_Pcontrol(x) opens the region x (1..%d),\n"
+               "MPI_Pcontrol(-x) closes it\n", PEAT_MAX_PC_LEVEL);
         printf("--matching-only (-m) the default, accepted for old command lines\n");
         printf("--check-trace warn about what is suspicious in the trace though not an error of the program: communicators that\n"
                "MPI_Comm_free was called for on some of their ranks only, or on none (MPI_Comm_free is local); nonblocking\n"
@@ -128,7 +130,6 @@ int main(int argc, char **argv)
         {"output", required_argument, 0, 'o'},
         {"wdir", required_argument, 0, 'w'},
         {"skip", no_argument, 0, 's'},
-        {"pc_levels", required_argument, 0, 'l'},
         {"full", no_argument, 0, 'f'},
         {"matching-only", no_argument, 0, 'm'},
         {"check-trace", no_argument, 0, 'T'},
@@ -138,7 +139,7 @@ int main(int argc, char **argv)
         {0, 0, 0, 0},
     };
     do {
-        res = getopt_long(argc, argv, "i:w:o:l:c:phvsmf", long_options, &option_index);
+        res = getopt_long(argc, argv, "i:w:o:c:phvsmf", long_options, &option_index);
         switch (res) {
         case 'i':
             glob_param.trace_files = optarg;
@@ -157,9 +158,6 @@ int main(int argc, char **argv)
             break;
         case 'o':
             glob_param.output_path = optarg;
-            break;
-        case 'l':
-            glob_param.pc_levels = optarg;
             break;
         case 'v':
             glob_param.verbose = 1;

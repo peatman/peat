@@ -53,6 +53,8 @@ struct Collective_Event { // tsc_u_time is for debugging purposes only!
     PEAT_Time tsc_time, tsc_u_time;
     PEAT_MPI_Func_ID func_id; // of the operation: ph of a started one is its MPI_Start(all)
     std::shared_ptr<PEAT_Late_Call> wait; // the call that completed it
+    int pc_level = 0; // the MPI_Pcontrol regions open on this rank, Mat::open_regions
+    MAT_Clock_Stat *stat = NULL; // the statistics the call is counted in
     PEAT_MPI_Request request, permanent_request;
     PEAT_MPI_Comm comm;
 #ifdef PROCESS_WHOLE_EVENT
@@ -63,11 +65,10 @@ struct Collective_Event { // tsc_u_time is for debugging purposes only!
 };
 
 struct Collective_Entry {
-    Collective_Entry() : comm(0), func_id(TMPI_FUNC_ID_NONE), size(0), pc_level(PEAT_INVALID_INDEX) {}
+    Collective_Entry() : comm(0), func_id(TMPI_FUNC_ID_NONE), size(0) {}
     PEAT_MPI_Comm comm;
     PEAT_MPI_Func_ID func_id;
     PEAT_Rank size; // Number of ranks in collective
-    int pc_level;
     std::map<PEAT_Rank, Collective_Event*> coll_events_list; // map<source_rank, destination_properties>
 };
 #if 0
@@ -210,7 +211,7 @@ class Collectives : public Outputs
     std::map<int, std::map<MAT_Collective_Record, MAT_Collective_Clock_Stat>> printed_collective;
 
     PEAT_Bool update_request(const PEAT_Rank rank, const PEAT_MPI_Request request, const Phase& phase, Collective_Event* event, const std::shared_ptr<PEAT_Late_Call> &wait, PEAT_Bool is_remote);
-    void count_waits(const MAT_Collective &record, MAT_Collective_Clock_Stat &stat);
+    void count_waits(const MAT_Collective &record);
     PEAT_Late_Partners *late_partners = NULL;
     PEAT_Bool find_collective(const PEAT_Rank rank, Collective_Event* event, collective_list::iterator* record);
     PEAT_Bool find_collective(const PEAT_Rank rank, const MAT_Request_Store_Record* rec, collective_list::iterator* record);

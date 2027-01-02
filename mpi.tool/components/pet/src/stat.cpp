@@ -283,6 +283,15 @@ void Event_Set_Stat::add_split_stat(PET_Event *event)
     PET_Transports t;
     PEAT_Rank num_ranks;
     PEAT_Message_Size size;
+    if (event->get_event_type() == PET_EVENT_TYPE_COMPLETION) {
+        const PET_Completion_Event *release = static_cast<const PET_Completion_Event *>(event);
+        if (release->measured_work >= 0) {
+            Split_Samples &samples = split_stat[release->measured_transport][PET_Func_ID_Pair(event->func_id, event->func_id)][release->message_ranks][release->measured_size];
+            samples.prologs.push_back(0);
+            samples.epilogs.push_back(release->measured_work);
+            return;
+        }
+    }
     if (!event->init_ids.empty() || !event->get_split_key(t, num_ranks, size)) // started by MPI_Start(all): the parts are those of the start
         return;
     if (event->cpu_prolog < 0 || event->cpu_epilog < 0 || t >= PET_TRANSPORT_MAX) {

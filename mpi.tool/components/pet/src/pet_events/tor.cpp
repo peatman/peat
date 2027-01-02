@@ -247,15 +247,30 @@ PEAT_Clock PET_ToR_Event::handling_cost(PET_Transports t, PEAT_Message_Size byte
         return (PEAT_Clock)(parts.epilog * get_core()->get_mpi_cpu_ratio(rank));
     return 0;
 }
-/* What the processor of this rank spends on the send of this blocking call before it polls: the send of the same size alone, without its transfer */
+/* What the processor of this rank spends in this blocking call before it polls: the post of its receive and the send, a short message is
+   copied there */
 PEAT_Clock PET_ToR_Event::send_cost()
 {
     if (is_non_block() || !check_real_tx())
         return 0;
+    const PET_Function_Splitter *profile = get_core()->get_func_split();
+    TE_Event copy; // of the send alone: the transfer of a MPI_Sendrecv has a wait for the partner in it
+    copy.src = rank;
+    copy.dst = peer_rank;
+    copy.type = TE_Event_None;
+    copy.size = get_tx_bytes();
+    copy.owner = this;
     for (PEAT_MPI_Func_ID func : {MPIC_SEND_ID, MPI_SEND_ID}) {
         PET_Time_Parts parts;
-        if (get_core()->get_func_split()->get_func_split(get_pre_transport()->t_id, PET_Func_ID_Pair(func, func), 2, get_tx_bytes(), parts))
-            return (PEAT_Clock)(parts.cpu_duration() * get_core()->get_mpi_cpu_ratio(rank));
+        get_core()->assign_transport(copy, func, func);
+        if (!profile->get_func_split(copy.tr_env.t_id, PET_Func_ID_Pair(func, func), 2, copy.size, parts))
+            continue;
+        PEAT_Clock cost = parts.cpu_duration();
+        const PEAT_MPI_Func_ID post = func == MPIC_SEND_ID ? MPIC_IRECV_ID : MPI_IRECV_ID;
+        if (check_real_rx() && profile->get_func_split(copy.tr_env.t_id, PET_Func_ID_Pair(post, post), 2, get_rx_bytes(), parts))
+            cost += parts.cpu_duration(); // the receive is posted first
+        cost = (PEAT_Clock)(cost * get_core()->get_mpi_cpu_ratio(rank));
+        return is_rdv(PET_DIRECTION_TX) ? cost : cost + copy.tr_env.get_cpu_times(); // the processor puts a short message into the queue
     }
     return 0;
 }

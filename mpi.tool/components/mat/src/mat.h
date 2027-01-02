@@ -41,9 +41,23 @@
 #endif
 #include "mat_locks.h"
 
+// the bit of an MPI_Pcontrol level (1..PEAT_MAX_PC_LEVEL) in a set of regions: 5 -> 16
+inline int region_bit(int level) { return 1 << (level - 1); }
+
 struct Mat_Time {
     PEAT_Clock durations, occurences;
     Mat_Time() : durations(0), occurences(0) {}
+    void add(PEAT_Clock clocks)
+    {
+        durations += clocks;
+        occurences += (clocks != 0);
+    }
+    Mat_Time &operator+=(const Mat_Time &right)
+    {
+        durations += right.durations;
+        occurences += right.occurences;
+        return *this;
+    }
 };
 
 /* State of one walk over a set of trace ranks: the whole trace in mat, a subset in each mat.omp thread */
@@ -53,7 +67,7 @@ struct Mat_Worker {
     String_Split line_mpi, line_trace; // function-specific and trace-specific lines of the record
     PEAT_Bool second_line = false; // between the two lines of a send-receive record
     Tractor_Event send_line, recv_line;
-    std::map<PEAT_Num, std::map<PEAT_Property, Mat_Time>> timings; // per PC level and class; summed into Mat::timings
+    std::map<int, std::map<PEAT_Property, Mat_Time>> timings; // per set of open regions and class; summed into Mat::timings
 };
 class Mat
 {
@@ -82,10 +96,9 @@ class Mat
     const Global_Parameters globals;
     const Model_ID &model_id;
     std::vector<PEAT_Clock> tsc_corrector, tsc_predictor;
-    std::map<int, int> p_control_in_use;
-    std::map<int, int> pc_levels;
+    std::map<int, int> open_regions; // [rank]: the set of open MPI_Pcontrol regions (region_bit); the statistics are kept by set (pc_level of a record)
     PEAT_Rank get_soonest_event(Mat_Worker &w, PEAT_Clock &tsc);
-    std::map<PEAT_Num, std::map<PEAT_Property, Mat_Time>> timings;
+    std::map<int, std::map<PEAT_Property, Mat_Time>> timings;
     Mat(Global_Parameters &file_names, Model_ID &model_id_storage);
     void check_trace(); // --check-trace: warnings about suspicious but legal things in the trace (collective over the mat processes)
     ~Mat();

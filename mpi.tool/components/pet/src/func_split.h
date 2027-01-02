@@ -41,7 +41,9 @@
        nothing else.
    Prolog: cpu time before the first transfer, the records the call holds included down to it; epilog: after the last one.
    size is the larger one of the sent and the received; MPI_Start*, MPI_Wait* and MPI_Test* (transport
-   PET_TRANSPORT_COLLECTIVE, ranks 0) have the number of requests there. */
+   PET_TRANSPORT_COLLECTIVE, ranks 0) have the number of requests there.
+   The record that frees a request (MPID_Request_Release): epilog is the work of the progress on a short message that was there already,
+   ranks are those of the collective the message belongs to. */
 class PET_Function_Splitter
 {
     int verbose;
@@ -58,6 +60,7 @@ class PET_Function_Splitter
     const std::map<std::string, std::string> &get_info() const { return info; }
     // prolog and epilog on the processor of the trace, in its ticks; false: the profile does not have the function
     PEAT_Bool get_func_split(PET_Transports t, const PET_Func_ID_Pair &func_id_pair, PEAT_Rank num_ranks, PEAT_Message_Size size, PET_Time_Parts &parts) const;
+    PEAT_Bool has_function(PET_Transports t, const PET_Func_ID_Pair &func_id_pair) const { return !is_empty && find_function(t, func_id_pair) != NULL; }
     struct Record_Cost {
         PEAT_FREQ frequency; // of the clocks
         PEAT_Clock inner, outer;

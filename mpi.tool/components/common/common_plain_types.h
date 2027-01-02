@@ -75,6 +75,7 @@ typedef PEAT_MPI_Extra PEAT_MPI_Message;
 #define PEAT_INVALID_SIZE (-1)  // a size or a number of something
 #define PEAT_SIZE_CANCELLED (-2) // in the trace: the size of a completed request that MPI_Cancel has cancelled
 #define PEAT_ANY_RANK (-1)      // of a file storage: a file that belongs to no rank, or any of the files
+#define PEAT_MAX_PC_LEVEL 31    // MPI_Pcontrol levels are 1..31: a set of open regions is the bits of an int
 /****************************   Common MPI related scalar types ****************************/
 enum PEAT_TAGS {
     INVALID_TAG,

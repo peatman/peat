@@ -159,9 +159,9 @@ The remainder of this file is legacy documentation, kept for historical referenc
        export PEAT_TRACTOR_RETURN_LEVELS=<comma_separated_values>             - set level(s) for return address capture
                                                                                levels > 0 need the application compiled with
                                                                                -fno-omit-frame-pointer (frame-pointer stack walk)
-       export PEAT_TRACTOR_PC_LEVELS=<comma_separated_values>                 - set level(s) for PControl (default: all), positive:
+       export PEAT_TRACTOR_PC_LEVELS=<comma_separated_values>                 - set level(s) for PControl (default: all), from 1 to 31:
                                                                                MPI_Pcontrol(x) opens level x, MPI_Pcontrol(-x)
-                                                                               closes it; values <= 0 are ignored with a warning
+                                                                               closes it; other values are ignored with a warning
        export PEAT_TRACTOR_MIN_ADDRESS=<hexadecimal_value>
        export PEAT_TRACTOR_MAX_ADDRESS=<hexadecimal_value>
           The library will only obtain the deeper return level if the shallower one belongs to the main binary or

@@ -764,20 +764,59 @@ void PET_Completion_Event::take_epilog_from_records()
     event_parts.epilog = rest;
     event_parts.meat = __max__(e_time.mpi.duration() - event_parts.prolog - event_parts.epilog, (PEAT_Clock)0);
 }
+/* The ranks the message of this release may come from, itself included: messages of several senders take longer than those of one. A
+   transfer of a collective: the ranks of that collective, either the one around this record or the one the call waits for */
+PEAT_Rank PET_Completion_Event::get_message_ranks(const PET_ToR_Event *request) const
+{
+    if (request->container_event != NULL) { // not started by the application itself
+        for (const PET_Event *call = container_event; call != NULL; call = call->container_event) {
+            if (call->get_event_type() == PET_EVENT_TYPE_COLLECTIVE)
+                return call->get_ranks_num();
+            if (call->get_event_type() != PET_EVENT_TYPE_COMPLETION)
+                continue;
+            for (const PET_Request &req : static_cast<const PET_Completion_Event *>(call)->started)
+                if (req.event != NULL && req.event->get_event_type() == PET_EVENT_TYPE_COLLECTIVE)
+                    return req.event->get_ranks_num();
+        }
+    }
+    return request->get_ranks_num();
+}
 /* The progress tells that a request is over some time after its message has come: it handles it, runs the schedule of the
-   collective, polls on. A call that waits for the message itself has this time in its epilog, so it is taken from a receive of the
-   function split file, no more than the trace has between this record and the one before it (gap). No file: 0 */
+   collective, polls on. The function split file has it for this record (measure_work_on_message()). A file without it: a call that waits
+   for the message itself has this time in its epilog, so it is taken from a receive. No more than the trace has between this record and
+   the one before it (gap). No file: 0 */
 PEAT_Clock PET_Completion_Event::get_work_after_arrival(PET_ToR_Event *request, PEAT_Message_Size size, PEAT_Clock gap) const
 {
     if (gap <= 0 || request == NULL)
         return 0;
     const PET_Transports t = request->get_pre_transport()->t_id;
-    for (PEAT_MPI_Func_ID func : {MPIC_RECV_ID, MPI_RECV_ID}) {
+    const PET_Function_Splitter *profile = get_core()->get_func_split();
+    for (PEAT_MPI_Func_ID func : {func_id, (PEAT_MPI_Func_ID)MPIC_RECV_ID, (PEAT_MPI_Func_ID)MPI_RECV_ID}) {
         PET_Time_Parts parts;
-        if (get_core()->get_func_split()->get_func_split(t, PET_Func_ID_Pair(func, func), 2, size, parts))
+        const PET_Func_ID_Pair pair(func, func);
+        if (func == func_id && !profile->has_function(t, pair))
+            continue;
+        if (profile->get_func_split(t, pair, get_message_ranks(request), size, parts))
             return (PEAT_Clock)(__min__(parts.epilog, gap) * get_core()->get_mpi_cpu_ratio(rank));
     }
     return 0;
+}
+/* pet -g: the same work as the trace has it. The messages of a call that waits for nonblocking collectives only, handled one right after
+   another: from a release to the next one the progress did nothing but the second message. It is supposed to have been there already,
+   see MPI_Ineighbor_alltoall in tune_pet.c */
+void PET_Completion_Event::measure_work_on_message(const PET_Event *previous, PET_ToR_Event *request, PEAT_Message_Size size)
+{
+    if (previous == NULL || container_event->get_event_type() != PET_EVENT_TYPE_COMPLETION || previous->get_event_type() != PET_EVENT_TYPE_COMPLETION)
+        return;
+    const PET_Completion_Event *before = static_cast<const PET_Completion_Event *>(previous);
+    if (!before->is_request_release() || before->message_ranks == 0) // not a short message
+        return;
+    for (const PET_Request &req : static_cast<const PET_Completion_Event *>(container_event)->started)
+        if (req.event == NULL || req.event->get_event_type() != PET_EVENT_TYPE_COLLECTIVE)
+            return;
+    measured_work = __max__(t_time.func.in - before->t_time.func.out, (PEAT_Clock)0);
+    measured_size = size;
+    measured_transport = request->get_pre_transport()->t_id;
 }
 /* The progress engine does one thing after another. What it does between the record before this release and the handling of its message,
    no more than the trace has there (gap, without the handling itself): */
@@ -862,7 +901,13 @@ PEAT_Bool PET_Completion_Event::initiate()
                 // a sent message and a rendezvous one have no copy out of a cell here
                 const PEAT_Bool is_copied = request->check_real_rx() && !request->is_rdv(PET_DIRECTION_RX) &&
                                              request->get_pre_transport()->t_id != PET_TRANSPORT_SELF; // both copies are in its transfer
-                work_after_arrival = get_work_after_arrival(request, is_copied ? __max__(request->t_bytes, (PEAT_LNum)0) : 0, gap);
+                const PEAT_Message_Size copied = is_copied ? __max__(request->t_bytes, (PEAT_LNum)0) : 0;
+                if (is_copied) {
+                    message_ranks = get_message_ranks(request);
+                    if (get_core()->gathers_transport_stat())
+                        measure_work_on_message(prev_sibling, request, copied);
+                }
+                work_after_arrival = get_work_after_arrival(request, copied, gap);
                 if (work_after_arrival > 0 && get_core()->get_pe_type() == 0) {
 #ifdef _PET_MPICH_EXTRA_PASS_
                     floor += get_pass_before_message(request, gap - work_after_arrival);

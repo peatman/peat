@@ -124,7 +124,7 @@ Options list:
   those that a blocking collective sends and receives with nonblocking calls inside (MPIC_Isend, MPIC_Irecv, MPIC_Waitall); for its
   blocking calls the handling is in the trace already. When a message ends a nonblocking collective inside another call, the next one
   handled in that call, its own one included, costs this time once more: MPICH leaves such a pass of its progress engine early. A
-  call that sends handles the messages of others after its own send.
+  call that sends handles the messages of others after the post of its receive and its own send, the copy of a short message included.
   On a trace without transport-API records use it with --no-pe-split=meat, otherwise the profile is empty (pet tells it)
 --no-pe-split= (-p) [prolog,meat,epilog] the part that gets the whole time of a call without transport-API records
   (default epilog: CPU time; meat: transfer time)
@@ -145,7 +145,12 @@ Options list:
   inner is taken out of the window of every call, a half at each end; outer out of the enclosing call after each nested
   record. The functions of the transport layer (mpi_internal_shm_send_cell, process_vm_readv, ...) have to be named, * does not mean
   them: the time of the tracer on their records, stamps and the sum of inner and outer, is taken out of the trace when it is read.
-  They are measured apart, by comparing traced and untraced runs; a file may have nothing else (with 84:cpu_freq).
+  They are measured apart, by comparing traced and untraced runs; a file may have nothing else (with 84:cpu_freq). For the transport
+  records compare a run with them and one without: without these lines their cost stays in the profile.
+  The lines 83 of MPID_Request_Release are the work of the progress engine on a short message that is there already, by the number of
+  ranks of its collective (epilog; the prolog is 0). -g takes them from calls that wait for nonblocking collectives only:
+  MPI_Ineighbor_alltoall of tune_pet (mask 80000). Trace it apart, without transport records, on 2 and on more ranks, and put these lines
+  in place of those of the main calibration. A file without them: the epilog of a receive is taken
   -g together with -f copies them to the new file
 --CPI-scale= (-a) user_scale[,mpi_scale] - speedup of the user code and of the CPU code of the MPI functions against the
   traced CPU at the same frequency (a single value: the user code only): the time is divided by it, so a value > 1 makes the code FASTER, < 1 slower (it is

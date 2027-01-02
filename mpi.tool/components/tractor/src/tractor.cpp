@@ -531,10 +531,10 @@ void tractor::parse_pc_levels(const char *levels)
     const std::set<long long> numbers = parse_numbers(levels);
     const bool report = t_mpi_rank <= 0; // -1: the rank is not known
     for (std::set<long long>::const_iterator it = numbers.begin(); it != numbers.end(); ++it) {
-        if (*it > 0)
+        if (*it > 0 && *it <= PEAT_MAX_PC_LEVEL)
             pc_levels[(int)*it] = 1;
         else if (report)
-            fprintf(stderr, "PEAT_TRACTOR_PC_LEVELS: level %lld is ignored, levels are positive (MPI_Pcontrol(-x) closes level x).\n", *it);
+            fprintf(stderr, "PEAT_TRACTOR_PC_LEVELS: level %lld is ignored, levels are 1..%d (MPI_Pcontrol(-x) closes level x).\n", *it, PEAT_MAX_PC_LEVEL);
     }
     if (pc_levels.empty() && report)
         fprintf(stderr, "PEAT_TRACTOR_PC_LEVELS: no valid level in \"%s\", all levels are handled.\n", levels);
@@ -3302,7 +3302,12 @@ void tractor::pc_change_state(int ctl)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
     if (pcontrol) {
-        if (pc_levels.empty() || pc_levels.count(abs(ctl)) == 1) {
+        if (ctl == 0 || ctl > PEAT_MAX_PC_LEVEL || ctl < -PEAT_MAX_PC_LEVEL) {
+            static bool reported = false;
+            if (!reported && t_mpi_rank <= 0)
+                fprintf(stderr, "MPI_Pcontrol(%d) is ignored, and so are all the levels out of 1..%d (MPI_Pcontrol(-x) closes level x).\n", ctl, PEAT_MAX_PC_LEVEL);
+            reported = true;
+        } else if (pc_levels.empty() || pc_levels.count(abs(ctl)) == 1) {
             overall_permit += ctl;
             counting_permit = overall_permit > 0;
             debug_printf("Rank %d: Counting Permit...%d\n", t_mpi_rank, counting_permit);

@@ -90,7 +90,7 @@ struct MAT_Record {
     MAT_Record(const MAT_Record& s) : rank(s.rank), pc_level(s.pc_level) {}
     virtual ~MAT_Record() {}
     PEAT_Rank rank;
-    int pc_level;
+    int pc_level; // the MPI_Pcontrol regions open at the call, Mat::open_regions
     virtual int record_type() = 0;
     virtual Phase& get_ph() = 0;
 };
