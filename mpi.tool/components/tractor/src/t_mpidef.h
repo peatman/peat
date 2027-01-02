@@ -252,7 +252,7 @@ void T_MPID_Request_release(MPID_Request *request)
         tid = __msl_get_tid();
         level = __msl_enter_call(tid);
         children_base = __msl_child_base(tid, level);
-        __msl_allocate_event(tid, level, 1, &event, &counters);
+        __msl_allocate_event(tid, level, 1, T_PERMIT(MPID_REQUEST_RELEASE_ID_THROUGH), &event, &counters);
         mpi_req = __msl_record_drequest(tid, level, (const MPID_Request *)request);
         if (mpi_req != 0) PMPI_Request_get_status(mpi_req, &flag, &status);
 T_COUNTERS_ENTRY_TO(counters);

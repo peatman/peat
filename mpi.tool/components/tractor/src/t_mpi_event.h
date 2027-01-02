@@ -142,7 +142,7 @@ struct msl_mpi_event {
 #undef __msl_reuse_event
 #undef __msl_discard_event
 #undef __msl_uncount_event
-#define __msl_allocate_event(tid_in, level, skip_write, event, counters) t_shared.allocate_record(tid_in, level, skip_write, (msl_event **)(event), counters)
+#define __msl_allocate_event(tid_in, level, skip_write, permit, event, counters) t_shared.allocate_record(tid_in, level, skip_write, permit, (msl_event **)(event), counters)
 #define __msl_reuse_event(tid_in, level, event, counters, funcid) t_shared.reuse_record(tid_in, level, (msl_event **)(event), counters, funcid)
 #define __msl_discard_event(tid_in, level, event, children_base) t_shared.discard_record(tid_in, level, (msl_event **)(event), children_base)
 #define __msl_uncount_event(tid, level, event) t_shared.uncount_record(tid, level, (const msl_event *)(event))

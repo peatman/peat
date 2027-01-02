@@ -43,11 +43,10 @@ T_COUNTERS_DECL();
 
     if(__builtin_expect(l_record,1)) {
         tsc_entry = peat_get_time();
-        counting_permit+=2*counting_permission_pcontrol[fidc];
         tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
-        __msl_allocate_event(tid,level,0,&t_event,&counters);
+        __msl_allocate_event(tid,level,0,T_PERMIT(fidc),&t_event,&counters);
         /* the GPU layout: the llama.cpp records with their argument values, the cuBLAS ones (CUDA group) with none;
            the ggml CPU kernel records are plain (the writer does not read these) */
         t_event->gpu.num_arguments=$num_in;

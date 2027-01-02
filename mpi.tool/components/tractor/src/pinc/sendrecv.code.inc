@@ -41,12 +41,11 @@ T_COUNTERS_DECL();
         tsc_entry = peat_get_time();
         $datasize;
         $fix_status
-        counting_permit+=4*counting_permission_pcontrol[$funcid_through];
         tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
-        __msl_allocate_event(tid,level,1,&event[0],&counters[0]);
-        __msl_allocate_event(tid,level,1,&event[1],&counters[1]);
+        __msl_allocate_event(tid,level,1,T_PERMIT(fidc),&event[0],&counters[0]);
+        __msl_allocate_event(tid,level,1,T_PERMIT(fidc),&event[1],&counters[1]);
 T_COUNTERS_ENTRY();
         tsc_mpi_entry=peat_get_time();
     } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))
@@ -84,7 +83,6 @@ T_COUNTERS_ENTRY();
         event[0]->tscs[1] = tsc_mpi_entry;
 
 T_COUNTERS_EXIT(counters[0]); T_COUNTERS_COPY(counters[1], counters[0]);
-        // counting_permit-=4*counting_permission_pcontrol[$funcid_through];
         event[0]->tscs[2] = tsc_mpi_exit;
         event[1]->tscs[0] = event[0]->tscs[0];
         event[1]->tscs[1] = event[0]->tscs[1];

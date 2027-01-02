@@ -27,7 +27,7 @@
    realtime-dump mode. All five functions share this body. */
 #define __T_RECORD_BODY__(STORE)                                                                      \
     assert(tid >= 0);                                                                                 \
-    if (counting_permit && num_allocated <= calls_limit) {                                            \
+    if (last_returned_event[tid][level] != NULL) { /* extras of a fake_event go nowhere */             \
         if (!extras_chain[tid][level])                                                                \
             init_level_storage(tid, level);                                                           \
         msl_extra_info *cur = extras_array[tid][level];                                               \

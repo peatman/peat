@@ -62,7 +62,7 @@ static msl_event *record_ompt_event(short func, const void *pcode)
     if (level >= T_CORE(t_max_nesting_levels))
         return NULL;
     PEAT_Addr *t_addrs;
-    T_CORE_ALLOCATE(tid, level, &t_event, &t_addrs);
+    T_CORE_ALLOCATE(tid, level, T_PERMIT(fidc), &t_event, &t_addrs);
     stack_unwind_class(t_ompt_full_unwind, T_CORE(max_ret_level), t_addrs, T_CORE(ret_levels));
     t_event->func_id = func;
     t_event->tscs[0] = tsc_entry;

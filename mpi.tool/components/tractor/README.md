@@ -173,7 +173,8 @@ If you want to execute PTP Daemon please do it manually. (needed for traces of s
 export PEAT_TRACTOR_PCONTROL={0 or 1} 1 if pcontrol is used, 0 (default) pcontrol is not used.
 export PEAT_TRACTOR_PCONTROL_FUNCS={comma separated list}  (no spaces or other delimiters allowed) a list of mpi functions with will be 
     traced even outside of any pcontrol (MPI_Init, MPI_Init_thread, MPI_Finalize  and MPI_Pcontrol are included anyway). 
-export PEAT_TRACTOR_PC_LEVELS=<comma_separated_list> list of pcontrol levels to handle.
+export PEAT_TRACTOR_PC_LEVELS=<comma_separated_list> list of pcontrol levels to handle (default: all).
+    Levels are positive: MPI_Pcontrol(x) opens level x, MPI_Pcontrol(-x) closes it. Only x has to be listed; values <= 0 are ignored with a warning.
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!!! No matter what PCONTROL options are used MPI_INIT,MPI_INIT_THREAD_MPI_FINALIZE and MPI_PCONTROL are recorded ANYWAY! !!!!!

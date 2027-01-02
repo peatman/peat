@@ -377,10 +377,11 @@ struct msl_extras_counters {
 struct msl_event {
     T_MSL_EVENT_HEADER
     union {
-        struct { /* 8 + 4 */
+        struct { /* 8 + 8 + 4 + 4 */
             PEAT_Clock total_clocks_bitween_calls;
             PEAT_Clock first_call;
             int num_calls;
+            int found; /* the last poll of the series was not empty: the next one starts a new record */
         } __attribute__((packed)) __attribute__((aligned(4))) transport;
         struct {
             int num_arguments;
@@ -439,8 +440,10 @@ struct t_timeline {
 extern  ompt_finalize_tool_t ompt_finalize_tool;
 #endif*/
 
+/* may the call be recorded: inside a region everything is, outside what PEAT_TRACTOR_PCONTROL_FUNCS lists */
+#define T_PERMIT(fidc) (counting_permit || counting_permission_pcontrol[fidc])
 /* event: the address of a msl_event * or, in the MPI layer, of a msl_mpi_event * (the same header) */
-#define __msl_allocate_event(tid_in, level, skip_write, event, counters) gt_info(allocate_event(tid_in, level, skip_write, (msl_event **)(event), counters))
+#define __msl_allocate_event(tid_in, level, skip_write, permit, event, counters) gt_info(allocate_event(tid_in, level, skip_write, permit, (msl_event **)(event), counters))
 #define __msl_reuse_event(tid_in, level, event, counters, funcid) gt_info(reuse_event(tid_in, level, (msl_event **)(event), counters, funcid))
 #define __msl_discard_event(tid_in, level, event, children_base) gt_info(discard_event(tid_in, level, (msl_event **)(event), children_base))
 /* transport records: through t_shared (t_shim_state.h), the same in the core and in the shims */

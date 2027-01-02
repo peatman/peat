@@ -76,7 +76,7 @@ struct t_shim_state {
     int (*get_tid)(void);                                                         /* tractor's index of the calling thread */
     int (*new_tid)(void);                                                         /* a new index, for records no thread makes (CUPTI streams) */
     int (*current_level)(int tid);                                                /* nesting depth of the thread */
-    void (*allocate_event)(int tid, int level, msl_event **event, void ***addrs); /* a new record at that level and
+    void (*allocate_event)(int tid, int level, int permit, msl_event **event, void ***addrs); /* a new record at that level and
                                                                                      where its return addresses go */
     int (*write_record)(int tid, int level, long long value);                     /* one extra of the last record */
     int (*write_records)(int tid, int level, const long long *values, int num);   /* extras of the last record */
@@ -90,11 +90,11 @@ struct t_shim_state {
     int (*transport_reuse_event)(int tid, msl_event **event, short func_id);     /* the last one again, if the same call */
 
     /* MPI records, with counters (msl_extras_counters: return addresses, hardware counter and memory samples) */
-    void (*allocate_record)(int tid, int level, int skip_dump, msl_event **event, struct msl_extras_counters *counters);
+    void (*allocate_record)(int tid, int level, int skip_dump, int permit, msl_event **event, struct msl_extras_counters *counters);
     int (*reuse_record)(int tid, int level, msl_event **event, struct msl_extras_counters *counters, short func_id);
     int (*discard_record)(int tid, int level, msl_event **event, long long children_base);
     void (*uncount_record)(int tid, int level, const msl_event *event); /* the second record of a pair (sendrecv) */
-    msl_event *(*last_record)(int tid, int level);
+    msl_event *(*last_record)(int tid, int level); /* NULL if the last call got no record */
     /* counter samples: entry into a sample buffer, then into the record with the exit sample (sample NULL: the entry
        is in the record already, counters_entry) */
     void (*counters_read)(void *sample);

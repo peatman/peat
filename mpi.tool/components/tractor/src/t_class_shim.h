@@ -38,8 +38,8 @@ extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a cor
 #undef gt_info
 #define gt_info(x) t_shared.x
 #undef __msl_allocate_event
-#define __msl_allocate_event(tid_in, level, skip_write, event, counters) \
-    t_shared.allocate_event(tid_in, level, event, (void ***)&(counters)->addrs)
+#define __msl_allocate_event(tid_in, level, skip_write, permit, event, counters) \
+    t_shared.allocate_event(tid_in, level, permit, event, (void ***)&(counters)->addrs)
 /* no counter samples in the records of a shim (t_shared may be NULL here) */
 #undef T_COUNTERS_DECL
 #undef T_COUNTERS_ENTRY
@@ -58,7 +58,7 @@ extern struct t_shim_state t_shared __attribute__((weak)); /* NULL without a cor
 #define T_CORE_GET_TID() t_shared.get_tid()
 #define T_CORE_LEVEL(t) t_shared.current_level(t)
 /* a new record at the level and where its return addresses go (void **) */
-#define T_CORE_ALLOCATE(tid, level, event, addrs_out) t_shared.allocate_event(tid, level, event, addrs_out)
+#define T_CORE_ALLOCATE(tid, level, permit, event, addrs_out) t_shared.allocate_event(tid, level, permit, event, addrs_out)
 #define T_CORE_WRITE_RECORDS(tid, level, values, num) t_shared.write_records(tid, level, values, num)
 /* cls: a static struct t_shim_class. 0 if a class of that name is registered already: another copy of the class
    (the same shim loaded twice) is set up, this one must stay inert, or every event

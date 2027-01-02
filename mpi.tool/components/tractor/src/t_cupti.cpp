@@ -191,11 +191,10 @@ static void t_cupti_api_enter(const CUpti_CallbackData *cb, short fidc)
     t_cupti_frame &f = t_cupti_open[t_cupti_open_num];
     f.tsc_entry = peat_get_time();
     f.fidc = fidc;
-    counting_permit += 2 * counting_permission_pcontrol[fidc];
     f.tid = __msl_get_tid();
     f.level = __msl_enter_call(f.tid);
     f.children_base = __msl_child_base(f.tid, f.level);
-    __msl_allocate_event(f.tid, f.level, 0, &f.event, &f.counters);
+    __msl_allocate_event(f.tid, f.level, 0, T_PERMIT(f.fidc), &f.event, &f.counters);
     /* GPU layout: one argument, the correlation id of the call (the same one as the GPU records it caused) */
     f.event->cuda.num_arguments = 1;
     f.event->cuda.num_out_arguments = 0;
@@ -278,14 +277,14 @@ static std::unordered_map<unsigned long long, int> &t_lanes() { static std::unor
 static std::mutex &t_lanes_mutex() { static std::mutex *m = new std::mutex; return *m; }
 
 /* A lane is a tractor thread no system thread has */
-static int t_lane_tid(unsigned int context, unsigned int stream)
+static int t_lane_tid(unsigned int context, unsigned int stream, int permit)
 {
     const unsigned long long key = ((unsigned long long)context << 32) | stream;
     std::lock_guard<std::mutex> lock(t_lanes_mutex());
     std::unordered_map<unsigned long long, int>::iterator it = t_lanes().find(key);
     if (it != t_lanes().end())
         return it->second;
-    if (!counting_permit)
+    if (!permit)
         return 0; /* nothing is recorded: the lane gets its index with its first record */
     const int tid = gt_info(new_tid());
     t_lanes()[key] = tid;
@@ -297,11 +296,11 @@ static void t_cupti_device_record(short fidc, unsigned int context, unsigned int
 {
     if (counting_permission[fidc] == 0 || start == 0 || end < start)
         return;
-    const int tid = t_lane_tid(context, stream);
+    const int tid = t_lane_tid(context, stream, T_PERMIT(fidc));
     msl_event *ev = NULL;
     msl_extras_counters counters;
     const int level = __msl_enter_call(tid);
-    __msl_allocate_event(tid, level, 0, &ev, &counters);
+    __msl_allocate_event(tid, level, 0, T_PERMIT(fidc), &ev, &counters);
     for (int i = 0; i < gt_info(num_addrs); i++)
         counters.addrs[i] = 0; /* no host call site */
     ev->func_id = fidc;

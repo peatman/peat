@@ -224,7 +224,7 @@ struct t_base_event {
 
     msl_event *fake_event; /* t_record_size bytes: written when no record can be taken */
     void **fake_addrs;     /* the counter samples of a fake_event: num_addrs addresses (and the hwc/mem samples) */
-    msl_event ***last_returned_event; /* [tid][level] */
+    msl_event ***last_returned_event; /* [tid][level], NULL if the last call there got a fake_event */
 
     /* nesting bookkeeping for the generated wrappers */
     int enter_call(int tid);                          /* returns the level of the call, increments the depth */
@@ -239,7 +239,8 @@ struct t_base_event {
     }
 
     int reuse_event(int tid, int level, msl_event **event, msl_extras_counters *counters, short func_id);
-    void allocate_event(int tid, int level, int skip_dump, msl_event **event, msl_extras_counters *counters);
+    /* permit: whether the call may be recorded (T_PERMIT); a fake_event is given out if not, or over calls_limit */
+    void allocate_event(int tid, int level, int skip_dump, int permit, msl_event **event, msl_extras_counters *counters);
     int reuse_event(int tid, msl_event **event, short func_id);     /* transport-API: level 0, no counters */
     void allocate_event(int tid, msl_event **event, short func_id); /* transport-API: level 0, no counters */
     int discard_event(int tid, int level, msl_event **event, long long children_base);

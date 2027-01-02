@@ -34,11 +34,10 @@ T_COUNTERS_DECL();
 
     if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
         tsc_entry = peat_get_time();
-        counting_permit+=2*counting_permission_pcontrol[$funcid_through];
         tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
-        __msl_allocate_event(tid,level,0,&event,&counters);
+        __msl_allocate_event(tid,level,0,T_PERMIT(fidc),&event,&counters);
 T_COUNTERS_ENTRY();
         tsc_mpi_entry=peat_get_time();
     } //if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1))
@@ -58,7 +57,6 @@ T_COUNTERS_ENTRY();
         event->tscs[0] = tsc_entry;
         event->tscs[1] = tsc_mpi_entry;
 T_COUNTERS_EXIT(counters);
-        // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
         event->tscs[2] = tsc_mpi_exit;
 #ifdef _TRACTOR_COLLECT_STAT_
         overall_durations[$funcid_through] += tsc_mpi_exit - tsc_mpi_entry;

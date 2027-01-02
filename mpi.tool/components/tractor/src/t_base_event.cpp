@@ -131,8 +131,6 @@ int t_base_event::new_tid(void)
 
 int t_base_event::get_tid(void)
 {
-    if (__builtin_expect(!counting_permit, 0))
-        return 0;
     if (__builtin_expect(t_own_tid < 0, 0))
         t_own_tid = new_tid();
     return t_own_tid;
@@ -227,37 +225,37 @@ int t_base_event::reuse_event(int tid, int level, msl_event **event, msl_extras_
         __DEBUG_EPILOG_TRACTOR_LAYER__
         return 0;
     }
-    if (counting_permit && num_allocated <= calls_limit) {
-        msl_event *last = last_returned_event[tid][level];
-        if (last && last->func_id == func_id) {
-            if (&t_mpi_layer != NULL && !t_mpi_layer.reusable(last)) {
-                __DEBUG_EPILOG_TRACTOR_LAYER__
-                return 0; // the previous test/probe was not empty
-            }
-            *event = last;
-            int idx = event_index[tid][level] - 1;
-            counters->addrs = &addrs_array[tid][level][idx * num_addrs];
-            counters->hwcs = NULL;
-            counters->mems = NULL;
+    msl_event *last = last_returned_event[tid][level];
+    if (last && last->func_id == func_id) {
+        if (&t_mpi_layer != NULL && !t_mpi_layer.reusable(last)) {
+            __DEBUG_EPILOG_TRACTOR_LAYER__
+            return 0; // the previous test/probe was not empty
+        }
+        *event = last;
+        int idx = event_index[tid][level] - 1;
+        counters->addrs = &addrs_array[tid][level][idx * num_addrs];
 #ifdef _HWCOUNTERS_ENABLED_
-            counters->hwcs = &hwc_array[tid][level][idx * num_hwcs * 2];
+        counters->hwcs = &hwc_array[tid][level][idx * num_hwcs * 2];
+#else
+        counters->hwcs = NULL;
 #endif
 #ifdef _MEMPROFILE_STORE_
-            counters->mems = &mems_array[tid][level][idx * 2];
+        counters->mems = &mems_array[tid][level][idx * 2];
+#else
+        counters->mems = NULL;
 #endif
-            __DEBUG_EPILOG_TRACTOR_LAYER__
-            return 1;
-        }
+        __DEBUG_EPILOG_TRACTOR_LAYER__
+        return 1;
     }
     __DEBUG_EPILOG_TRACTOR_LAYER__
     return 0;
 }
 
-void t_base_event::allocate_event(int tid, int level, int skip_dump, msl_event **event, msl_extras_counters *counters)
+void t_base_event::allocate_event(int tid, int level, int skip_dump, int permit, msl_event **event, msl_extras_counters *counters)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
 
-    if (counting_permit && ++num_allocated <= calls_limit) {
+    if (permit && ++num_allocated <= calls_limit) {
         if (events_chain[tid][level] == NULL)
             init_level_storage(tid, level);
         if (event_index[tid][level] >= onetimealloc) {
@@ -280,13 +278,15 @@ void t_base_event::allocate_event(int tid, int level, int skip_dump, msl_event *
         int idx = event_index[tid][level];
         msl_event *store_event = T_RECORD(events_array[tid][level], idx);
         counters->addrs = &addrs_array[tid][level][idx * num_addrs];
-        counters->hwcs = NULL;
-        counters->mems = NULL;
 #ifdef _HWCOUNTERS_ENABLED_
         counters->hwcs = &hwc_array[tid][level][idx * num_hwcs * 2];
+#else
+        counters->hwcs = NULL;
 #endif
 #ifdef _MEMPROFILE_STORE_
         counters->mems = &mems_array[tid][level][idx * 2];
+#else
+        counters->mems = NULL;
 #endif
 #ifndef _TRACTOR_ZERO_ON_ALLOCATE_
         memset(store_event, 0, t_record_size);
@@ -298,18 +298,19 @@ void t_base_event::allocate_event(int tid, int level, int skip_dump, msl_event *
 #endif
         uniq_index[tid][level]++;
         *event = last_returned_event[tid][level] = store_event;
-        if (counting_permit > 1)
-            counting_permit -= 2;
     } else {
         *event = fake_event;
+        last_returned_event[tid][level] = NULL; /* no record, no extras of it */
         counters->addrs = (PEAT_Addr *)fake_addrs;
-        counters->hwcs = NULL;
-        counters->mems = NULL;
 #ifdef _HWCOUNTERS_ENABLED_
         counters->hwcs = (long long *)fake_addrs;
+#else
+        counters->hwcs = NULL;
 #endif
 #ifdef _MEMPROFILE_STORE_
         counters->mems = (t_memory_event *)fake_addrs;
+#else
+        counters->mems = NULL;
 #endif
     }
     __DEBUG_EPILOG_TRACTOR_LAYER__
@@ -350,7 +351,7 @@ int t_base_event::reuse_event(int tid, msl_event **event, short func_id)
     int reused = 0;
     if (counting_permit && num_allocated <= calls_limit) {
         if (last_returned_event[tid][0]) {
-            if (last_returned_event[tid][0]->func_id == func_id) {
+            if (last_returned_event[tid][0]->func_id == func_id && !last_returned_event[tid][0]->transport.found) {
                 reused = 1;
                 *event = last_returned_event[tid][0];
             }
@@ -393,10 +394,9 @@ void t_base_event::allocate_event(int tid, msl_event **event, short func_id)
 #endif
         uniq_index[tid][0]++;
         *event = store_event;
-        if (counting_permit > 1)
-            counting_permit -= 2;
         last_returned_event[tid][0] = store_event;
     } else {
+        last_returned_event[tid][0] = NULL;
         *event = fake_event;
     }
     __DEBUG_EPILOG_TRACTOR_LAYER__

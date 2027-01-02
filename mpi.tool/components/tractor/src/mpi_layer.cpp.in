@@ -62,11 +62,10 @@ static int MPI_Init_internal(int *argc, char ***argv, void **p_entrys)
     msl_mpi_event *event;
     tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
-    counting_permit += 2;
     tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
-    __msl_allocate_event(tid, level, 0, &event, &counters);
+    __msl_allocate_event(tid, level, 0, 1, &event, &counters);
     event->func_id = fidc;
     event->collective.comm = last_coll_comm = MPI_COMM_WORLD;
     event->collective.root = -1;
@@ -89,7 +88,6 @@ T_COUNTERS_ENTRY_TO(counters);
 #ifdef _TRACTOR_USE_PTPD_
     gt_info(ptpd_init());
 #endif
-    // counting_permit-=2;
     tsc_exit = peat_get_time();
     event->tscs[0] = tsc_entry;
     event->tscs[1] = tsc_mpi_entry;
@@ -141,11 +139,10 @@ static int MPI_Init_thread_internal(int *argc, char ***argv, int requested, int 
     msl_mpi_event *event;
     tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
-    counting_permit += 2;
     tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
-    __msl_allocate_event(tid, level, 0, &event, &counters);
+    __msl_allocate_event(tid, level, 0, 1, &event, &counters);
     event->func_id = fidc;
     event->collective.comm = last_coll_comm = MPI_COMM_WORLD;
     event->collective.root = -1;
@@ -169,7 +166,6 @@ T_COUNTERS_ENTRY_TO(counters);
 #ifdef _TRACTOR_USE_PTPD_
     gt_info(ptpd_init());
 #endif
-    // counting_permit-=2;
     tsc_exit = peat_get_time();
     event->tscs[0] = tsc_entry;
     event->tscs[1] = tsc_mpi_entry;
@@ -220,11 +216,10 @@ static int MPI_Finalize_internal(void **p_entrys)
     msl_mpi_event *event;
     tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
-    counting_permit += 2;
     tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
-    __msl_allocate_event(tid, level, 0, &event, &counters);
+    __msl_allocate_event(tid, level, 0, 1, &event, &counters);
     event->func_id = fidc;
     event->collective.root = -1;
     event->collective.comm = last_coll_comm = MPI_COMM_WORLD;
@@ -245,7 +240,6 @@ T_COUNTERS_ENTRY_TO(counters);
     tsc_mpi_exit = peat_get_time();
     __msl_leave_call(tid);
     event->num_children += (short)(__msl_child_base(tid, level) - children_base);
-    // counting_permit-=2;
     tsc_exit = peat_get_time();
     event->tscs[0] = tsc_entry;
     event->tscs[1] = tsc_mpi_entry;
@@ -299,11 +293,10 @@ static int MPI_Abort_internal(MPI_Comm comm, int errorcode, void **p_entrys)
     msl_mpi_event *event;
     tsc_entry = peat_get_time();
     //    if (__builtin_expect((counting_permission[fidc]>0),1)) {
-    counting_permit += 2;
     tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
-    __msl_allocate_event(tid, level, 0, &event, &counters);
+    __msl_allocate_event(tid, level, 0, 1, &event, &counters);
     event->func_id = fidc;
     event->collective.root = -1;
     event->collective.comm = last_coll_comm = MPI_COMM_WORLD;
@@ -322,7 +315,6 @@ T_COUNTERS_ENTRY_TO(counters);
     tsc_mpi_exit = peat_get_time();
     __msl_leave_call(tid);
     event->num_children += (short)(__msl_child_base(tid, level) - children_base);
-    // counting_permit-=2;
     tsc_exit = peat_get_time();
     event->tscs[0] = tsc_entry;
     event->tscs[1] = tsc_mpi_entry;
@@ -379,11 +371,10 @@ int MPI_Pcontrol_internal(const int ctl, void **p_entrys)
     bool l_skip_parse = mpi_skip_parse;
 //    if(__builtin_expect(!l_skip_parse,1)) {
     tsc_entry = peat_get_time();
-    counting_permit += 2;
     tid = __msl_get_tid();
     level = __msl_enter_call(tid);
     children_base = __msl_child_base(tid, level);
-    __msl_allocate_event(tid, level, 0, &event, &counters);
+    __msl_allocate_event(tid, level, 0, 1, &event, &counters);
 T_COUNTERS_ENTRY_TO(counters);
     tsc_mpi_entry = peat_get_time();
 //    }//if(__builtin_expect((counting_permission[MPI_PCONTROL_ID_THROUGH]>0 && !l_skip_parse),1))
@@ -400,7 +391,6 @@ T_COUNTERS_ENTRY_TO(counters);
     event->tscs[0] = tsc_entry;
     event->tscs[1] = tsc_mpi_entry;
 T_COUNTERS_EXIT_TO(counters);
-    // counting_permit-=2;
     tsc_exit = peat_get_time();
     event->tscs[2] = tsc_mpi_exit;
     event->tscs[3] = tsc_exit;

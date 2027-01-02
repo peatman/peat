@@ -40,11 +40,10 @@ T_COUNTERS_DECL();
     $declare_ignore_status
     if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
         tsc_entry = peat_get_time();
-        counting_permit+=2*counting_permission_pcontrol[$funcid_through];
         tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
-        __msl_allocate_event(tid,level,1,&event,&counters); //unconditional allocate
+        __msl_allocate_event(tid,level,1,T_PERMIT(fidc),&event,&counters); //unconditional allocate
         $get_datasize
         $if_ignore_status
         $pre_event_message
@@ -63,7 +62,7 @@ T_COUNTERS_ENTRY();
     if (level>=0) __msl_leave_call(tid); /* also when the record was discarded */
     if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
         tsc_mpi_exit = peat_get_time();
-        $reused if (event==NULL) __msl_allocate_event(tid,level,1,&event,&counters); //conditional allocate (if discared but couldn't be reused)
+        $reused if (event==NULL) __msl_allocate_event(tid,level,1,T_PERMIT(fidc),&event,&counters); //conditional allocate (if discared but couldn't be reused)
         if (!reused) ${mpi_internal}stack_unwind(gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
         event->func_id = $funcid_through;
         event->num_children += (short)(__msl_child_base(tid,level) - children_base);
@@ -90,7 +89,6 @@ T_COUNTERS_ENTRY();
             event->tscs[1] = tsc_mpi_entry;
         }
 T_COUNTERS_EXIT(counters);
-        // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
         event->tscs[2] = tsc_mpi_exit;
         T_VIRT2PHYS(event);
 #ifdef _TRACTOR_COLLECT_STAT_

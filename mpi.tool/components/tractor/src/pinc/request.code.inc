@@ -40,11 +40,10 @@ T_COUNTERS_DECL();
     $save_local_comms
     if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
         tsc_entry = peat_get_time();
-        counting_permit+=2*counting_permission_pcontrol[$funcid_through];
         tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
-        __msl_allocate_event(tid,level,1,&event,&counters);
+        __msl_allocate_event(tid,level,1,T_PERMIT(fidc),&event,&counters);
         $save_input_request
         $if_ignore_status
 T_COUNTERS_ENTRY();
@@ -61,7 +60,7 @@ T_COUNTERS_ENTRY();
     if (level>=0) __msl_leave_call(tid); /* also when the record was discarded */
     if(__builtin_expect((counting_permission[$funcid_through]>0 && !l_skip_parse),1)) {
         tsc_mpi_exit = peat_get_time();
-        $reused if (event==NULL) __msl_allocate_event(tid,level,1,&event,&counters);
+        $reused if (event==NULL) __msl_allocate_event(tid,level,1,T_PERMIT(fidc),&event,&counters);
         if (!reused) ${mpi_internal}stack_unwind(gt_info(max_ret_level),counters.addrs,gt_info(ret_levels));
         if (!reused) $record_input_request
         event->func_id = $funcid_through;
@@ -80,7 +79,6 @@ T_COUNTERS_ENTRY();
             event->tscs[1] = tsc_mpi_entry;
         }
 T_COUNTERS_EXIT(counters);
-        // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
         event->tscs[2] = tsc_mpi_exit;
         T_VIRT2PHYS(event);
 #ifdef _TRACTOR_COLLECT_STAT_

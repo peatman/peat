@@ -171,7 +171,7 @@ static msl_event *record_acc_event(short func1, const long long *params)
     const int level = T_CORE_LEVEL(tid);
     if (level >= T_CORE(t_max_nesting_levels)) /* inside a call at the deepest level: no level below it */
         return NULL;
-    T_CORE_ALLOCATE(tid, level, &t_event, &t_addrs);
+    T_CORE_ALLOCATE(tid, level, T_PERMIT(fidc), &t_event, &t_addrs);
     t_event->gpu.num_arguments = ACC_PARAMS_NUM;
     t_event->gpu.num_out_arguments = 0;
     t_event->gpu.num_extra_arguments = 0;

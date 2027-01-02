@@ -848,6 +848,9 @@ $funcname=$funcname_t if ($properties=~/T_PREFIX/);
 my ($reentrant_skip,$reentrant_enter,$reentrant_leave)=("t_transport_reentrant ||","bool l_was_reentrant=t_transport_reentrant;\n    t_transport_reentrant=true;","t_transport_reentrant=l_was_reentrant;");
 ($reentrant_skip,$reentrant_enter,$reentrant_leave)=("","","") if ($properties =~ /CLASS_SHM/);
 $reentrant_skip="!t_shm_called_by_mpi(__builtin_return_address(0)) ||" if ($properties =~ /CLASS_SHM/ && $funcid =~ /^PROCESS_VM_/);
+# the poll has brought something: the series of empty polls in one record ends with it
+my $poll_found="(rv == PSM2_OK)"; # *_ipeek*, psm3 has the same codes
+$poll_found="(rv != 0)" if ($properties =~ /VERBS/); # ibv_poll_cq: the number of completions, < 0 is an error
 if ($properties =~ /VERBS/ || $properties =~ /SMPI/) {
     if ($funcid =~ /POLL/) {
         $print_code=`cat pinc/transport.poll.direct.code.inc`;

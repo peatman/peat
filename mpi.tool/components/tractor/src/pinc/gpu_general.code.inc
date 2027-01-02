@@ -37,11 +37,10 @@ T_COUNTERS_DECL();
     $rtdl // if necessary initialize pointer
     if(__builtin_expect((!l_skip_parse && counting_permission[$funcid_through]>0),1)) {
         tsc_entry = peat_get_time();
-        counting_permit+=2*counting_permission_pcontrol[$funcid_through];
         tid=__msl_get_tid();
         level=__msl_enter_call(tid);
         children_base=__msl_child_base(tid,level);
-        __msl_allocate_event(tid,level,0,&t_event,&counters);
+        __msl_allocate_event(tid,level,0,T_PERMIT(fidc),&t_event,&counters);
 T_COUNTERS_ENTRY();
         t_event->gpu.num_arguments=$num_params;
         t_event->gpu.num_out_arguments=$num_out_params;
@@ -67,7 +66,6 @@ T_COUNTERS_ENTRY();
         t_event->tscs[0] = tsc_entry;
         t_event->tscs[1] = tsc_mpi_entry;
 T_COUNTERS_EXIT(counters);
-        // counting_permit-=2*counting_permission_pcontrol[$funcid_through];
         t_event->tscs[2] = tsc_mpi_exit;
 #ifdef _TRACTOR_COLLECT_STAT_
         overall_durations[$funcid_through] += tsc_mpi_exit - tsc_mpi_entry;

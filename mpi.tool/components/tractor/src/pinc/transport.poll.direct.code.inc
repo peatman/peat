@@ -71,6 +71,7 @@ $prototype {
             f_event->tscs[2] += tsc_exit - tsc_mpi_exit;
             f_event->tscs[3] = tsc_exit - f_event->transport.first_call;
         }
+        f_event->transport.found = $poll_found;
         local_tool_overhead=tsc_mpi_entry-tsc_entry+tsc_exit-tsc_mpi_exit;
         global_tool_overhead += local_tool_overhead;
 #ifdef _TRACTOR_COLLECT_STAT_

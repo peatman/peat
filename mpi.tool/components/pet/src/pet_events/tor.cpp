@@ -1129,12 +1129,10 @@ void PET_ToR_Event::handle_event(Estimation_Event *event)
         } else {
             PET_Transport_Event *send = get_send_event(send_event_index());
             PEAT_Clock start = event->start;
-#if 1
             if (send && send->is_non_block()) {
                 PEAT_Clock d = send->ut_time.mpi.out - ut_time.mpi.in;
                 start = e_time.mpi.in + d;
             }
-#endif
             place_message(__max__(event->start, start));
             if ((!is_non_block() || pe_type > 0) && estimation_started && !finish_calculations) {
                 handle_progress_messages(__max__(event->start, start), false);

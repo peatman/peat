@@ -83,7 +83,7 @@ static void t_shim_write_group_times(gzFile out, double parallel); /* the "<grou
 long onetimealloc;
 int t_mpi_rank = -1;
 long long bytes_allocated;
-int counting_permit = 0;
+int counting_permit = 0; /* 1: either inside an MPI_Pcontrol region, or the regions are not used */
 
 #define SEPARATOR(width)                      \
     gzprintf(fps_com, "%d:", PEAT_RT_Remark); \
@@ -528,9 +528,16 @@ int tractor::parse_boundaries(const char *boundaries)
 void tractor::parse_pc_levels(const char *levels)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
-    const std::set<long long> numbers = parse_numbers(levels); // a level may be negative
-    for (std::set<long long>::const_iterator it = numbers.begin(); it != numbers.end(); ++it)
-        pc_levels[(int)*it] = 1;
+    const std::set<long long> numbers = parse_numbers(levels);
+    const bool report = t_mpi_rank <= 0; // -1: the rank is not known
+    for (std::set<long long>::const_iterator it = numbers.begin(); it != numbers.end(); ++it) {
+        if (*it > 0)
+            pc_levels[(int)*it] = 1;
+        else if (report)
+            fprintf(stderr, "PEAT_TRACTOR_PC_LEVELS: level %lld is ignored, levels are positive (MPI_Pcontrol(-x) closes level x).\n", *it);
+    }
+    if (pc_levels.empty() && report)
+        fprintf(stderr, "PEAT_TRACTOR_PC_LEVELS: no valid level in \"%s\", all levels are handled.\n", levels);
     __DEBUG_EPILOG_TRACTOR_LAYER__
 }
 
@@ -580,12 +587,6 @@ void tractor::parse_env_vars(void)
         num_addrs = parse_levels(temp);
     } else {
         num_addrs = 1;
-    }
-    temp = __msl_getenv("PEAT_TRACTOR_PC_LEVELS");
-    if (temp) {
-        parse_pc_levels(temp);
-    } else {
-        pc_levels.clear();
     }
 
     char *include_events = __msl_getenv("PEAT_TRACTOR_INCLUDE_EVENTS");
@@ -662,6 +663,10 @@ void tractor::parse_env_vars(void)
     temp = __msl_getenv("PEAT_TRACTOR_PCONTROL");
     if (temp)
         pcontrol = atoi(temp);
+    pc_levels.clear();
+    temp = __msl_getenv("PEAT_TRACTOR_PC_LEVELS");
+    if (temp)
+        parse_pc_levels(temp);
     if (pcontrol > 0) {
         temp = __msl_getenv("PEAT_TRACTOR_PCONTROL_FUNCS");
         if (temp) {
@@ -1982,7 +1987,7 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
     std::vector<long long> record_counter(slots, 0), max_events(slots, 0), max_extras(slots, 0), extras_counter(slots, 0);
 #ifdef _HWCOUNTERS_ENABLED_
     std::vector<long long *> current_hwc_array(slots, (long long *)NULL);
-    long long hwc_counter[t_max_threads][num_hwcs];
+    std::vector<long long> hwc_counter(t_max_threads * num_hwcs, 0); // [tid][counter]: the last sample printed
 #endif
 #ifdef _MEMPROFILE_STORE_
     std::vector<t_memory_event *> current_mems_array(slots, (t_memory_event *)NULL);
@@ -2067,11 +2072,6 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
     };
 
     for (int i = 0; i < t_tid_counter; i++) {
-#ifdef _HWCOUNTERS_ENABLED_
-        for (int hwcs_ind = 0; hwcs_ind < num_hwcs; hwcs_ind++) {
-            hwc_counter[i][hwcs_ind] = 0;
-        }
-#endif
         for (int level = 0; level < levels; level++) {
             const int idx = i * levels + level;
             load_block(i, level, true);
@@ -2736,11 +2736,11 @@ num_processed_events tractor::write_main_files(/*user_region_store &user_region_
                     long long chwc = cur_hwc[rc * num_hwcs * 2 + hwcs_ind];
                     t_gzprintf(fps_mpi, ":%lld", chwc
     #if 1
-                                                     - hwc_counter[tid][hwcs_ind % num_hwcs]
+                                                     - hwc_counter[tid * num_hwcs + hwcs_ind % num_hwcs]
     #endif
                     );
                     if (hwcs_ind < num_hwcs)
-                        hwc_counter[tid][hwcs_ind] = cur_hwc[rc * num_hwcs * 2 + hwcs_ind];
+                        hwc_counter[tid * num_hwcs + hwcs_ind] = cur_hwc[rc * num_hwcs * 2 + hwcs_ind];
                 }
     #endif
     #ifdef _MEMPROFILE_STORE_
@@ -3263,9 +3263,9 @@ void tractor::pc_change_state(int ctl)
 {
     __DEBUG_PROLOG_TRACTOR_LAYER__
     if (pcontrol) {
-        if (pc_levels.empty() || pc_levels.count(ctl) == 1) {
+        if (pc_levels.empty() || pc_levels.count(abs(ctl)) == 1) {
             overall_permit += ctl;
-            counting_permit = ((overall_permit > 0) && t_write_main_files);
+            counting_permit = overall_permit > 0;
             debug_printf("Rank %d: Counting Permit...%d\n", t_mpi_rank, counting_permit);
         }
     }
@@ -3422,21 +3422,21 @@ static int t_shim_write_records(int tid, int level, const long long *values, int
 {
     return gt_info(write_records(tid, level, values, num));
 }
-static void t_shim_allocate_event(int tid, int level, msl_event **event, void ***addrs)
+static void t_shim_allocate_event(int tid, int level, int permit, msl_event **event, void ***addrs)
 {
     msl_extras_counters counters;
     /* an event class (OMPT, OpenACC, OpenCL, Level Zero, ...) took a record: tractor::end() writes the trace of a
        non-MPI process. Test first, so the hot path does not write to a shared cache line */
     if (!__atomic_load_n(&t_class_records, __ATOMIC_RELAXED))
         __atomic_store_n(&t_class_records, 1, __ATOMIC_RELAXED);
-    gt_info(allocate_event(tid, level, 0, event, &counters));
+    gt_info(allocate_event(tid, level, 0, permit, event, &counters));
     *addrs = counters.addrs;
 }
 
 /* the MPI layer's records: with the counter samples */
-static void t_shim_allocate_record(int tid, int level, int skip_dump, msl_event **event, msl_extras_counters *counters)
+static void t_shim_allocate_record(int tid, int level, int skip_dump, int permit, msl_event **event, msl_extras_counters *counters)
 {
-    gt_info(allocate_event(tid, level, skip_dump, event, counters));
+    gt_info(allocate_event(tid, level, skip_dump, permit, event, counters));
 }
 static int t_shim_reuse_record(int tid, int level, msl_event **event, msl_extras_counters *counters, short func_id)
 {

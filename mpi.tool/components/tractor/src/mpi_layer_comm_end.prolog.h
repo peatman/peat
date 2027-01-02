@@ -32,11 +32,10 @@ T_COUNTERS_DECL();
 tsc_entry = peat_get_time();
 //    if (__builtin_expect((counting_permission[fidc]>0 && !l_skip_parse),1)) {
 last_coll_comm = MPI_COMM_WORLD;
-counting_permit += 2 * counting_permission_pcontrol[fidc];
 tid = __msl_get_tid();
 level = __msl_enter_call(tid);
 children_base = __msl_child_base(tid, level);
-__msl_allocate_event(tid, level, 0, &event, &counters);
+__msl_allocate_event(tid, level, 0, T_PERMIT(fidc), &event, &counters);
 T_COUNTERS_ENTRY();
 tsc_mpi_entry = peat_get_time();
 //    } // if (__builtin_expect((counting_permission[fidc]>0 && !l_skip_parse),1))
